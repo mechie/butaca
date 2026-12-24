@@ -61,7 +61,7 @@ func at(base string) *API {
 		c.Sleep = func(_ context.Context, d time.Duration) error { now = now.Add(d); return nil }
 		return c
 	}
-	a := New(client("steam"), client("steam-icons"), key)
+	a := New(client("steam"), client("steam-icons"), client("steam-replay"), key)
 	a.Base, a.IconBase = base, base
 	return a
 }

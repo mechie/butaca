@@ -49,9 +49,9 @@ var importOmit = map[string]map[string]bool{
 // userSettings are the users columns an import fills when they're unset.
 var userSettings = []string{"locale", "theme", "steam_id"}
 
-// steamProgress are the columns of steam_games about the achievements of
-// the account they were read for.
-var steamProgress = []string{"achievements", "unlocked", "unlocks_for", "undated_at"}
+// steamAccount are the columns of steam_games about the account they were
+// read for, which SetSteamID clears for another.
+var steamAccount = []string{"minutes", "last_played", "counted", "counted_at", "achievements", "unlocked", "unlocks_for", "undated_at"}
 
 // viewFilters are the saved views' query parameters that name rows, and
 // the table of each.
@@ -358,7 +358,7 @@ func (im *importer) table(t string) error {
 			return nil
 		}
 		if im.otherSteam && t == "steam_games" {
-			for _, c := range steamProgress {
+			for _, c := range steamAccount {
 				delete(vals, c)
 			}
 		}

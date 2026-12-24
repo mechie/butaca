@@ -27,6 +27,8 @@ INSERT INTO collections (id, user_id, name, kind, external_ids, synced_at) VALUE
 INSERT INTO collection_works (collection_id, work_id, position, number) VALUES (93, 16, 2, '2');
 INSERT INTO steam_games (user_id, app_id, name, minutes, cover_url, cover_path) VALUES (1, 620, 'Portal Two', 90, 'https://example.com/c.jpg', 's/620.jpg');
 INSERT INTO steam_unlocks (user_id, app_id, key, unlocked_at) VALUES (1, 620, 'ACH_1', '2026-03-01T20:00:00Z'), (1, 620, 'ACH_2', NULL);
+INSERT INTO steam_playtime (user_id, steam_id, app_id, minutes, since, seen_at) VALUES (1, '76561197960287930', 620, 90, '2026-03-01T12:00:00Z', '2026-03-01T18:00:00Z');
+INSERT INTO steam_months (user_id, steam_id, app_id, month, minutes) VALUES (1, '76561197960287930', 620, '2026-03', 90);
 INSERT INTO matches (user_id, work_id, hints) VALUES (1, 13, '{"creator": "A. Maker"}');
 INSERT INTO works (id, type, title, external_ids, is_custom, cover_path) VALUES (18, 'movie', 'Cover Movie', '{"tmdb": 555}', 0, 'w/555.jpg');
 INSERT INTO works (id, type, title, external_ids, is_custom, merged_into, deleted_at) VALUES (8, 'movie', 'Old Cover Movie', '{"tmdb": 555}', 0, 18, '2026-10-06T00:00:00Z');
@@ -238,6 +240,12 @@ func TestImportRoundTrip(t *testing.T) {
 			if unlocks != 2 || dated != 1 {
 				t.Errorf("%d unlocks, %d dated, want 2 and 1", unlocks, dated)
 			}
+			var played int
+			dst.QueryRowContext(t.Context(), `SELECT coalesce(sum(minutes), 0) + (SELECT coalesce(sum(minutes), 0) FROM steam_months WHERE user_id = ?1)
+				FROM steam_playtime WHERE user_id = ?1`, user).Scan(&played)
+			if played != 180 {
+				t.Errorf("%d minutes played, want 180", played)
+			}
 			// What the export doesn't carry is left for the server to fetch.
 			var covers, photos, synced, steam, createdBy int
 			dst.QueryRowContext(t.Context(), `SELECT
@@ -422,12 +430,12 @@ func TestImportKeepsSettings(t *testing.T) {
 	}
 }
 
-// Achievements are a Steam account's: another's stay behind, its games
-// don't.
+// Playtime and achievements are a Steam account's: another's stay behind,
+// its games don't.
 func TestImportOtherSteam(t *testing.T) {
 	t.Parallel()
 	src, ids := importSource(t)
-	if _, err := src.ExecContext(t.Context(), `UPDATE steam_games SET achievements = 4, unlocked = 2, unlocks_for = 2 WHERE app_id = 620`); err != nil {
+	if _, err := src.ExecContext(t.Context(), `UPDATE steam_games SET achievements = 4, unlocked = 2, unlocks_for = 2, counted = 90 WHERE app_id = 620`); err != nil {
 		t.Fatal(err)
 	}
 	same := exportBytes(t, src, 1, false)
@@ -437,7 +445,7 @@ func TestImportOtherSteam(t *testing.T) {
 	}
 	cleared := exportBytes(t, src, 1, false)
 	unnamed := editExport(t, same, func(d map[string]any) { delete(tablesOf(d), "users") })
-	const all, none = "1 4 2 2 | 2", "1 0 0 0 | 0"
+	const all, none = "1 4 2 2 90 90 | 2", "1 0 0 0 0 0 | 0"
 	for name, c := range map[string]struct {
 		export  []byte
 		steamID any
@@ -456,7 +464,7 @@ func TestImportOtherSteam(t *testing.T) {
 		}
 		importBytes(t, dst, user, c.export, ids)
 		var got string
-		if err := dst.QueryRowContext(t.Context(), `SELECT (SELECT count(*) || ' ' || achievements || ' ' || unlocked || ' ' || coalesce(unlocks_for, 0)
+		if err := dst.QueryRowContext(t.Context(), `SELECT (SELECT count(*) || ' ' || achievements || ' ' || unlocked || ' ' || coalesce(unlocks_for, 0) || ' ' || minutes || ' ' || coalesce(counted, 0)
 			FROM steam_games WHERE app_id = 620) || ' | ' || (SELECT count(*) FROM steam_unlocks)`).Scan(&got); err != nil || got != c.want {
 			t.Errorf("into %s: %q, want %q (%v)", name, got, c.want, err)
 		}

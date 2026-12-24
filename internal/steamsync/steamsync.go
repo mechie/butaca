@@ -2,8 +2,9 @@
 // the owned games and lifetime playtime, asks IGDB which games the new
 // apps are (and their covers, which it then downloads), copies playtime
 // onto the passes of tracked games, and reads achievements
-// (achievements.go). The daily chores queue it for every user with a Steam
-// ID; Settings queues it on demand. See docs/decisions.md, "Steam import".
+// (achievements.go) and past months' play (years.go). It's queued every few
+// hours for every user with a Steam ID; Settings queues it on demand. See
+// docs/decisions.md, "Steam import".
 package steamsync
 
 import (
@@ -24,6 +25,10 @@ import (
 	"github.com/mechie/butaca/internal/store"
 )
 
+// Every is how often libraries are synced: often enough to tell one
+// day's play from the next's.
+const Every = 6 * time.Hour
+
 const (
 	Kind      = "steam_sync"
 	KindCover = "steam_cover"
@@ -40,6 +45,7 @@ type API interface {
 	Unlocks(ctx context.Context, steamID string, app int64) ([]steam.Unlock, error)
 	Achievements(ctx context.Context, app int64) ([]steam.Achievement, error)
 	Icon(ctx context.Context, app int64, icon string) ([]byte, error)
+	Replay(ctx context.Context, steamID string, year int) (*steam.Year, error)
 }
 
 // Matcher maps Steam app IDs to IGDB games (igdb.Source).
@@ -75,11 +81,11 @@ func key(userID int64) string { return "user:" + strconv.FormatInt(userID, 10) }
 func (s *Syncer) Handlers() map[string]jobs.Handler {
 	return map[string]jobs.Handler{
 		Kind: s.sync, KindCover: s.cover,
-		KindUnlocks: s.unlocks, KindAchievements: s.describe, KindIcons: s.icons,
+		KindUnlocks: s.unlocks, KindAchievements: s.describe, KindIcons: s.icons, KindYear: s.year,
 	}
 }
 
-// Schedule queues a sync for every user with a Steam ID. Run it daily.
+// Schedule queues a sync for every user with a Steam ID. Run it every Every.
 func (s *Syncer) Schedule(ctx context.Context) error {
 	users, err := s.Shared.SteamUserIDs(ctx)
 	if err != nil {
@@ -173,6 +179,9 @@ func (s *Syncer) sync(ctx context.Context, payload json.RawMessage) error {
 		s.Log.Warn("steam sync: counting achievements failed", "user", j.UserID, "err", err)
 	}
 	if err := s.QueueAchievements(ctx, j.UserID, 0); err != nil {
+		return err
+	}
+	if err := s.queueYears(ctx, j.UserID); err != nil {
 		return err
 	}
 	changed, err := s.Store.SyncSteamHours(ctx, j.UserID)

@@ -69,6 +69,9 @@ var unaudited = map[string]bool{
 	"jobs":               true, // background work queue
 	"steam_games":        true, // mirror of a Steam library, rewritten by each sync
 	"steam_achievements": true, // mirror of what Steam says of a game, shared
+	"steam_playtime":     true, // what each sync saw played, never edited by hand
+	"steam_months":       true, // mirror of Steam's yearly Replay
+	"steam_years":        true, // which Replays were asked for
 	"steam_unlocks":      true, // mirror of what each user unlocked, as Steam has it
 	"matches":            true, // import matching queue: provider candidates; accepting logs on works and entries
 	"oauth_clients":      true, // remote MCP credentials (kit/oauth): hashes and their bookkeeping

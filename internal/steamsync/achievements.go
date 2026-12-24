@@ -78,7 +78,7 @@ func (s *Syncer) countAchievements(ctx context.Context, userID int64, steamID st
 }
 
 // QueueAchievements queues what's left to read of the user's
-// achievements, as the last sync counted them: the daily sync for every
+// achievements, as the last sync counted them: a sync for every
 // game (entryID 0), and adding one to the library for that entry.
 func (s *Syncer) QueueAchievements(ctx context.Context, userID, entryID int64) error {
 	now := s.now()

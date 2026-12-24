@@ -178,7 +178,7 @@ func (s *server) steamTrack(w http.ResponseWriter, r *http.Request) {
 }
 
 // queueAchievements reads what a game just added has at Steam, instead
-// of at the next daily sync.
+// of at the next sync.
 func (s *server) queueAchievements(ctx context.Context, userID, entryID int64) {
 	if s.Steam == nil {
 		return

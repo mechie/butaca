@@ -102,6 +102,9 @@ var tables = []table{
 	// user's call.
 	{"steam_games", "t.user_id = ?1"},
 	{"steam_unlocks", "t.user_id = ?1"},
+	// Steam can't say again when something was played.
+	{"steam_playtime", "t.user_id = ?1"},
+	{"steam_months", "t.user_id = ?1"},
 	// Matching imported works to providers: what the user decided (picked,
 	// kept custom) and the import's hints, which leave works.metadata when
 	// a work is matched. The candidates and an anime show's proposed
@@ -128,6 +131,8 @@ var internal = map[string]bool{
 	"agent_actions": true,
 	// What Steam says of a game's achievements, fetched again.
 	"steam_achievements": true,
+	// Which years' Replays were asked for, asked again.
+	"steam_years": true,
 	// The genre vocabulary, which migrations write.
 	"genre_names": true,
 	// Genre counts per user, which triggers keep from entries.

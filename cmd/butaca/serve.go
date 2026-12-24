@@ -159,7 +159,10 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	maps.Copy(handlers, matcher.Handlers())
 	runner := &jobs.Runner{Queue: queue, Handlers: handlers, Log: log}
 	background.Go(func() { runner.Run(ctx) })
-	background.Go(func() { maintain(ctx, d, queue, refresher, steamSync, log) })
+	background.Go(func() { maintain(ctx, d, queue, refresher, log) })
+	if steamSync != nil {
+		background.Go(func() { syncSteam(ctx, steamSync, log) })
+	}
 	app := web.Config{
 		DB: d, Changes: changes, AllowedLogins: cfg.AllowedLogins, Log: log, Version: version,
 		Sources: sources, Wikidata: refresher.Wikidata, Covers: coverStore, Refresh: refresher, Steam: steamSync,
@@ -283,7 +286,8 @@ func steamSyncer(cfg config, d *sql.DB, queue *jobs.Queue, sources []provider.So
 	// No response cache: a sync wants today's playtime, and the URL
 	// carries the key.
 	api := steam.New(provider.NewClient("steam", userAgentWith(cfg.Contact), steam.Limits, nil, log),
-		provider.NewClient("steam-icons", userAgent(), steam.IconLimits, nil, log), cfg.SteamKey)
+		provider.NewClient("steam-icons", userAgent(), steam.IconLimits, nil, log),
+		provider.NewClient("steam-replay", userAgentWith(cfg.Contact), steam.Limits, nil, log), cfg.SteamKey)
 	if cfg.SteamBase != "" {
 		api.Base = strings.TrimSuffix(cfg.SteamBase, "/")
 		api.IconBase = api.Base
@@ -300,10 +304,9 @@ func steamSyncer(cfg config, d *sql.DB, queue *jobs.Queue, sources []provider.So
 
 // maintain runs the daily chores, at startup and every day after: the
 // query planner's statistics are refreshed, expired provider responses
-// and old jobs go, works nearing their
-// provider's age limit are queued for a refresh, and Steam libraries are
-// queued for a sync.
-func maintain(ctx context.Context, d *sql.DB, queue *jobs.Queue, r *refresh.Refresher, steamSync *steamsync.Syncer, log *slog.Logger) {
+// and old jobs go, and works nearing their
+// provider's age limit are queued for a refresh.
+func maintain(ctx context.Context, d *sql.DB, queue *jobs.Queue, r *refresh.Refresher, log *slog.Logger) {
 	cache := &provider.Cache{DB: d}
 	t := time.NewTicker(24 * time.Hour)
 	defer t.Stop()
@@ -325,10 +328,22 @@ func maintain(ctx context.Context, d *sql.DB, queue *jobs.Queue, r *refresh.Refr
 		if _, err := oauth.Prune(ctx, d, time.Now()); err != nil && ctx.Err() == nil {
 			log.Warn("pruning OAuth codes and tokens", "err", err)
 		}
-		if steamSync != nil {
-			if err := steamSync.Schedule(ctx); err != nil && ctx.Err() == nil {
-				log.Error("scheduling Steam syncs", "err", err)
-			}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// syncSteam queues Steam libraries for a sync, at startup and every
+// steamsync.Every after.
+func syncSteam(ctx context.Context, s *steamsync.Syncer, log *slog.Logger) {
+	t := time.NewTicker(steamsync.Every)
+	defer t.Stop()
+	for {
+		if err := s.Schedule(ctx); err != nil && ctx.Err() == nil {
+			log.Error("scheduling Steam syncs", "err", err)
 		}
 		select {
 		case <-ctx.Done():

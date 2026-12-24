@@ -41,6 +41,10 @@ type fakeOwned struct {
 	undated bool // Steam doesn't say when games were last played
 }
 
+func (f *fakeOwned) Replay(context.Context, string, int) (*steam.Year, error) {
+	return nil, steam.ErrNoReplay
+}
+
 func (f *fakeOwned) OwnedGames(context.Context, string) ([]steam.Game, error) {
 	f.calls++
 	last := time.Date(2026, 10, 20, 21, 0, 0, 0, time.UTC)

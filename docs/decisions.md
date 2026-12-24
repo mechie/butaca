@@ -584,12 +584,25 @@ listened (`docs/research/antennapod.md` has the format).
 - **Hours are copied only onto an entry's only pass, while it's in
   progress and not a repeat**, and never go down: Steam reports lifetime
   playtime, so a replay would count every earlier playthrough.
-- **Sync** is a daily job per user, plus on demand. A private profile or
+- **Sync** is a job per user every 6 hours, plus on demand: Steam gives
+  only totals, so telling one day's play from the next's takes several a day. A private profile or
   refused key gives up at once and Settings says why.
 - **Inbox covers are IGDB's** (2026-12-07), named in the same request that
   maps apps to games and downloaded like any cover, one job each. A game
   without one shows no thumbnail, only its width kept blank so the text
   lines up: a placeholder ticket would claim a type's art it doesn't have.
+
+### Steam playtime (2026-12-24)
+- **Play is the growth of Steam's total**, recorded by sync in
+  `steam_playtime`. Totals can lag or come back wrong, so only growth above
+  the highest one seen counts, and an account's first sync, or a game's when
+  it brings old play, is just where recording starts. So is 0 minutes of a
+  game that has been played.
+- **Each row names its Steam account**: a mistyped Steam ID, put right, loses
+  no recorded play, which Steam couldn't give again.
+- **Past months come from Steam's Replay**, undocumented and by month, back to
+  2022. A failure or a lower answer never replaces what was read, and one
+  whose months don't add up to its year is asked for again.
 
 ### Steam achievements (2026-12-23)
 - **100% is every Steam achievement unlocked, or any playthrough marked

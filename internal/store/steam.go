@@ -66,7 +66,7 @@ func (s *Store) SetSteamID(ctx context.Context, userID int64, steamID string) er
 		const another = ` WHERE user_id = ?1 AND ?2 <> '' AND ?2 IS NOT (SELECT steam_id FROM users WHERE id = ?1)`
 		for _, q := range []string{
 			`DELETE FROM steam_unlocks` + another,
-			`UPDATE steam_games SET minutes = 0, last_played = NULL, achievements = 0, unlocked = 0, unlocks_for = NULL, undated_at = NULL` + another,
+			`UPDATE steam_games SET minutes = 0, last_played = NULL, counted = NULL, counted_at = NULL, achievements = 0, unlocked = 0, unlocks_for = NULL, undated_at = NULL` + another,
 		} {
 			if _, err := tx.ExecContext(ctx, q, userID, steamID); err != nil {
 				return err
@@ -77,7 +77,7 @@ func (s *Store) SetSteamID(ctx context.Context, userID int64, steamID string) er
 	})
 }
 
-// SteamUserIDs lists the users who have set a Steam ID, for the daily
+// SteamUserIDs lists the users who have set a Steam ID, for the regular
 // sync. It's the one Steam method that isn't about a single user.
 func (s *Shared) SteamUserIDs(ctx context.Context) ([]int64, error) {
 	return queryList(ctx, s.q(ctx), scanOne[int64], `SELECT id FROM users WHERE steam_id IS NOT NULL ORDER BY id`)
@@ -86,20 +86,47 @@ func (s *Shared) SteamUserIDs(ctx context.Context) ([]int64, error) {
 // SaveSteamGames records a sync: new games are added, known ones get
 // Steam's current name and playtime. Playtime only grows, so a lower total
 // or a last-played time gone missing is a bad answer, and what was known
-// stays. Games missing from the list keep their old synced_at, which hides
-// them from the inbox.
+// stays. What the total grew by since a sync last saw it goes in
+// steam_playtime; the account's first sync is only where that starts.
+// Games missing from the list keep their old synced_at, which hides them
+// from the inbox.
 func (s *Store) SaveSteamGames(ctx context.Context, userID int64, games []SteamOwned, at time.Time) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		stmt, err := tx.PrepareContext(ctx, `INSERT INTO steam_games (user_id, app_id, name, minutes, last_played, synced_at)
-			VALUES (?1, ?2, coalesce(nullif(?3, ''), 'Steam app ' || ?2), ?4, ?5, ?6)
+		seen, last, err := steamSeenGames(ctx, tx, userID)
+		if err != nil {
+			return err
+		}
+		stmt, err := tx.PrepareContext(ctx, `INSERT INTO steam_games (user_id, app_id, name, minutes, counted, counted_at, last_played, synced_at)
+			VALUES (?1, ?2, coalesce(nullif(?3, ''), 'Steam app ' || ?2), ?4, ?7, iif(?7 IS NULL, NULL, ?6), ?5, ?6)
 			ON CONFLICT (user_id, app_id) DO UPDATE SET name = coalesce(nullif(?3, ''), name), minutes = max(minutes, excluded.minutes),
+				counted = coalesce(max(counted, excluded.counted), counted, excluded.counted),
+				counted_at = iif(excluded.counted >= coalesce(counted, 0), excluded.counted_at, counted_at),
 				last_played = coalesce(excluded.last_played, CASE WHEN last_played >= '2003' THEN last_played END), synced_at = excluded.synced_at`)
 		if err != nil {
 			return err
 		}
 		defer stmt.Close()
+		played, err := tx.PrepareContext(ctx, `INSERT INTO steam_playtime (user_id, steam_id, app_id, minutes, since, seen_at, played_at)
+			SELECT id, steam_id, ?2, ?3, ?4, ?5, ?6 FROM users WHERE id = ?1 AND steam_id IS NOT NULL
+			ON CONFLICT (user_id, steam_id, app_id, seen_at) DO UPDATE SET minutes = minutes + excluded.minutes, played_at = excluded.played_at`)
+		if err != nil {
+			return err
+		}
+		defer played.Close()
 		for _, g := range games {
-			if _, err := stmt.ExecContext(ctx, userID, g.AppID, g.Name, max(g.Minutes, 0), ts(g.LastPlayed), ts(at)); err != nil {
+			g.Minutes = max(g.Minutes, 0)
+			minutes, since, err := newPlay(g, seen[g.AppID], last, at)
+			if err != nil {
+				return err
+			}
+			if minutes > 0 {
+				if _, err := played.ExecContext(ctx, userID, g.AppID, minutes, ts(since), ts(at), ts(g.LastPlayed)); err != nil {
+					return err
+				}
+			}
+			// 0 minutes of a game that was played is a bad answer: nothing to count from.
+			counted := sql.NullInt64{Int64: g.Minutes, Valid: g.Minutes > 0 || g.LastPlayed.IsZero()}
+			if _, err := stmt.ExecContext(ctx, userID, g.AppID, g.Name, g.Minutes, ts(g.LastPlayed), ts(at), counted); err != nil {
 				return err
 			}
 		}

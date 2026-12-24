@@ -25,6 +25,10 @@ type fakeSteam struct {
 	achievements                     map[int64]fakeGame
 	progressErr, unlocksErr, iconErr error
 	asked                            []string // the achievement calls
+
+	years     map[int]*steam.Year
+	yearErr   error
+	yearsRead []int
 }
 
 func (f *fakeSteam) OwnedGames(_ context.Context, id string) ([]steam.Game, error) {
