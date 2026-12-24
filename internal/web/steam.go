@@ -161,7 +161,7 @@ func (s *server) steamTrack(w http.ResponseWriter, r *http.Request) {
 	case afterBacklog:
 		redirect(w, r, s.steamTabURL(r.PostForm))
 	default:
-		q := url.Values{"platform": {store.SteamPlatform}}
+		q := url.Values{"service": {store.ServiceSteam}, "platform": {store.SteamPlatform}}
 		if h, err := s.store.SteamHours(ctx, u, entryID); err == nil && h > 0 {
 			q.Set("hours", strconv.FormatFloat(h, 'f', -1, 64))
 		}

@@ -125,6 +125,7 @@ type Filter struct {
 	ScoreMax     int
 	Scores       ScoreFilter
 	Format       string
+	Service      string // of Services
 	Platform     string
 	City         string // live events
 	HoursMin     float64
@@ -266,6 +267,9 @@ func libraryWhere(userID int64, f Filter) (string, []any) {
 	}
 	if f.Format != "" {
 		add(hasPass("p.format = ? COLLATE NOCASE"), f.Format)
+	}
+	if f.Service != "" {
+		add(hasPass("p.service = ?"), f.Service)
 	}
 	if f.Platform != "" {
 		add(hasPass("p.platform = ? COLLATE NOCASE"), f.Platform)

@@ -47,6 +47,8 @@ func TestLibraryFiltersFitTypes(t *testing.T) {
 	contains(t, "books", books, `data-types="game" hidden>`, `data-types="show" hidden>`)
 	lacks(t, "books", books, `data-types="movie show book comic podcast live_event other" hidden`)
 	contains(t, "platform ignored for books", c.get("/library?type=book&platform=Switch"), "The Long Orbit")
+	contains(t, "service ignored for books", c.get("/library?type=book&service=steam"), "The Long Orbit")
+	contains(t, "unknown service ignored", c.get("/library?service=nope"), "The Long Orbit")
 	contains(t, "score ignored when unscored", c.get("/library?unscored=1&score_min=9"), "The Long Orbit")
 	if all, junk := c.get("/library?count=1"), c.get("/library?count=1&score_min=-13&score_max=abc&year_from=0"); junk != all {
 		t.Errorf("out-of-range filters count %q, want them ignored (%q)", junk, all)

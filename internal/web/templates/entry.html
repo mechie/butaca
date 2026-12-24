@@ -220,9 +220,10 @@
       {{passDates $type .Started .Finished}}
     </p>
     {{end}}
-    {{if or .Format .Platform .Completion .Hours .Progress .Venue .City .Performers}}
+    {{if or .Format .Service .Platform .Completion .Hours .Progress .Venue .City .Performers}}
     <p class="facts" data-hook="facts">
       {{with .Format}}<span>{{format .}}</span>{{end}}
+      {{with .Service}}{{service .}}{{end}}
       {{with .Platform}}<span>{{.}}</span>{{end}}
       {{with .Completion}}<span>{{t (printf "completion.%s" .)}}</span>{{end}}
       {{with .Hours}}<span>{{played .}}</span>{{end}}

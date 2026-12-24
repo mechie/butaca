@@ -225,6 +225,8 @@ func TestSyncSteamHours(t *testing.T) {
 		{AppID: 5, Name: "Two Apps", Minutes: 60},
 		{AppID: 6, Name: "Two Apps Deluxe", Minutes: 30},
 		{AppID: 7, Name: "Marked Repeat", Minutes: 120},
+		{AppID: 8, Name: "Elsewhere", Minutes: 300},
+		{AppID: 9, Name: "Doesn't Say", Minutes: 300},
 	}, now))
 	check(t, s.SetSteamMatches(ctx, u, []int64{5, 6}, map[int64]SteamMatch{5: {Game: 900}, 6: {Game: 900}}, now))
 	game := func(app string, passes ...PassInput) (int64, []int64) {
@@ -236,14 +238,17 @@ func TestSyncSteamHours(t *testing.T) {
 		}
 		return e, ids
 	}
-	_, first := game("1", PassInput{Status: "in_progress", Started: "2026-09"})
-	_, replay := game("2", PassInput{Status: "done", Started: "2024", Finished: "2024", Hours: 80}, PassInput{Status: "in_progress", Started: "2026-09"})
-	_, typed := game("3", PassInput{Status: "in_progress", Started: "2026-09", Hours: 12})
-	_, done := game("4", PassInput{Status: "done", Started: "2026-09", Finished: "2026-09"})
+	_, first := game("1", PassInput{Status: "in_progress", Started: "2026-09", Service: ServiceSteam})
+	_, replay := game("2", PassInput{Status: "done", Started: "2024", Service: ServiceSteam, Finished: "2024", Hours: 80}, PassInput{Status: "in_progress", Started: "2026-09", Service: ServiceSteam})
+	_, typed := game("3", PassInput{Status: "in_progress", Started: "2026-09", Service: ServiceSteam, Hours: 12})
+	_, done := game("4", PassInput{Status: "done", Started: "2026-09", Service: ServiceSteam, Finished: "2026-09"})
 	twoEntry := must[Added](t)(s.AddFromCatalog(ctx, u, CatalogWork{Type: "game", Title: "Two Apps", Source: "igdb",
 		ExternalIDs: map[string]any{"igdb": int64(900)}}, false)).EntryID
-	two := must[int64](t)(s.AddPass(ctx, u, twoEntry, PassInput{Status: "in_progress", Started: "2026-09"}))
-	_, repeat := game("7", PassInput{Status: "in_progress", Started: "2026-09", IsRepeat: true})
+	two := must[int64](t)(s.AddPass(ctx, u, twoEntry, PassInput{Status: "in_progress", Started: "2026-09", Service: ServiceSteam}))
+	_, repeat := game("7", PassInput{Status: "in_progress", Started: "2026-09", Service: ServiceSteam, IsRepeat: true})
+
+	_, unsaid := game("9", PassInput{Status: "in_progress", Started: "2026-09", Platform: "Switch", Hours: 1})
+	_, gog := game("8", PassInput{Status: "in_progress", Started: "2026-09", Service: "gog", Hours: 1})
 
 	if n := must[int](t)(s.SyncSteamHours(ctx, u)); n != 2 {
 		t.Errorf("%d passes updated, want 2", n)
@@ -262,13 +267,15 @@ func TestSyncSteamHours(t *testing.T) {
 		{"finished", done[0], 0},
 		{"two apps, one game", two, 1.5},
 		{"marked as a repeat", repeat[0], 0},
+		{"on another service", gog[0], 1},
+		{"on none", unsaid[0], 1},
 	} {
 		if got := hoursOf(c.pass); got != c.want {
 			t.Errorf("%s: %v hours, want %v", c.name, got, c.want)
 		}
 	}
-	if p := must[Pass](t)(s.Pass(ctx, u, first[0])).Platform; p != SteamPlatform {
-		t.Errorf("synced pass on %q", p)
+	if p := must[Pass](t)(s.Pass(ctx, u, first[0])); p.Platform != SteamPlatform || p.Service != ServiceSteam {
+		t.Errorf("synced pass on %q, %q", p.Service, p.Platform)
 	}
 	if h := must[float64](t)(s.SteamHours(ctx, u, twoEntry)); h != 1.5 {
 		t.Errorf("SteamHours %v", h)
@@ -286,7 +293,7 @@ func TestSyncSteamHoursIgnoresMinutesThatRoundToNothing(t *testing.T) {
 	u := user(t, s, "alex@example.com")
 	check(t, s.SaveSteamGames(ctx, u, []SteamOwned{{AppID: 1, Name: "Brief", Minutes: 2}}, time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)))
 	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Brief", ExternalIDs: map[string]any{"steam": "1"}}))
-	p := must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "in_progress", Started: "2026-09"}))
+	p := must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "in_progress", Started: "2026-09", Service: ServiceSteam}))
 	if n := must[int](t)(s.SyncSteamHours(ctx, u)); n != 0 {
 		t.Errorf("%d passes updated for two minutes of play", n)
 	}

@@ -49,6 +49,8 @@
 //   data-reveal        tile grid: first tap on a cover reveals, second opens home
 //   data-today="date"  Today switch that fills and locks its date picker   date fields
 //   data-until="name…" a note that goes once one of those fields changes  log sheet
+//   data-pick          dropdown of radio buttons: shows the one picked,    service_field
+//                      and shuts once it's tapped
 //   data-people="role" text field shown as chips (people_list's datalist   people fields
 //                      carries aliases, usual people and texts)
 //   data-image-field   cover or photo field framed before upload           image_field
@@ -510,6 +512,18 @@
       if (i) i.focus();
     }, { once: true });
   }, true);
+  // A dropdown of radio buttons (data-pick) shows the one picked, and
+  // shuts on a tap; the arrow keys go through them with it open.
+  document.addEventListener("change", function (ev) {
+    var pick = ev.target.closest("details[data-pick]");
+    if (pick) pick.querySelector("summary > span").replaceChildren(ev.target.nextElementSibling.cloneNode(true));
+  });
+  document.addEventListener("click", function (ev) {
+    var pick = ev.detail && ev.target.type === "radio" && ev.target.closest("details[data-pick]");
+    if (!pick) return;
+    pick.open = false;
+    pick.querySelector("summary").focus();
+  });
   // A link marked data-sheet opens its page's form as a sheet over this
   // one, so a quick task (done and a score) comes back to where it began.
   // The form posts as it would on its own page.

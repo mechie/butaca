@@ -308,7 +308,7 @@ func undoStep(ctx context.Context, t *testing.T, s *Store, u, e int64, p *undoPr
 			Status: pickOf(p, Statuses), Ongoing: p.pick(4) == 0,
 			Started: pickOf(p, undoDates), Finished: pickOf(p, undoDates),
 			Score: rating.Score, ScoreDeclined: rating.Declined, Notes: pickOf(p, undoNotes),
-			Format: pickOf(p, []string{"", "cinema", "4K", "paperback"}), Platform: pickOf(p, []string{"", "PC", "Switch"}),
+			Format: pickOf(p, []string{"", "cinema", "4K", "paperback"}), Service: pickOf(p, []string{"", "steam", "gog"}), Platform: pickOf(p, []string{"", "PC", "Switch"}),
 			Completion: pickOf(p, append([]string{""}, Completions...)), Hours: float64(p.pick(5)) * 1.5,
 			Progress: pickOf(p, []string{"", "p. 120", "S2E3"}), IsRepeat: p.pick(5) == 0,
 			Venue: pickOf(p, []string{"", "The Old Hall"}), City: pickOf(p, []string{"", "Lisbon", "Porto"}),

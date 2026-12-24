@@ -19,7 +19,7 @@ type editFields [][]string
 var (
 	passFields = editFields{{"season"}, {"status"}, {"ongoing"}, {"started_y", "started_m", "started_d"},
 		{"finished_y", "finished_m", "finished_d"}, {"score"}, {"companions"}, {"completion"}, {"format", "format_new"},
-		{"platform"}, {"hours"}, {"venue"}, {"city"}, {"performers"}, {"progress"}, {"is_repeat"}, {"notes"}}
+		{"service"}, {"platform"}, {"hours"}, {"venue"}, {"city"}, {"performers"}, {"progress"}, {"is_repeat"}, {"notes"}}
 	finishFields = editFields{{"score"}, {"with"}, {"completion"}, {"format", "format_new"}, {"hours"}, {"notes"}}
 	entryFields  = editFields{{"title"}, {"original_title"}, {"type"}, {"release_y", "release_m", "release_d"},
 		{"genre"}, {"score"}, {"notes"}}
