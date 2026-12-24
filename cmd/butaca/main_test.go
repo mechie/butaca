@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -350,6 +351,21 @@ func TestUseUploadDir(t *testing.T) {
 	}
 	if err := useUploadDir(filepath.Join(c.dbPath(), "upload-tmp")); err == nil {
 		t.Error("a folder that can't be made is used")
+	}
+}
+
+func TestServeUsesUploadDir(t *testing.T) {
+	t.Setenv("TMPDIR", os.TempDir()) // put back after
+	dataDir, backupDir := testEnv(t)
+	os.Remove(backupDir) // serve makes it
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	run(ctx, []string{"serve"}, io.Discard, io.Discard) // which ends at once
+	if got, want := os.TempDir(), filepath.Join(dataDir, "upload-tmp"); got != want {
+		t.Errorf("uploads go to %s, not %s", got, want)
+	}
+	if _, err := os.Stat(backupDir); err != nil {
+		t.Errorf("serve didn't run: %v", err)
 	}
 }
 
