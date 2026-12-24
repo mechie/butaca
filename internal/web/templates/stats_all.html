@@ -10,6 +10,9 @@
   {{- with $d.Watched.Minutes}}
   {{template "stat_tile" (dict "Value" (hours .) "Label" (t "stats.tile.watched"))}}
   {{- end}}
+  {{- if $d.Hours.Any}}
+  {{template "tile_played" $d.Hours}}
+  {{- end}}
   {{- with $d.Pages}}{{if .Pages}}
   {{- $from := ""}}{{if lt .Counted .Books}}{{$from = t "stats.pages_from" .Counted .Books}}{{end}}
   {{template "stat_tile" (dict "Value" (int .Pages) "Label" (t "stats.tile.pages") "Meta" $from)}}
@@ -52,6 +55,8 @@
   <p class="muted">{{t "stats.volume_empty"}}</p>
   {{- end}}
 </section>
+
+{{template "stat_hours" $d.Hours}}
 
 {{with $d.Closest}}
 <section id="closest">

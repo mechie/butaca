@@ -15,17 +15,17 @@ import (
 // playthroughs say; "" for what they don't.
 type PlayShare struct {
 	Platform, Service string
-	Minutes           int64
+	Minutes           int
 }
 
 // PlayedGame is the time a game was played, in a year or ever.
 type PlayedGame struct {
 	EntryID          int64
 	Title, CoverPath string
-	Minutes          int64
-	Months           [12]int64 // of a year's Minutes, those whose month is known
-	Begun            int64     // of a year's Minutes, those of playthroughs begun in an earlier one
-	Before           bool      // played in an earlier year too
+	Minutes          int
+	Months           [12]int // of a year's Minutes, those whose month is known
+	Begun            int     // of a year's Minutes, those of playthroughs begun in an earlier one
+	Before           bool    // played in an earlier year too
 	Shares           []PlayShare
 }
 
@@ -36,7 +36,7 @@ type Comeback struct {
 	Title, CoverPath string
 	Last, Back       time.Time // the first of each month
 	Months           int
-	Minutes          int64 // played since, that year
+	Minutes          int // played since, that year
 }
 
 // DayRun is a run of days in a row.
@@ -50,14 +50,13 @@ type Played struct {
 	Games         []PlayedGame // with time known, most played first
 	Of            int          // games played, their time known or not
 	Passes, Timed int          // playthroughs, and those with hours
-	Untimed       bool         // one of the rest is of a Steam game
 	Run           DayRun       // the longest run of days with play, as syncs saw it
 	Comeback      Comeback     // Months 0: none
 }
 
 // Minutes is the time spent on all of them.
-func (p Played) Minutes() int64 {
-	var n int64
+func (p Played) Minutes() int {
+	n := 0
 	for _, g := range p.Games {
 		n += g.Minutes
 	}
@@ -76,7 +75,7 @@ const (
 // playPass is a playthrough of a game, as counting its time needs it.
 type playPass struct {
 	id, entry         int64
-	minutes           int64
+	minutes           int
 	open              bool // in progress
 	repeat            bool
 	steam             bool // its time is Steam's to tell
@@ -151,7 +150,7 @@ func (p playPass) spans(today monthNo) []monthSpan {
 	return []monthSpan{{out[0].from, to}}
 }
 
-func (g *PlayedGame) add(p playPass, minutes int64) {
+func (g *PlayedGame) add(p playPass, minutes int) {
 	if minutes <= 0 {
 		return
 	}
@@ -186,9 +185,9 @@ func steamHome(passes []playPass, keep func(playPass) bool) playPass {
 // count in the year. A Steam playthrough's own hours only stand in where
 // Steam has nothing to say of it: its year's Replay was never read, or has
 // nothing in all its years. passes come latest first.
-func playedIn(year, today int, months map[monthNo]int64, passes []playPass, read bool) PlayedGame {
+func playedIn(year, today int, months map[monthNo]int, passes []playPass, read bool) PlayedGame {
 	var g PlayedGame
-	var steam, logged, begun int64
+	var steam, logged, begun int
 	for m, n := range months {
 		switch {
 		case m.year() == year:
@@ -225,7 +224,7 @@ func playedIn(year, today int, months map[monthNo]int64, passes []playPass, read
 			}
 			continue
 		}
-		var earlier int64 // of its years, Steam's before this one
+		var earlier int // of its years, Steam's before this one
 		for m, k := range months {
 			if from <= m.year() && m.year() < year {
 				earlier += k
@@ -255,7 +254,7 @@ func playedIn(year, today int, months map[monthNo]int64, passes []playPass, read
 
 // playedEver is the time a game was played over all time: its
 // playthroughs' hours, and what Steam's total has beyond those on Steam.
-func playedEver(total int64, passes []playPass) PlayedGame {
+func playedEver(total int, passes []playPass) PlayedGame {
 	var g PlayedGame
 	for _, p := range passes {
 		if p.steam {
@@ -274,7 +273,7 @@ func playedEver(total int64, passes []playPass) PlayedGame {
 // be longer than they allow; and a game on Steam needs every Replay of its
 // break to have been read. Before the first Replay, playthroughs are all
 // there is to go by.
-func comeback(year int, today monthNo, months map[monthNo]int64, passes []playPass, owned bool, read map[int]time.Time) (Comeback, bool) {
+func comeback(year int, today monthNo, months map[monthNo]int, passes []playPass, owned bool, read map[int]time.Time) (Comeback, bool) {
 	var spans []monthSpan
 	backs := map[monthNo]bool{} // to whether only Steam says so
 	for m := range months {
@@ -305,7 +304,7 @@ func comeback(year int, today monthNo, months map[monthNo]int64, passes []playPa
 		if last < 0 || gap < minComeback {
 			continue
 		}
-		var since int64
+		var since int
 		for m, n := range months {
 			if m >= back && m.year() == year {
 				since += n
@@ -385,7 +384,7 @@ func (s *Store) Played(ctx context.Context, userID int64, year int, today time.T
 		var g PlayedGame
 		touched := false
 		if year == 0 {
-			g = playedEver(steam.totals[e.id], mine)
+			g = playedEver(int(steam.totals[e.id]), mine)
 			touched = len(mine) > 0
 		} else {
 			g = playedIn(year, today.Year(), steam.months[e.id], mine, !steam.read[year].IsZero())
@@ -399,8 +398,6 @@ func (s *Store) Played(ctx context.Context, userID int64, year int, today time.T
 			out.Passes++
 			if p.minutes > 0 {
 				out.Timed++
-			} else {
-				out.Untimed = out.Untimed || p.steam
 			}
 		}
 		if g.Minutes > 0 {
@@ -435,7 +432,7 @@ func (s *Store) playPasses(ctx context.Context, userID int64, owned map[int64]bo
 		var hours float64
 		var started, finished string
 		err := r.Scan(&p.id, &p.entry, &hours, &p.open, &p.repeat, &started, &finished, &p.platform, &p.service)
-		p.minutes = int64(math.Round(hours * 60))
+		p.minutes = int(math.Round(hours * 60))
 		p.started, p.finished = fuzzy.Date(started), fuzzy.Date(finished)
 		p.steam = owned[p.entry] && (p.service == ServiceSteam || p.service == "" && (p.platform == "" || strings.EqualFold(p.platform, SteamPlatform)))
 		return p, err

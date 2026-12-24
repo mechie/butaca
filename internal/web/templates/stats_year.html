@@ -101,12 +101,15 @@
 
 {{$w := $d.Watched}}
 {{$pg := $d.Pages}}
-{{if or $d.Games.Plays $d.Share.Repeats $w.Minutes $w.Episodes $pg.Pages $pg.Listened $d.Streak.Weeks $d.Unlocked $d.Perfect}}
+{{if or $d.Games.Plays $d.Share.Repeats $w.Minutes $w.Episodes $pg.Pages $pg.Listened $d.Streak.Weeks $d.Unlocked $d.Perfect $d.Hours.Any}}
 <section id="numbers">
   <h2>{{t "stats.numbers"}}</h2>
   <ul class="tiles">
     {{- if $w.Minutes}}
     {{template "stat_tile" (dict "Value" (hours $w.Minutes) "Label" (t "stats.tile.watched"))}}
+    {{- end}}
+    {{- if $d.Hours.Any}}
+    {{template "tile_played" $d.Hours}}
     {{- end}}
     {{- with $w.Episodes}}
     {{template "stat_tile" (dict "Value" (int .) "Label" (t "stats.tile.episodes"))}}
@@ -158,6 +161,7 @@
   {{- end}}
 </section>
 {{end}}
+{{template "stat_hours" $d.Hours}}
 {{template "stat_rarest" $d.Rarest}}
 {{with $d.Perfect}}
 <section id="perfect">
@@ -212,16 +216,4 @@ Ranks (entry → place) */}}
   </li>
   {{- end}}{{end}}
 </ul>
-{{end}}
-
-{{/* How far along something is, and the action that gets it further.
-dict: Text, N, Max, URL, Action */}}
-{{define "stat_progress"}}
-<div class="progress">
-  <div class="bar-head"><span>{{.Text}}</span><span class="n">{{t "stats.pct" (pct .N .Max)}}</span></div>
-  {{template "bar" (dict "N" .N "Max" .Max "Track" .Max)}}
-  {{- if .URL}}
-  <p><a class="button small soft" href="{{.URL}}">{{.Action}}</a></p>
-  {{- end}}
-</div>
 {{end}}

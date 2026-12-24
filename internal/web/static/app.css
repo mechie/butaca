@@ -1568,6 +1568,9 @@ a.back span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-spa
    apart (WCAG 2.5.8). */
 .stats .years .bar-head a { display: inline-block; min-height: 24px; }
 .stats .bars .meta { margin-top: 2px; font-size: 0.8125rem; }
+.stores { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.stores span { display: inline-flex; align-items: center; gap: 6px; }
+.stores svg.service { width: 15px; height: 15px; }
 .cover-type { display: block; margin-top: var(--s-1); font-size: 0.75rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cover-type .top svg.icon { width: 13px; height: 13px; margin-right: 3px; vertical-align: -2px; color: var(--accent); stroke-width: 2.2; }
 .covers + .rank-links, .not-enough + .rank-links { margin-top: var(--s-3); }

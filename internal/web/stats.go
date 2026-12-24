@@ -217,6 +217,7 @@ type statsAllData struct {
 	Perfect             int // games taken to 100%
 	Closest             []store.AlmostPerfect
 	Rarest              []achievementRow
+	Hours               hoursView
 }
 
 // statsAll is Stats over all time: totals, each year by type, how
@@ -271,6 +272,11 @@ func (s *server) statsAll(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	played, err := s.store.Played(ctx, u, 0, s.today(r))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 
 	recMax, recAverages := 0, false
 	for _, rec := range recs {
@@ -294,6 +300,7 @@ func (s *server) statsAll(w http.ResponseWriter, r *http.Request) {
 		Stalled: stalled, StalledAll: stalledAll,
 		Watched: watched, Pages: pages,
 		Unlocked: unlocked(unlocks), Perfect: len(perfect), Closest: closest, Rarest: s.gameAchievements(r, rarest),
+		Hours: newHoursView(played, 0),
 	})
 }
 
@@ -365,6 +372,8 @@ type statsYearData struct {
 	Unlocks                     []store.GameUnlocks
 	Perfect                     []store.PerfectGame // games taken to 100%
 	Rarest                      []achievementRow
+	Hours                       hoursView
+	Played                      store.Played // what Hours shows, by game
 	scores                      store.Scores // the spread and averages Spread and TypeScores show
 	streak                      store.Streak // the run Streak shows, and the year's weeks up to today
 }
@@ -492,6 +501,10 @@ func (s *server) yearReview(r *http.Request, year int) (statsYearData, error) {
 	if err != nil {
 		return statsYearData{}, err
 	}
+	played, err := s.store.Played(ctx, u, year, now)
+	if err != nil {
+		return statsYearData{}, err
+	}
 	perfect = slices.DeleteFunc(perfect, func(g store.PerfectGame) bool { return g.Day.Year() != year })
 	var finished, scored int
 	for _, c := range coverage {
@@ -527,6 +540,7 @@ func (s *server) yearReview(r *http.Request, year int) (statsYearData, error) {
 		Months:  monthColumns(months), MonthCounts: months, Busiest: months.Busiest(),
 		Streak: newStreakView(streak, now), TypeScores: typeScores(scores.Types), Pages: pages,
 		Unlocked: unlocked(unlocks), Unlocks: unlocks, Perfect: perfect, Rarest: s.gameAchievements(r, rarest),
+		Hours: newHoursView(played, year), Played: played,
 		scores: scores, streak: weeksSoFar(streak, year, now),
 	}, nil
 }

@@ -32,7 +32,7 @@ type appMonth struct {
 // the user left it out.
 type monthPlay struct {
 	appMonth
-	minutes int64
+	minutes int
 	skipped bool
 }
 
@@ -41,8 +41,8 @@ type monthPlay struct {
 // never added: Replay's stands for a month that was over when its year was
 // last read (read), and for any other the larger, each having seen only a
 // part. What was skipped is in both, and is left out.
-func playByMonth(replay, seen []monthPlay, read map[int]time.Time) map[appMonth]int64 {
-	out, grew, skipped := map[appMonth]int64{}, map[appMonth]int64{}, map[appMonth]int64{}
+func playByMonth(replay, seen []monthPlay, read map[int]time.Time) map[appMonth]int {
+	out, grew, skipped := map[appMonth]int{}, map[appMonth]int{}, map[appMonth]int{}
 	for _, p := range replay {
 		out[p.appMonth] += p.minutes
 	}
@@ -69,17 +69,17 @@ func playByMonth(replay, seen []monthPlay, read map[int]time.Time) map[appMonth]
 // steamHistory is what's known of a user's play on Steam, by the entry
 // that tracks the game.
 type steamHistory struct {
-	months map[int64]map[monthNo]int64 // minutes
-	totals map[int64]int64             // lifetime minutes, less what was skipped
-	owned  map[int64]bool              // entries of games in their Steam library
-	days   map[fuzzy.Date]bool         // days with play, as syncs saw it
-	read   map[int]time.Time           // when a year's Replay was last read
+	months map[int64]map[monthNo]int // minutes
+	totals map[int64]int64           // lifetime minutes, less what was skipped
+	owned  map[int64]bool            // entries of games in their Steam library
+	days   map[fuzzy.Date]bool       // days with play, as syncs saw it
+	read   map[int]time.Time         // when a year's Replay was last read
 }
 
 // steamHistory reads the play of the user's Steam account; loc is where a
 // day starts.
 func (s *Store) steamHistory(ctx context.Context, userID int64, loc *time.Location) (steamHistory, error) {
-	h := steamHistory{months: map[int64]map[monthNo]int64{}, owned: map[int64]bool{}, days: map[fuzzy.Date]bool{}, read: map[int]time.Time{}}
+	h := steamHistory{months: map[int64]map[monthNo]int{}, owned: map[int64]bool{}, days: map[fuzzy.Date]bool{}, read: map[int]time.Time{}}
 	q := s.q(ctx)
 	links, err := loadSteamLinks(ctx, q, userID)
 	if err != nil {
@@ -153,7 +153,7 @@ func (s *Store) steamHistory(ctx context.Context, userID int64, loc *time.Locati
 			continue
 		}
 		if h.months[e] == nil {
-			h.months[e] = map[monthNo]int64{}
+			h.months[e] = map[monthNo]int{}
 		}
 		h.months[e][k.month] += n
 	}

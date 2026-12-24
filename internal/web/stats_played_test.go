@@ -1,0 +1,71 @@
+package web
+
+import (
+	"net/http"
+	"reflect"
+	"testing"
+
+	"github.com/mechie/butaca/internal/store"
+)
+
+func TestHoursView(t *testing.T) {
+	t.Parallel()
+	game := func(shares ...store.PlayShare) store.PlayedGame {
+		g := store.PlayedGame{Shares: shares}
+		for _, s := range shares {
+			g.Minutes += s.Minutes
+		}
+		return g
+	}
+	v := newHoursView(store.Played{
+		Games: []store.PlayedGame{
+			game(store.PlayShare{Platform: "PC", Service: "steam", Minutes: 300}, store.PlayShare{Platform: "PC", Service: "gog", Minutes: 29}),
+			game(store.PlayShare{Platform: "R&D box", Minutes: 200}),
+			game(store.PlayShare{Platform: "pc", Service: "epic", Minutes: 400}, store.PlayShare{Minutes: 30}),
+			game(store.PlayShare{Platform: "Arcade", Minutes: 29}),
+			game(store.PlayShare{Platform: "PC", Minutes: 60}),
+		},
+		Of: 9, Passes: 8, Timed: 7,
+	}, 2025)
+	const all = "/library?type=game&year_from=2025&year_to=2025"
+	want := []platformHours{
+		{"PC", all + "&platform=PC", 789, []storeHours{{"epic", 400}, {"steam", 300}, {"", 60}}},
+		{"R&D box", all + "&platform=R%26D+box", 200, nil},
+		{"", "", 30, nil},
+	}
+	if v.URL != all || !reflect.DeepEqual(v.Platforms, want) {
+		t.Errorf("%s: %+v, want %+v", v.URL, v.Platforms, want)
+	}
+	if v.Minutes != 1048 || v.Games != 5 || v.Of != 9 || v.Passes != 8 || v.Timed != 7 || len(v.Top) != 3 {
+		t.Errorf("%+v", v)
+	}
+	if ever := newHoursView(store.Played{Games: []store.PlayedGame{game(store.PlayShare{Platform: "PC", Minutes: 30})}}, 0); !ever.Any() || ever.Platforms[0].URL != "/library?type=game&platform=PC" {
+		t.Errorf("all time: %+v", ever)
+	}
+	if newHoursView(store.Played{Games: []store.PlayedGame{game(store.PlayShare{Minutes: 29})}}, 0).Any() {
+		t.Error("29 minutes are hours")
+	}
+}
+
+func TestStatsHours(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	log := func(title string, kv ...string) {
+		t.Helper()
+		e := c.post("/add", form("type", "game", "title", title, "then", "none"))
+		c.post(e+"/log", form(append([]string{"status", "done"}, kv...)...))
+	}
+	log("Orbit Gardener", "finished_y", "2025", "hours", "12.5", "platform", "PC", "service", "gog")
+	log("Harbor Tram Depot", "finished_y", "2025", "hours", "8", "platform", "Switch", "service", "physical")
+	log("Tidebound", "finished_y", "2025")
+	log("Lantern Market", "finished_y", "2024", "hours", "100")
+
+	year := c.get("/stats/2025")
+	contains(t, "the year", year, `<a href="#played"><strong>21h</strong><span>Played</span><span class="tile-meta" data-hook="meta">from 2 of 3 games</span></a>`,
+		`<section id="played">`, `href="/library?type=game&amp;year_from=2025&amp;year_to=2025&amp;platform=Switch"`, "GOG 13h", "Physical copy 8h",
+		"Hours on 2 of 3 playthroughs", ">67%<")
+	lacks(t, "the year", year, "Lantern Market", "No platform")
+	contains(t, "all time", c.get("/stats/all"), "<strong>121h</strong>", "<span>No platform</span>", "from 3 of 4 games", "Lantern Market")
+	other := c.as("robin@example.com")
+	lacks(t, "another user's", other.req(http.MethodGet, "/stats/all", nil).Body.String(), `id="played"`)
+}

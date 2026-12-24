@@ -8,7 +8,7 @@ import (
 	"github.com/mechie/butaca/internal/fuzzy"
 )
 
-func pass(started, finished fuzzy.Date, hours int64) playPass {
+func pass(started, finished fuzzy.Date, hours int) playPass {
 	return playPass{id: 1, minutes: hours * 60, started: started, finished: finished}
 }
 
@@ -25,25 +25,25 @@ func TestPlayedIn(t *testing.T) {
 	t.Parallel()
 	const year = 2025
 	mar := monthIn(year, 3)
-	steam := func(months ...int64) map[monthNo]int64 { // from March 2025, minutes
-		out := map[monthNo]int64{}
+	steam := func(months ...int) map[monthNo]int { // from March 2025, minutes
+		out := map[monthNo]int{}
 		for i, n := range months {
 			out[mar+monthNo(i)] = n
 		}
 		return out
 	}
-	mins := func(at map[int]int64) (out [12]int64) {
+	mins := func(at map[int]int) (out [12]int) {
 		for m, n := range at {
 			out[m-1] = n
 		}
 		return out
 	}
-	share := func(platform, service string, n int64) []PlayShare {
+	share := func(platform, service string, n int) []PlayShare {
 		return []PlayShare{{platform, service, n}}
 	}
 	for _, c := range []struct {
 		name   string
-		months map[monthNo]int64
+		months map[monthNo]int
 		passes []playPass
 		unread bool
 		today  int
@@ -51,14 +51,14 @@ func TestPlayedIn(t *testing.T) {
 	}{
 		{name: "never played"},
 		{name: "Steam alone", months: steam(60, 30),
-			want: PlayedGame{Minutes: 90, Months: mins(map[int]int64{3: 60, 4: 30}), Shares: share("", "steam", 90)}},
+			want: PlayedGame{Minutes: 90, Months: mins(map[int]int{3: 60, 4: 30}), Shares: share("", "steam", 90)}},
 		{name: "Steam, on the platform its playthrough says", months: steam(60), passes: []playPass{in(onSteam(pass("2025-03", "2025-03", 5)), "Steam Deck", "steam")},
-			want: PlayedGame{Minutes: 60, Months: mins(map[int]int64{3: 60}), Shares: share("Steam Deck", "steam", 60)}},
-		{name: "Steam last year", months: map[monthNo]int64{monthIn(2024, 12): 60},
+			want: PlayedGame{Minutes: 60, Months: mins(map[int]int{3: 60}), Shares: share("Steam Deck", "steam", 60)}},
+		{name: "Steam last year", months: map[monthNo]int{monthIn(2024, 12): 60},
 			want: PlayedGame{Before: true}},
-		{name: "Steam next year", months: map[monthNo]int64{monthIn(2026, 1): 60}},
+		{name: "Steam next year", months: map[monthNo]int{monthIn(2026, 1): 60}},
 		{name: "by hand, within a month", passes: []playPass{in(pass("2025-05-02", "2025-05-20", 8), "Switch", "eshop")},
-			want: PlayedGame{Minutes: 480, Months: mins(map[int]int64{5: 480}), Shares: share("Switch", "eshop", 480)}},
+			want: PlayedGame{Minutes: 480, Months: mins(map[int]int{5: 480}), Shares: share("Switch", "eshop", 480)}},
 		{name: "by hand, over two months", passes: []playPass{pass("2025-05", "2025-06", 8)},
 			want: PlayedGame{Minutes: 480, Shares: share("", "", 480)}},
 		{name: "by hand, the same month a year on", passes: []playPass{pass("2024-05", "2025-05", 8)},
@@ -75,25 +75,25 @@ func TestPlayedIn(t *testing.T) {
 		{name: "by hand, open since last year", passes: []playPass{open(pass("2024-05", "", 8))},
 			want: PlayedGame{Before: true}},
 		{name: "two at the same place", passes: []playPass{in(pass("2025-07", "2025-07", 1), "Switch", ""), in(pass("2025-05", "2025-05", 2), "switch", "")},
-			want: PlayedGame{Minutes: 180, Months: mins(map[int]int64{5: 120, 7: 60}), Shares: share("Switch", "", 180)}},
+			want: PlayedGame{Minutes: 180, Months: mins(map[int]int{5: 120, 7: 60}), Shares: share("Switch", "", 180)}},
 		{name: "a replay of an earlier, unlogged time", passes: []playPass{again(pass("2025-05", "2025-05", 1))},
-			want: PlayedGame{Minutes: 60, Months: mins(map[int]int64{5: 60}), Before: true, Shares: share("", "", 60)}},
+			want: PlayedGame{Minutes: 60, Months: mins(map[int]int{5: 60}), Before: true, Shares: share("", "", 60)}},
 		{name: "first played and replayed in the year", passes: []playPass{again(pass("2025-07", "2025-07", 1)), pass("2025-05", "2025-05", 1)},
-			want: PlayedGame{Minutes: 120, Months: mins(map[int]int64{5: 60, 7: 60}), Shares: share("", "", 120)}},
+			want: PlayedGame{Minutes: 120, Months: mins(map[int]int{5: 60, 7: 60}), Shares: share("", "", 120)}},
 		{name: "Steam's word over the playthrough's", months: steam(60), passes: []playPass{onSteam(pass("2025-03", "2025-03", 9))},
-			want: PlayedGame{Minutes: 60, Months: mins(map[int]int64{3: 60}), Shares: share("", "steam", 60)}},
+			want: PlayedGame{Minutes: 60, Months: mins(map[int]int{3: 60}), Shares: share("", "steam", 60)}},
 		{name: "Steam never read: the playthrough's, when more", months: steam(60), passes: []playPass{onSteam(pass("2025-03", "2025-03", 9))}, unread: true,
-			want: PlayedGame{Minutes: 540, Months: mins(map[int]int64{3: 60}), Shares: share("", "steam", 540)}},
+			want: PlayedGame{Minutes: 540, Months: mins(map[int]int{3: 60}), Shares: share("", "steam", 540)}},
 		{name: "Steam never read: Steam's, when more", months: steam(600), passes: []playPass{onSteam(pass("2025-03", "2025-03", 9))}, unread: true,
-			want: PlayedGame{Minutes: 600, Months: mins(map[int]int64{3: 600}), Shares: share("", "steam", 600)}},
+			want: PlayedGame{Minutes: 600, Months: mins(map[int]int{3: 600}), Shares: share("", "steam", 600)}},
 		{name: "Steam has nothing of its years", passes: []playPass{onSteam(pass("2025-03", "2025-03", 9))},
-			want: PlayedGame{Minutes: 540, Months: mins(map[int]int64{3: 540}), Shares: share("", "steam", 540)}},
-		{name: "Steam has its first year only: all its play", months: map[monthNo]int64{monthIn(2024, 12): 60}, passes: []playPass{onSteam(pass("2024-12", "2025-01", 9))},
+			want: PlayedGame{Minutes: 540, Months: mins(map[int]int{3: 540}), Shares: share("", "steam", 540)}},
+		{name: "Steam has its first year only: all its play", months: map[monthNo]int{monthIn(2024, 12): 60}, passes: []playPass{onSteam(pass("2024-12", "2025-01", 9))},
 			want: PlayedGame{Before: true}},
-		{name: "less what Steam has of its first year", months: map[monthNo]int64{monthIn(2024, 12): 60, monthIn(2023, 12): 600}, passes: []playPass{onSteam(pass("2024-12", "2025-01", 9))}, unread: true,
+		{name: "less what Steam has of its first year", months: map[monthNo]int{monthIn(2024, 12): 60, monthIn(2023, 12): 600}, passes: []playPass{onSteam(pass("2024-12", "2025-01", 9))}, unread: true,
 			want: PlayedGame{Minutes: 480, Begun: 480, Before: true, Shares: share("", "steam", 480)}},
 		{name: "on Steam and off it", months: steam(60), passes: []playPass{in(pass("2025-03", "2025-03", 2), "Switch", "eshop"), in(onSteam(pass("2025-03", "", 1)), "PC", "")},
-			want: PlayedGame{Minutes: 180, Months: mins(map[int]int64{3: 180}), Shares: []PlayShare{{"Switch", "eshop", 120}, {"PC", "steam", 60}}}},
+			want: PlayedGame{Minutes: 180, Months: mins(map[int]int{3: 180}), Shares: []PlayShare{{"Switch", "eshop", 120}, {"PC", "steam", 60}}}},
 	} {
 		if c.today == 0 {
 			c.today = year
@@ -106,7 +106,7 @@ func TestPlayedIn(t *testing.T) {
 
 func TestPlayedInHome(t *testing.T) {
 	t.Parallel()
-	months := map[monthNo]int64{monthIn(2025, 3): 60}
+	months := map[monthNo]int{monthIn(2025, 3): 60}
 	passes := []playPass{
 		in(onSteam(pass("2026", "2026", 1)), "Later", ""), in(pass("2025", "2025", 0), "Elsewhere", "gog"),
 		in(onSteam(pass("2025", "2025", 1)), "Then", ""), in(onSteam(pass("2024", "2025", 1)), "Second", ""),
@@ -126,7 +126,7 @@ func TestPlayedEver(t *testing.T) {
 	t.Parallel()
 	passes := []playPass{in(onSteam(pass("", "", 2)), "PC", ""), in(pass("", "", 3), "Switch", "eshop")}
 	for _, c := range []struct {
-		total int64
+		total int
 		want  []PlayShare
 	}{
 		{0, []PlayShare{{"PC", "steam", 120}, {"Switch", "eshop", 180}}},
@@ -158,30 +158,30 @@ func TestComeback(t *testing.T) {
 		}
 		return out
 	}
-	played := func(m map[monthNo]int64) map[monthNo]int64 { return m }
+	played := func(m map[monthNo]int) map[monthNo]int { return m }
 	for _, c := range []struct {
 		name    string
-		months  map[monthNo]int64
+		months  map[monthNo]int
 		passes  []playPass
 		off     bool // not on Steam
 		read    map[int]time.Time
 		gap     int
 		back    monthNo
-		minutes int64
+		minutes int
 	}{
-		{name: "twelve months without", months: played(map[monthNo]int64{mar - 13: 60, mar: 20, mar + 2: 10}), gap: 12, back: mar, minutes: 30},
-		{name: "eleven", months: played(map[monthNo]int64{mar - 12: 60, mar: 60})},
-		{name: "a look", months: played(map[monthNo]int64{mar - 13: 60, mar: 29})},
-		{name: "new", months: played(map[monthNo]int64{mar: 60})},
-		{name: "played between", months: played(map[monthNo]int64{mar - 20: 60, mar - 5: 1, mar: 60})},
-		{name: "the next year's isn't this one's", months: played(map[monthNo]int64{mar - 13: 60, mar: 60, mar + 10: 60}), gap: 12, back: mar, minutes: 60},
-		{name: "back last year", months: played(map[monthNo]int64{mar - 30: 60, mar - 5: 60})},
-		{name: "a Replay not read", months: played(map[monthNo]int64{mar - 26: 60, mar: 60}), read: but(2024)},
-		{name: "this year's not read", months: played(map[monthNo]int64{mar - 26: 60, mar: 60}), read: but(2025)},
-		{name: "one before it needn't be", months: played(map[monthNo]int64{monthIn(2023, 1): 60, mar: 60}), read: but(2022), gap: 25, back: mar, minutes: 60},
-		{name: "last ended long ago", months: played(map[monthNo]int64{mar: 60}), passes: []playPass{onSteam(pass("2019-01", "2020-02", 5))}, gap: 60, back: mar, minutes: 60},
-		{name: "an end in some month of a year", months: played(map[monthNo]int64{mar: 60}), passes: []playPass{onSteam(pass("", "2020", 5))}, gap: 50, back: mar, minutes: 60},
-		{name: "undated: perhaps in between", months: played(map[monthNo]int64{mar - 13: 60, mar: 60}), passes: []playPass{onSteam(pass("", "", 5))}},
+		{name: "twelve months without", months: played(map[monthNo]int{mar - 13: 60, mar: 20, mar + 2: 10}), gap: 12, back: mar, minutes: 30},
+		{name: "eleven", months: played(map[monthNo]int{mar - 12: 60, mar: 60})},
+		{name: "a look", months: played(map[monthNo]int{mar - 13: 60, mar: 29})},
+		{name: "new", months: played(map[monthNo]int{mar: 60})},
+		{name: "played between", months: played(map[monthNo]int{mar - 20: 60, mar - 5: 1, mar: 60})},
+		{name: "the next year's isn't this one's", months: played(map[monthNo]int{mar - 13: 60, mar: 60, mar + 10: 60}), gap: 12, back: mar, minutes: 60},
+		{name: "back last year", months: played(map[monthNo]int{mar - 30: 60, mar - 5: 60})},
+		{name: "a Replay not read", months: played(map[monthNo]int{mar - 26: 60, mar: 60}), read: but(2024)},
+		{name: "this year's not read", months: played(map[monthNo]int{mar - 26: 60, mar: 60}), read: but(2025)},
+		{name: "one before it needn't be", months: played(map[monthNo]int{monthIn(2023, 1): 60, mar: 60}), read: but(2022), gap: 25, back: mar, minutes: 60},
+		{name: "last ended long ago", months: played(map[monthNo]int{mar: 60}), passes: []playPass{onSteam(pass("2019-01", "2020-02", 5))}, gap: 60, back: mar, minutes: 60},
+		{name: "an end in some month of a year", months: played(map[monthNo]int{mar: 60}), passes: []playPass{onSteam(pass("", "2020", 5))}, gap: 50, back: mar, minutes: 60},
+		{name: "undated: perhaps in between", months: played(map[monthNo]int{mar - 13: 60, mar: 60}), passes: []playPass{onSteam(pass("", "", 5))}},
 		{name: "by hand", off: true, passes: []playPass{pass("2025-03-02", "2025-04", 5), pass("2023", "2023-06", 9)}, gap: 20, back: mar, minutes: 300},
 		{name: "by hand, twelve", off: true, passes: []playPass{pass("2025-03", "2025-04", 5), pass("2024-01", "2024-02", 9)}, gap: 12, back: mar, minutes: 300},
 		{name: "by hand, eleven", off: true, passes: []playPass{pass("2025-03", "2025-04", 5), pass("2024-01", "2024-03", 9)}},
@@ -270,13 +270,13 @@ func TestPlayed(t *testing.T) {
 	got := must[Played](t)(s.Played(ctx, u, 2025, today))
 	want := []PlayedGame{
 		{EntryID: harbor, Title: "Harbor Tram Depot", Minutes: 1800, Begun: 1800, Before: true, Shares: []PlayShare{{"Switch", "nintendo", 1800}}},
-		{EntryID: orbit, Title: "Orbit Gardener", Minutes: 245, Months: [12]int64{1: 200, 9: 30, 10: 15}, Shares: []PlayShare{{"pc", "steam", 245}}},
+		{EntryID: orbit, Title: "Orbit Gardener", Minutes: 245, Months: [12]int{1: 200, 9: 30, 10: 15}, Shares: []PlayShare{{"pc", "steam", 245}}},
 	}
 	if !reflect.DeepEqual(got.Games, want) {
 		t.Errorf("games:\n got %+v\nwant %+v", got.Games, want)
 	}
-	if got.Minutes() != 2045 || got.Of != 3 || got.Passes != 3 || got.Timed != 2 || got.Untimed {
-		t.Errorf("%d minutes, of %d, %d of %d, %v", got.Minutes(), got.Of, got.Timed, got.Passes, got.Untimed)
+	if got.Minutes() != 2045 || got.Of != 3 || got.Passes != 3 || got.Timed != 2 {
+		t.Errorf("%d minutes, of %d, %d of %d", got.Minutes(), got.Of, got.Timed, got.Passes)
 	}
 	if want := (DayRun{2, "2025-10-31", "2025-11-01"}); got.Run != want {
 		t.Errorf("run %v, want %v", got.Run, want)
