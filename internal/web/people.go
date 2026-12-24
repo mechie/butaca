@@ -128,6 +128,7 @@ func (s *server) personEdit(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	photo, imgErr := s.saveImage(img, covers.SavePhoto)
+	var old string // the photo replaced
 	err = s.shared.Together(ctx, func(ctx context.Context) error {
 		p, err := s.store.Person(ctx, u, id)
 		if err != nil {
@@ -142,19 +143,14 @@ func (s *server) personEdit(w http.ResponseWriter, r *http.Request) {
 		if f.Get("aliases") != now.Get("aliases") {
 			aliases = splitList(f.Get("aliases"))
 		}
-		return s.store.UpdatePerson(ctx, u, id, f.Get("name"), f.Get("notes"), aliases)
+		err = s.store.UpdatePerson(ctx, u, id, f.Get("name"), f.Get("notes"), aliases)
+		if err == nil && !img.none() {
+			old, err = s.store.SetPersonPhoto(ctx, u, id, photo)
+		}
+		return err
 	})
 	if err != nil {
 		s.dropImage(photo)
-	}
-	if err == nil && !img.none() {
-		var old string
-		if old, err = s.store.SetPersonPhoto(ctx, u, id, photo); err != nil {
-			s.dropImage(photo)
-		}
-		s.dropImage(old)
-	}
-	if err != nil {
 		p, d, perr := s.personPage(r, id)
 		if perr != nil {
 			s.fail(w, r, perr)
@@ -165,6 +161,7 @@ func (s *server) personEdit(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, err, "person", p)
 		return
 	}
+	s.dropImage(old)
 	seeOther(w, r, s.personURL(id))
 }
 

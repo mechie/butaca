@@ -5,10 +5,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
+	"os"
 	"reflect"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/mechie/butaca/internal/db/dbtest"
 )
 
 var wasRE = regexp.MustCompile(`name="was" value="([^"]*)"`)
@@ -211,6 +214,35 @@ func TestRefusedImageKeepsChanges(t *testing.T) {
 		if now := c.stale(path); now.Get(typed) != old.Get(typed) || now.Get("notes") != "From the phone." {
 			t.Errorf("%s saved %v", save, now)
 		}
+	}
+}
+
+// An image that can't be stored takes the rest of its form's save with it.
+func TestImageSavesWithItsForm(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	conn := dbtest.Migrated(t)
+	c := newApp(t, conn, withCovers(dir))
+	entry := strings.TrimSuffix(c.post("/add", form("type", "movie", "title", "Glass Orchard", "then", "start")), "/start")
+	person := c.post("/people", form("name", "Jo"))
+	if _, err := conn.Exec(`
+		CREATE TRIGGER no_cover BEFORE UPDATE OF cover_path ON works BEGIN SELECT RAISE(ABORT, 'no'); END;
+		CREATE TRIGGER no_photo BEFORE UPDATE OF photo_path ON people BEGIN SELECT RAISE(ABORT, 'no'); END`); err != nil {
+		t.Fatal(err)
+	}
+	for path, fields := range map[string]map[string]string{
+		entry:  {"title": "Renamed", "type": "movie", "image_frame": "0 0 1 1"},
+		person: {"name": "Renamed", "image_frame": "0 0 1 1"},
+	} {
+		if w := c.upload(path+"/edit", fields, testJPEG(t, 90, 60)); w.Code != http.StatusInternalServerError {
+			t.Errorf("%s: %d", path, w.Code)
+		}
+		if strings.Contains(c.get(path), "Renamed") {
+			t.Errorf("%s was renamed", path)
+		}
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+		t.Errorf("images left: %v, %v", files, err)
 	}
 }
 

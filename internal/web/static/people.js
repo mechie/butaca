@@ -112,7 +112,6 @@
       });
     }
     var drawChips = function () {
-      touched = true;
       chips.textContent = "";
       chosen.forEach(function (c, i) {
         var chip = document.createElement("span");
@@ -136,6 +135,7 @@
         x.appendChild(icon(paths.close));
         x.addEventListener("click", function () {
           chosen.splice(i, 1);
+          touched = true;
           drawChips();
           input.focus();
         });
@@ -147,8 +147,12 @@
     var add = function (o) {
       o.names.forEach(function (name) {
         var c = chosen.filter(function (c) { return low(c.name) === low(name); })[0];
-        if (c) c.again = true;
-        else chosen.push({ name: name, isNew: !!o.isNew });
+        if (c) {
+          c.again = true;
+        } else {
+          chosen.push({ name: name, isNew: !!o.isNew });
+          touched = true;
+        }
       });
       drawChips();
     };
@@ -285,6 +289,7 @@
         input.setAttribute("aria-expanded", "false");
       } else if (ev.key === "Backspace" && !input.value && chosen.length) {
         chosen.pop();
+        touched = true;
         drawChips();
         draw();
       }

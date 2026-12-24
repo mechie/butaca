@@ -332,6 +332,7 @@ func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	cover, imgErr := s.saveImage(img, covers.SaveFramed)
+	var old string // the cover replaced
 	var requeued *store.QueuedMatch
 	err = s.shared.Together(ctx, func(ctx context.Context) error {
 		if e, err = s.store.Entry(ctx, u, id); err != nil {
@@ -350,6 +351,9 @@ func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
 			Title: f.Get("title"), OriginalTitle: f.Get("original_title"), ReleaseDate: release,
 			Notes: f.Get("notes"), Rating: formRating(f, "score"), Type: f.Get("type"), Genres: f["genre"],
 		})
+		if err == nil && !img.none() {
+			old, err = s.store.SetCustomCover(ctx, u, id, cover)
+		}
 		return err
 	})
 	if err != nil {
@@ -357,15 +361,7 @@ func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, err, "entry_edit", p)
 		return
 	}
-	if !img.none() {
-		old, err := s.store.SetCustomCover(ctx, u, id, cover)
-		if err != nil {
-			s.dropImage(cover)
-			s.fail(w, r, err)
-			return
-		}
-		s.dropImage(old)
-	}
+	s.dropImage(old)
 	if requeued != nil && s.Matcher != nil {
 		// A failure leaves it pending: the review page's button queues it.
 		if err := s.Matcher.QueueMatches(ctx, u, []store.QueuedMatch{*requeued}); err != nil {
