@@ -56,6 +56,9 @@ const (
 	tick = 20 * time.Millisecond
 	// stillFor is how long a page stays still to count as settled.
 	stillFor = 50 * time.Millisecond
+	// coveredFor is how long an element can stay covered before a tap on it
+	// fails.
+	coveredFor = 3 * time.Second
 	// Phone-sized screen (a common Android size).
 	screenW, screenH = 412, 915
 )
@@ -706,21 +709,27 @@ func (s *session) tapToLoad(sel string) {
 
 // reach scrolls an element to the middle of the screen, as a thumb would
 // before tapping it: at the edge, the fixed tab bar can cover it and catch
-// the tap. It fails when something still covers the element.
+// the tap. It fails when something keeps covering the element.
 func (s *session) reach(sel string) {
 	s.t.Helper()
 	step(s, "wait for "+sel, chromedp.WaitVisible(chromedp.CSS(sel)))
 	s.settle()
 	arg, _ := json.Marshal(sel)
-	hit := step(s, "scroll to "+sel, chromedp.Evaluate[bool](`((sel) => {
-		const e = document.querySelector(sel);
-		e.scrollIntoView({block: "center", inline: "center"});
-		const r = e.getBoundingClientRect();
-		const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-		return e === at || e.contains(at);
-	})(`+string(arg)+`)`))
-	if !hit {
-		s.t.Fatalf("tap %s: another element covers it", sel)
+	for deadline := time.Now().Add(coveredFor); ; time.Sleep(tick) {
+		over := step(s, "scroll to "+sel, chromedp.Evaluate[string](`((sel) => {
+			const e = document.querySelector(sel);
+			if (!e) return "nothing, as it's gone";
+			e.scrollIntoView({block: "center", inline: "center"});
+			const r = e.getBoundingClientRect();
+			const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+			return e.contains(at) ? "" : at ? at.outerHTML.slice(0, 200) : "the edge of the screen";
+		})(`+string(arg)+`)`))
+		if over == "" {
+			return
+		}
+		if time.Now().After(deadline) {
+			s.t.Fatalf("tap %s: covered by %s", sel, over)
+		}
 	}
 }
 
