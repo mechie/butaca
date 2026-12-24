@@ -142,7 +142,7 @@ func TestTooManyUploads(t *testing.T) {
 		ctx := context.WithValue(t.Context(), reqKey{}, &reqContext{printer: i18n.For(lang)})
 		w := httptest.NewRecorder()
 		s.tooManyUploads(w, httptest.NewRequestWithContext(ctx, http.MethodPost, "/", nil))
-		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), want) {
+		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), want) || strings.Count(w.Body.String(), "</html>") != 1 {
 			t.Errorf("%s: %d %s", lang, w.Code, w.Body)
 		}
 	}

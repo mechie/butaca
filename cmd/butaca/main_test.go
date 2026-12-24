@@ -349,6 +349,9 @@ func TestUploadDir(t *testing.T) {
 	if err := useUploadDir(c.uploadDir()); err != nil || !slices.Equal(files(), []string{f.Name()}) {
 		t.Errorf("an upload under way: %v, %v; want %s", files(), err, f.Name())
 	}
+	if err := os.WriteFile(filepath.Join(c.uploadDir(), "multipart-0"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := clearUploads(c.uploadDir()); err != nil || len(files()) != 0 {
 		t.Errorf("cleared, there's %v (%v)", files(), err)
 	}

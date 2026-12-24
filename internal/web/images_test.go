@@ -44,6 +44,33 @@ func (c *client) upload(path string, fields map[string]string, file []byte) *htt
 	return w
 }
 
+// A new image comes whole with its framing, and wins over removing the
+// one there is.
+func TestImageForm(t *testing.T) {
+	t.Parallel()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	mw.WriteField("image_remove", "1")
+	mw.WriteField("image_frame", "0.25 0 0.5 1")
+	fw, err := mw.CreateFormFile("image", "picked.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := bytes.Repeat([]byte("tide"), 2<<20) // large enough to go to disk
+	fw.Write(image)
+	mw.Close()
+	r := httptest.NewRequest(http.MethodPost, "/", &body)
+	r.Header.Set("Content-Type", mw.FormDataContentType())
+	if err := parseForm(httptest.NewRecorder(), r); err != nil {
+		t.Fatal(err)
+	}
+	defer r.MultipartForm.RemoveAll()
+	c, err := imageForm(r)
+	if err != nil || !bytes.Equal(c.body, image) || c.remove || c.frame == nil || *c.frame != (covers.Frame{X: 0.25, W: 0.5, H: 1}) {
+		t.Errorf("%d bytes of %d, frame %+v, remove %t, %v", len(c.body), len(image), c.frame, c.remove, err)
+	}
+}
+
 func testJPEG(t *testing.T, w, h int) []byte {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
