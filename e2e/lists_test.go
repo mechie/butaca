@@ -236,6 +236,11 @@ func TestBacklogDropsThenStay(t *testing.T) {
 	s := start(t, seeded, batchOf10)
 	s.open("/backlog")
 	ids := s.attrs(backlogRows, "data-id")
+	step(s, "count the drops saved", chromedp.Evaluate[any](`(() => {
+		const send = window.fetch;
+		window.saved = 0;
+		window.fetch = (...args) => send(...args).then(r => { window.saved++; return r; });
+	})()`))
 	hold := func(id string) (release func(), held *atomic.Bool) {
 		held = new(atomic.Bool)
 		return s.hold(func(r *http.Request) bool {
@@ -252,9 +257,14 @@ func TestBacklogDropsThenStay(t *testing.T) {
 	s.dragRow(ids[5], ids[4], 0.25)
 	step(s, "start leaving", chromedp.Evaluate[any](`window.dispatchEvent(new Event("beforeunload"))`))
 	s.eventually("the second drop sent", func(context.Context) bool { return held.Load() })
-	first()
 	s.dragRow(ids[5], ids[3], 0.25)
+	first()
+	s.settle() // time for the last drop to go too early
 	second()
+	s.eventually("every drop saved", func(ctx context.Context) bool {
+		n, err := chromedp.Run(ctx, chromedp.Evaluate[int](`window.saved`))
+		return err == nil && n == 3
+	})
 	s.reloadUntil("the last drop saved last", "/backlog", func() bool {
 		now := s.attrs(backlogRows, "data-id")
 		return now[0] == ids[2] && now[3] == ids[5] && now[4] == ids[3]

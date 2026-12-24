@@ -124,10 +124,11 @@
             b.disabled = i === 0;
           });
         });
-        waiting.push({ url: li.dataset.move, body: body });
+        var drop = { url: li.dataset.move, body: body };
+        waiting.push(drop);
         window.addEventListener("beforeunload", leave);
         dropped = dropped.then(function () {
-          return waiting.length ? save(waiting.shift()) : null;
+          return waiting[0] === drop ? save(waiting.shift()) : null; // or leave sent it
         }).then(function () {
           if (!waiting.length) window.removeEventListener("beforeunload", leave);
         });
