@@ -249,13 +249,15 @@ func foldRest(ctx context.Context, tx *sql.Tx, ch AnimeChain, targetID int64, ho
 	return nil
 }
 
+// writeRoot makes the target the chain's show. Its date stays if the chain
+// has none.
 func writeRoot(ctx context.Context, tx *sql.Tx, ch AnimeChain, targetID int64) error {
 	meta := map[string]any{"anilist_chain": ch.Snapshot, "open": ch.Open}
 	metaJSON, err := json.Marshal(meta)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE works SET title = ?, original_title = ?, release_date = ?,
+	_, err = tx.ExecContext(ctx, `UPDATE works SET title = ?, original_title = ?, release_date = coalesce(?, release_date),
 		external_ids = json_patch(external_ids, ?), metadata = ?, metadata_at = `+nowSQL+`, updated_at = `+nowSQL+`
 		WHERE id = ?`, ch.Root.Title, nullString(ch.Root.OriginalTitle), ch.Root.ReleaseDate.Null(), ch.Root.ids(),
 		string(metaJSON), targetID)

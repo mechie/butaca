@@ -340,6 +340,25 @@ func TestApplyAnimeChainRefusesIncompleteChains(t *testing.T) {
 	}
 }
 
+// A chain with no date keeps the show's, and one with a date replaces it.
+func TestApplyAnimeChainKeepsDate(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	a := anime(t, s, u, 10)
+	_, err := s.DB.ExecContext(ctx, `UPDATE works SET release_date = '2023-05' WHERE id = ?`, a.WorkID)
+	check(t, err)
+	c := chain([]int64{10})
+	for _, x := range []struct{ sent, want fuzzy.Date }{{"", "2023-05"}, {"2024-04-01", "2024-04-01"}} {
+		c.Root.ReleaseDate = x.sent
+		must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, a.WorkID, c))
+		if e := must[Entry](t)(s.Entry(ctx, u, a.EntryID)); e.Work.ReleaseDate != x.want {
+			t.Errorf("sent %q: released %q, want %q", x.sent, e.Work.ReleaseDate, x.want)
+		}
+	}
+}
+
 func TestApplyAnimeChainNeedsCover(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
