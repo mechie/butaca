@@ -23,6 +23,7 @@ import (
 	"github.com/mechie/butaca/internal/steamsync"
 	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/kit/oauth"
+	"golang.org/x/sync/semaphore"
 )
 
 //go:embed templates/*.html
@@ -75,7 +76,7 @@ type Config struct {
 // static files are gzipped once and kept (staticFiles).
 func New(cfg Config) http.Handler {
 	s := &server{Config: cfg, store: &store.Store{DB: cfg.DB, Changes: cfg.Changes}, shared: &store.Shared{DB: cfg.DB}, thumbKey: make([]byte, 32),
-		grants: oauth.NewGrants(cfg.DB, cfg.Now, cfg.Log)}
+		grants: oauth.NewGrants(cfg.DB, cfg.Now, cfg.Log), uploads: semaphore.NewWeighted(maxUpload)}
 	rand.Read(s.thumbKey)
 
 	app := http.NewServeMux()
@@ -104,6 +105,7 @@ type server struct {
 	searches searchRuns
 	shown    shownTokens // tokens just made, until their page shows them
 	grants   *oauth.Grants
+	uploads  *semaphore.Weighted // see takeUpload
 }
 
 // healthz answers "ok", or 503 and the names of the failing checks.

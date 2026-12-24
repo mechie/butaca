@@ -46,7 +46,8 @@ func imageForm(r *http.Request) (imageChange, error) {
 		return c, err
 	}
 	defer f.Close()
-	if c.body, err = io.ReadAll(f); err != nil {
+	c.body = make([]byte, fh.Size)
+	if _, err = io.ReadFull(f, c.body); err != nil {
 		return c, err
 	}
 	c.remove = false
