@@ -2,7 +2,6 @@ package export
 
 import (
 	"archive/zip"
-	"bytes"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -22,12 +21,18 @@ const MaxSize = 64 << 20
 type Data struct {
 	Header Header
 	Tables map[string][]map[string]any // rows given as maps (tests)
-	// json and csv are a JSON export's tables (each a JSON array) and a
-	// CSV export's files, read a row at a time as they're imported: rows
-	// as maps take many times the file's size, and more again for a file
-	// made to.
-	json map[string]json.RawMessage
-	csv  map[string][]byte
+	// json and csv are where a JSON export's tables and a CSV export's
+	// files are, read from the export a row at a time as they're
+	// imported: held in memory, a large one takes many times its size.
+	json map[string]jsonTable
+	csv  map[string]*zip.File
+}
+
+// jsonTable is where a table's JSON array starts in an export; one
+// without an export is a null, which has no rows.
+type jsonTable struct {
+	export io.ReaderAt
+	off    int64
 }
 
 // tableNames are the tables the export has.
@@ -47,8 +52,12 @@ func (d *Data) tableNames() []string {
 
 // each calls f with each of table t's rows, numbered from 1.
 func (d *Data) each(t string, f func(n int, r map[string]any) error) error {
-	if b, ok := d.json[t]; ok {
-		if err := jsonRows(t, b, func(n int, row json.RawMessage) error {
+	if jt := d.json[t]; jt.export != nil {
+		dec := json.NewDecoder(io.NewSectionReader(jt.export, jt.off, MaxSize))
+		if _, err := openRows(t, dec); err != nil {
+			return err
+		}
+		if err := jsonRows(t, dec, func(n int, row json.RawMessage) error {
 			var cols map[string]json.RawMessage
 			if err := json.Unmarshal(row, &cols); err != nil {
 				return fileError(CodeNotExport, "%s row %d: %v", t, n, err)
@@ -62,8 +71,13 @@ func (d *Data) each(t string, f func(n int, r map[string]any) error) error {
 			return err
 		}
 	}
-	if b, ok := d.csv[t]; ok {
-		if err := csvRows(t, b, f); err != nil {
+	if zf, ok := d.csv[t]; ok {
+		rc, err := zf.Open()
+		if err != nil {
+			return fileError(CodeNotExport, "%s: %v", zf.Name, err)
+		}
+		defer rc.Close()
+		if err := csvRows(t, rc, f); err != nil {
 			return err
 		}
 	}
@@ -75,18 +89,23 @@ func (d *Data) each(t string, f func(n int, r map[string]any) error) error {
 	return nil
 }
 
-// jsonRows calls f with each element of the JSON array b, numbered from
-// 1, refusing one that isn't an object.
-func jsonRows(t string, b json.RawMessage, f func(n int, row json.RawMessage) error) error {
-	dec := json.NewDecoder(bytes.NewReader(b))
+// openRows reads the start of table t's JSON array; false for a null.
+func openRows(t string, dec *json.Decoder) (bool, error) {
 	switch tok, err := dec.Token(); {
 	case err == nil && tok == nil:
-		return nil // null: no rows
+		return false, nil
 	case err != nil || tok != json.Delim('['):
-		return fileError(CodeNotExport, "%s is not a list of rows", t)
+		return false, fileError(CodeNotExport, "%s is not a list of rows", t)
 	}
+	return true, nil
+}
+
+// jsonRows calls f with each element of the JSON array openRows opened,
+// numbered from 1, refusing one that isn't an object, and reads the
+// array's end. A row is only f's until it returns.
+func jsonRows(t string, dec *json.Decoder, f func(n int, row json.RawMessage) error) error {
+	var row json.RawMessage
 	for n := 1; dec.More(); n++ {
-		var row json.RawMessage
 		if err := dec.Decode(&row); err != nil {
 			return fileError(CodeNotExport, "%s row %d: %v", t, n, err)
 		}
@@ -97,6 +116,9 @@ func jsonRows(t string, b json.RawMessage, f func(n int, row json.RawMessage) er
 			return err
 		}
 	}
+	if _, err := dec.Token(); err != nil {
+		return fileError(CodeNotExport, "%s: %v", t, err)
+	}
 	return nil
 }
 
@@ -104,10 +126,10 @@ func jsonRows(t string, b json.RawMessage, f func(n int, row json.RawMessage) er
 // dozen columns, and every field of every row becomes a value.
 const maxColumns = 256
 
-// csvRows calls f with each row of the CSV file b, numbered from 1, its
+// csvRows calls f with each row of the CSV file r, numbered from 1, its
 // fields by the header's names (nil for an empty one).
-func csvRows(t string, b []byte, f func(n int, r map[string]any) error) error {
-	cr := csv.NewReader(bytes.NewReader(b))
+func csvRows(t string, r io.Reader, f func(n int, r map[string]any) error) error {
+	cr := csv.NewReader(r)
 	head, err := cr.Read()
 	if err != nil {
 		return fileError(CodeNotExport, "%s: no header row: %v", t, err)
@@ -137,47 +159,115 @@ func csvRows(t string, b []byte, f func(n int, r map[string]any) error) error {
 	}
 }
 
-// Read parses an export, JSON or a CSV zip (told apart by their first
-// bytes). It checks the shape only: Import checks the header against the
-// server and the values against the schema.
-func Read(b []byte) (*Data, error) {
-	if len(b) > MaxSize {
+// Read parses the export of size bytes in r, JSON or a CSV zip (told
+// apart by their first bytes). It checks the shape only: Import checks
+// the header against the server and the values against the schema, and
+// reads the rows again, so r must stay open until it's done.
+func Read(r io.ReaderAt, size int64) (*Data, error) {
+	if size > MaxSize {
 		return nil, fileError(CodeTooLarge, "over %d MB", MaxSize>>20)
 	}
-	if bytes.HasPrefix(b, []byte("PK\x03\x04")) {
-		return readZip(b)
-	}
-	return readJSON(b)
-}
-
-func readJSON(b []byte) (*Data, error) {
-	var doc struct {
-		Header
-		Tables map[string]json.RawMessage `json:"tables"`
-	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	if err := dec.Decode(&doc); err != nil {
-		return nil, fileError(CodeNotExport, "not JSON: %v", err)
-	}
-	if dec.More() {
-		return nil, fileError(CodeNotExport, "data after the document")
-	}
-	if err := doc.Header.check(); err != nil {
+	var magic [4]byte
+	if _, err := r.ReadAt(magic[:], 0); err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
-	if doc.Tables == nil {
-		return nil, fileError(CodeNotExport, "no tables")
+	if string(magic[:]) == "PK\x03\x04" {
+		return readZip(r, size)
 	}
-	for name, rows := range doc.Tables {
-		if err := jsonRows(name, rows, func(int, json.RawMessage) error { return nil }); err != nil {
-			return nil, err
-		}
-	}
-	return &Data{Header: doc.Header, json: doc.Tables}, nil
+	return readJSON(r, size)
 }
 
-func readZip(b []byte) (*Data, error) {
-	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+func readJSON(r io.ReaderAt, size int64) (*Data, error) {
+	d := &Data{}
+	header := map[string]any{
+		"format": &d.Header.Format, "version": &d.Header.Version,
+		"schema_version": &d.Header.SchemaVersion, "exported_at": &d.Header.ExportedAt,
+		"user_id": &d.Header.UserID,
+	}
+	dec := json.NewDecoder(io.NewSectionReader(r, 0, size))
+	dec.UseNumber() // a skipped number may be too large for a float64
+	err := members(dec, func(key string) error {
+		if v, ok := header[key]; ok {
+			return dec.Decode(v)
+		}
+		if key == "tables" {
+			d.json = map[string]jsonTable{}
+			return members(dec, func(t string) error {
+				some, err := openRows(t, dec)
+				if err != nil || !some {
+					d.json[t] = jsonTable{}
+					return err
+				}
+				d.json[t] = jsonTable{export: r, off: dec.InputOffset() - 1}
+				return jsonRows(t, dec, func(int, json.RawMessage) error { return nil })
+			})
+		}
+		return skipValue(dec)
+	})
+	var refused *Error
+	if errors.As(err, &refused) {
+		return nil, err
+	}
+	if err != nil {
+		return nil, fileError(CodeNotExport, "not JSON: %v", err)
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, fileError(CodeNotExport, "data after the document")
+	}
+	if err := d.Header.check(); err != nil {
+		return nil, err
+	}
+	if d.json == nil {
+		return nil, fileError(CodeNotExport, "no tables")
+	}
+	return d, nil
+}
+
+// members calls f with each key of the JSON object dec is at, for f to
+// read its value.
+func members(dec *json.Decoder, f func(key string) error) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if tok != json.Delim('{') {
+		return fmt.Errorf("%v where an object goes", tok)
+	}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		if err := f(tok.(string)); err != nil { // a key is always text
+			return err
+		}
+	}
+	_, err = dec.Token()
+	return err
+}
+
+// skipValue reads past the JSON value dec is at, holding none of it: in
+// a file that isn't an export, it can be most of the file.
+func skipValue(dec *json.Decoder) error {
+	for depth := 0; ; {
+		tok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		switch tok {
+		case json.Delim('{'), json.Delim('['):
+			depth++
+		case json.Delim('}'), json.Delim(']'):
+			depth--
+		}
+		if depth == 0 {
+			return nil
+		}
+	}
+}
+
+func readZip(r io.ReaderAt, size int64) (*Data, error) {
+	zr, err := zip.NewReader(r, size)
 	if err != nil {
 		return nil, fileError(CodeNotExport, "not a zip: %v", err)
 	}
@@ -186,37 +276,41 @@ func readZip(b []byte) (*Data, error) {
 		files[f.Name] = f
 	}
 	budget := int64(MaxSize) // what the zip may unpack to, in all
-	open := func(name string) ([]byte, error) {
-		f, ok := files[name]
+	read := func(name string, f func(io.Reader) error) error {
+		zf, ok := files[name]
 		if !ok {
-			return nil, fileError(CodeNotExport, "no %s in the zip", name)
+			return fileError(CodeNotExport, "no %s in the zip", name)
 		}
-		rc, err := f.Open()
+		rc, err := zf.Open()
 		if err != nil {
-			return nil, fileError(CodeNotExport, "%s: %v", name, err)
+			return fileError(CodeNotExport, "%s: %v", name, err)
 		}
 		defer rc.Close()
-		data, err := io.ReadAll(io.LimitReader(rc, budget+1))
-		if err != nil {
-			return nil, fileError(CodeNotExport, "%s: %v", name, err)
+		left := &io.LimitedReader{R: rc, N: budget + 1}
+		err = f(left)
+		if budget = left.N - 1; budget < 0 {
+			return fileError(CodeTooLarge, "unpacks to over %d MB", MaxSize>>20)
 		}
-		if budget -= int64(len(data)); budget < 0 {
-			return nil, fileError(CodeTooLarge, "unpacks to over %d MB", MaxSize>>20)
-		}
-		return data, nil
-	}
-	raw, err := open("manifest.json")
-	if err != nil {
-		return nil, err
+		return err
 	}
 	var m Manifest
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, fileError(CodeNotExport, "manifest.json: %v", err)
+	err = read("manifest.json", func(r io.Reader) error {
+		raw, err := io.ReadAll(r)
+		if err == nil {
+			err = json.Unmarshal(raw, &m)
+		}
+		if err != nil {
+			return fileError(CodeNotExport, "manifest.json: %v", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	if err := m.Header.check(); err != nil {
 		return nil, err
 	}
-	d := &Data{Header: m.Header, csv: map[string][]byte{}}
+	d := &Data{Header: m.Header, csv: map[string]*zip.File{}}
 	for _, mt := range m.Tables {
 		if _, dup := d.csv[mt.Name]; dup || mt.Name == "" {
 			return nil, fileError(CodeNotExport, "manifest.json: table %q twice or unnamed", mt.Name)
@@ -224,14 +318,12 @@ func readZip(b []byte) (*Data, error) {
 		if mt.File != path.Base(mt.File) {
 			return nil, fileError(CodeNotExport, "manifest.json: file %q", mt.File)
 		}
-		raw, err := open(mt.File)
-		if err != nil {
+		if err := read(mt.File, func(r io.Reader) error {
+			return csvRows(mt.Name, r, func(int, map[string]any) error { return nil })
+		}); err != nil {
 			return nil, err
 		}
-		if err := csvRows(mt.Name, raw, func(int, map[string]any) error { return nil }); err != nil {
-			return nil, err
-		}
-		d.csv[mt.Name] = raw
+		d.csv[mt.Name] = files[mt.File]
 	}
 	return d, nil
 }

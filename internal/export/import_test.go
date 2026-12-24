@@ -63,6 +63,8 @@ func newUser(t *testing.T, d *sql.DB, login string) int64 {
 	return id
 }
 
+func readBytes(b []byte) (*Data, error) { return Read(bytes.NewReader(b), int64(len(b))) }
+
 func exportBytes(t testing.TB, d *sql.DB, user int64, csv bool) []byte {
 	t.Helper()
 	write := JSON
@@ -78,7 +80,7 @@ func exportBytes(t testing.TB, d *sql.DB, user int64, csv bool) []byte {
 
 func importBytes(t *testing.T, d *sql.DB, user int64, b []byte, ids *pid.Codec) Report {
 	t.Helper()
-	data, err := Read(b)
+	data, err := readBytes(b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +344,7 @@ func TestImportRefuses(t *testing.T) {
 			t.Parallel()
 			dst := dbtest.Migrated(t)
 			user := newUser(t, dst, "alex@example.com")
-			data, err := Read(c.file)
+			data, err := readBytes(c.file)
 			if err == nil {
 				_, err = Import(t.Context(), dst, user, data, ids, false)
 			}
@@ -359,7 +361,7 @@ func TestImportRefuses(t *testing.T) {
 	t.Run("not empty", func(t *testing.T) {
 		t.Parallel()
 		d, _ := importSource(t)
-		data, err := Read(good)
+		data, err := readBytes(good)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -381,7 +383,7 @@ func TestImportDryRun(t *testing.T) {
 	src, ids := importSource(t)
 	dst := dbtest.Migrated(t)
 	user := newUser(t, dst, "alex@example.com")
-	data, err := Read(exportBytes(t, src, 1, true))
+	data, err := readBytes(exportBytes(t, src, 1, true))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,10 +418,10 @@ func TestImportKeepsSettings(t *testing.T) {
 
 func TestReadZipLimits(t *testing.T) {
 	t.Parallel()
-	if _, err := Read(make([]byte, MaxSize+1)); err == nil {
+	if _, err := readBytes(make([]byte, MaxSize+1)); err == nil {
 		t.Error("over MaxSize read")
 	}
-	if _, err := Read([]byte("PK\x03\x04broken")); err == nil {
+	if _, err := readBytes([]byte("PK\x03\x04broken")); err == nil {
 		t.Error("broken zip read")
 	}
 }

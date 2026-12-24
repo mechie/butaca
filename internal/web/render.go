@@ -229,6 +229,14 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
+// tooManyUploads answers an upload whose turn never came.
+func (s *server) tooManyUploads(w http.ResponseWriter, r *http.Request) {
+	e := errorPage{Art: "error_500", Code: http.StatusServiceUnavailable, Title: "error.uploads", Text: "error.uploads", URL: "/", Action: "nav.home"}
+	if err := s.writeError(w, r, http.StatusServiceUnavailable, e); err != nil {
+		s.serverError(w, r, err)
+	}
+}
+
 func (s *server) notFound(w http.ResponseWriter, r *http.Request) {
 	e := errorPage{Art: "error_404", Code: http.StatusNotFound, Title: "notfound.title", Text: "notfound.body", URL: "/", Action: "nav.home"}
 	if err := s.writeError(w, r, http.StatusNotFound, e); err != nil {
@@ -266,7 +274,7 @@ func reqCtx(ctx context.Context) *reqContext {
 
 // withUser loads (or creates) the signed-in user and picks the locale:
 // the user's setting, else the browser's, else the default. It also
-// parses POST forms (up to 1 MB), so handlers can read r.PostForm.
+// parses POST forms (parseForm), so handlers can read r.PostForm.
 func (s *server) withUser(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := IdentityFrom(r.Context())
@@ -283,9 +291,12 @@ func (s *server) withUser(next http.Handler) http.Handler {
 		// The store shows titles in the printer's language.
 		ctx := i18n.WithLang(context.WithValue(r.Context(), reqKey{}, rc), rc.printer.Lang)
 		if r.Method == http.MethodPost {
-			if r.URL.Path == importPath {
-				uploadDeadlines(w)
+			release, err := s.takeUpload(w, r)
+			if err != nil {
+				s.tooManyUploads(w, r.WithContext(ctx))
+				return
 			}
+			defer release()
 			if err := parseForm(w, r); err != nil {
 				var big *http.MaxBytesError
 				if errors.As(err, &big) && r.URL.Path == importPath {

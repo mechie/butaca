@@ -22,7 +22,7 @@ func BenchmarkImportLarge(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
-	data, err := Read(exportBytes(b, d, 1, false))
+	data, err := readBytes(exportBytes(b, d, 1, false))
 	if err != nil {
 		b.Fatal(err)
 	}

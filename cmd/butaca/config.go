@@ -118,6 +118,10 @@ type config struct {
 func (c config) dbPath() string    { return filepath.Join(c.DataDir, "butaca.db") }
 func (c config) coversDir() string { return filepath.Join(c.DataDir, "covers") }
 
+// uploadDir is where serve keeps large uploads while it reads them: the
+// container's /tmp is memory.
+func (c config) uploadDir() string { return filepath.Join(c.DataDir, "upload-tmp") }
+
 func loadConfig(getenv func(string) string) (config, error) {
 	get := func(key, def string) string {
 		if v := strings.TrimSpace(getenv(key)); v != "" {

@@ -37,6 +37,31 @@ import (
 	"github.com/mechie/butaca/kit/oauth"
 )
 
+// useUploadDir makes dir the process's temporary folder, which is where
+// mime/multipart puts large uploads, and SQLite what a query can't hold
+// in memory.
+func useUploadDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return os.Setenv("TMPDIR", dir)
+}
+
+// clearUploads deletes what a crash left in dir. Only the running app
+// may: another's uploads would be in use.
+func clearUploads(dir string) error {
+	left, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, f := range left {
+		if err := os.RemoveAll(filepath.Join(dir, f.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -100,6 +125,11 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 		stop()
 		background.Wait()
 		return err
+	}
+	// Not before listen, which refuses a second start: the uploads of the
+	// one running would go. One server runs on a data folder.
+	if err := clearUploads(cfg.uploadDir()); err != nil {
+		log.Error("clearing old uploads", "err", err)
 	}
 	sources := providers(cfg, d, log)
 	coverStore := covers.New(cfg.coversDir(), userAgent(), log)

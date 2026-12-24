@@ -81,6 +81,37 @@ the worst accepted cases (a cover at both caps, 8 big JPEGs at once) peak
 around 120 MB. The 8 JPEGs take longer than the 10 seconds `/add/thumb`
 waits, so the last of such a burst shows no picture.
 
+`GOMEMLIMIT` (`compose.example.yml`), measured 2026-12-24 with the same
+container and heap, counting memory that can't be reclaimed:
+
+| Burst of `Store.Preview` | No limit | `100MiB` | `110MiB` |
+| --- | --- | --- | --- |
+| 24 ordinary covers (1000×1500, 475 KB) | 126 MiB, 5 s | 98 MiB, 5–6 s | 107 MiB, 6 s |
+| 8 JPEGs of 30 megapixels, 4.5 MB | 99 MiB, 16 s | 98 MiB, 20 s, 2.5× the CPU | 99 MiB, 16 s |
+| 1 JPEG of 30 megapixels, 16 MB | 106 MiB, 2.5 s | 104 MiB, 3–4 s | 104 MiB, 3 s |
+
+Ordinary covers are what fills the container: small images skip the
+`debug.FreeOSMemory` calls in `load`. SQLite's memory is mapped outside
+Go's heap, so `GOMEMLIMIT` doesn't count it and needs room left for it.
+Nor does it count files in a tmpfs, as the container's `/tmp` is, so
+large uploads go to the data folder.
+
+Uploads, measured 2026-12-24 on the whole server (about 40 MB idle) with
+a 128 MB limit and no swap. "Before" had no budget, read an export whole
+and kept large files in `/tmp`:
+
+| Upload | Before | Now |
+| --- | --- | --- |
+| 2 JPEGs of 28 megapixels, 20 MB, at once | killed | |
+| 6 of them at once | | 126 MB |
+| An export of 16 MB (13,800 titles) | killed | imported |
+| An export of 63 MB (51,700 titles) | | imported |
+
+An import's peaks say little, as they include disk cache the kernel takes
+back when it needs to: the server's own memory stays under 60 MB at
+either size. With the file in `/tmp`, one of 63 MB was killed by the file
+alone.
+
 - **Why peaks beat the pixels.** `draw.CatmullRom.Scale` allocates a buffer of
   `output width × source height × 32 bytes`, which is what makes a 77 KB
   sliver the worst case of all. Reducing first bounds it at about 20 MB.

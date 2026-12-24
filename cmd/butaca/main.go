@@ -87,7 +87,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	switch cmd {
 	case "serve":
-		err = serve(ctx, cfg, log)
+		if err = useUploadDir(cfg.uploadDir()); err == nil {
+			err = serve(ctx, cfg, log)
+		}
 	case "migrate":
 		err = migrate(ctx, cfg, log, stdout)
 	case "snapshot":

@@ -38,15 +38,20 @@ func imageForm(r *http.Request) (imageChange, error) {
 		return c, nil
 	}
 	fh := r.MultipartForm.File["image"][0]
-	if fh.Size == 0 {
+	size := fh.Size
+	if size == 0 {
 		return c, nil // no file picked
+	}
+	if size > maxUpload { // parseForm refuses it sooner
+		return c, errImage
 	}
 	f, err := fh.Open()
 	if err != nil {
 		return c, err
 	}
 	defer f.Close()
-	if c.body, err = io.ReadAll(f); err != nil {
+	c.body = make([]byte, size)
+	if _, err = io.ReadFull(f, c.body); err != nil {
 		return c, err
 	}
 	c.remove = false

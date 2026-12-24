@@ -185,13 +185,50 @@ const maxUpload = 21 << 20
 // around it.
 const maxExportUpload = export.MaxSize + 1<<20
 
-// uploadTime is how long an export may take to send and import: the
-// server's own timeouts (cmd/butaca, serve) fit forms, not a large file
-// sent from a phone on a slow connection.
+// uploadTime is how long an upload may take to send, and as long again
+// to answer: the server's own timeouts (cmd/butaca, serve) fit forms, not
+// a large file sent from a phone on a slow connection.
 const uploadTime = 10 * time.Minute
 
-// uploadDeadlines gives the import page's POST uploadTime to read the
-// file and as long again to import it and answer.
+// maxForm bounds a form without files.
+const maxForm = 1 << 20
+
+func isUpload(r *http.Request) bool {
+	mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	return mt == "multipart/form-data"
+}
+
+// takeUpload waits until r's files fit beside the other uploads, before
+// any of them is read, and gives r uploadTime from then to send them. Uploads share
+// maxUpload between them until release, as downloaded covers do (decision
+// "Covers: small files, decoded within a budget"): an image is held in
+// memory while it waits to be decoded. An export may be
+// larger, but then it's the only upload; one of unknown size counts as
+// that. A form no larger than one without files doesn't wait.
+func (s *server) takeUpload(w http.ResponseWriter, r *http.Request) (release func(), err error) {
+	if !isUpload(r) {
+		return func() {}, nil
+	}
+	uploadDeadlines(w) // a small zip can unpack to a long import
+	n := r.ContentLength
+	if n < 0 {
+		n = maxUpload
+	}
+	if n <= maxForm {
+		return func() {}, nil
+	}
+	n = min(n, maxUpload)
+	ctx, cancel := context.WithTimeout(r.Context(), uploadTime)
+	defer cancel()
+	if err := s.uploads.Acquire(ctx, n); err != nil {
+		return nil, err
+	}
+	uploadDeadlines(w)
+	return func() { s.uploads.Release(n) }, nil
+}
+
+// uploadDeadlines gives a request uploadTime from now to be read, and as
+// long again to be answered.
 func uploadDeadlines(w http.ResponseWriter) {
 	rc := http.NewResponseController(w)
 	now := time.Now()
@@ -200,11 +237,11 @@ func uploadDeadlines(w http.ResponseWriter) {
 	_ = rc.SetWriteDeadline(now.Add(2 * uploadTime))
 }
 
-// parseForm reads a POST form into r.PostForm: up to 1 MB, or maxUpload
+// parseForm reads a POST form into r.PostForm: up to maxForm, or maxUpload
 // for one sent as multipart (maxExportUpload on the import page), whose files
 // go to r.MultipartForm (on disk past a few MB).
 func parseForm(w http.ResponseWriter, r *http.Request) error {
-	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt == "multipart/form-data" {
+	if isUpload(r) {
 		limit := int64(maxUpload)
 		if r.URL.Path == importPath {
 			limit = maxExportUpload
@@ -212,6 +249,6 @@ func parseForm(w http.ResponseWriter, r *http.Request) error {
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		return r.ParseMultipartForm(4 << 20) // #nosec G120 -- the body is capped just above
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	r.Body = http.MaxBytesReader(w, r.Body, maxForm)
 	return r.ParseForm()
 }

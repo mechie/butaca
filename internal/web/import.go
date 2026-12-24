@@ -2,7 +2,6 @@ package web
 
 import (
 	"errors"
-	"io"
 	"net/http"
 
 	"github.com/mechie/butaca/internal/export"
@@ -33,11 +32,7 @@ func (s *server) importPage(w http.ResponseWriter, r *http.Request) {
 // what came in. A file it refuses comes back with why.
 func (s *server) importSave(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
-	data, err := importFile(r)
-	var rep export.Report
-	if err == nil {
-		rep, err = export.Import(ctx, s.DB, u, data, s.IDs, false)
-	}
+	rep, err := s.importFile(r)
 	var refused *export.Error
 	if errors.As(err, &refused) {
 		s.importRefused(w, r, refused)
@@ -62,24 +57,22 @@ func (s *server) importSave(w http.ResponseWriter, r *http.Request) {
 	seeOther(w, r, "/")
 }
 
-// importFile reads the export sent in the form's file field.
-func importFile(r *http.Request) (*export.Data, error) {
+// importFile imports the export sent in the form's file field.
+func (s *server) importFile(r *http.Request) (export.Report, error) {
 	if r.MultipartForm == nil || len(r.MultipartForm.File["file"]) == 0 {
-		return nil, &export.Error{Code: "no_file"}
+		return export.Report{}, &export.Error{Code: "no_file"}
 	}
-	f, err := r.MultipartForm.File["file"][0].Open()
+	fh := r.MultipartForm.File["file"][0]
+	f, err := fh.Open()
 	if err != nil {
-		return nil, err
+		return export.Report{}, err
 	}
 	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, export.MaxSize+1))
+	data, err := export.Read(f, fh.Size)
 	if err != nil {
-		return nil, err
+		return export.Report{}, err
 	}
-	if len(b) > export.MaxSize {
-		return nil, &export.Error{Code: export.CodeTooLarge}
-	}
-	return export.Read(b)
+	return export.Import(r.Context(), s.DB, userID(r), data, s.IDs, false)
 }
 
 // importRefused shows the page again with why the file was refused (a

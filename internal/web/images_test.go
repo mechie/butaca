@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/color"
 	"image/draw"
@@ -42,6 +43,44 @@ func (c *client) upload(path string, fields map[string]string, file []byte) *htt
 	w := httptest.NewRecorder()
 	c.h.ServeHTTP(w, r)
 	return w
+}
+
+// A new image comes whole with its framing, and wins over removing the
+// one there is.
+func TestImageForm(t *testing.T) {
+	t.Parallel()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	mw.WriteField("image_remove", "1")
+	mw.WriteField("image_frame", "0.25 0 0.5 1")
+	fw, err := mw.CreateFormFile("image", "picked.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := bytes.Repeat([]byte("tide"), 2<<20) // large enough to go to disk
+	fw.Write(image)
+	mw.Close()
+	r := httptest.NewRequest(http.MethodPost, "/", &body)
+	r.Header.Set("Content-Type", mw.FormDataContentType())
+	if err := parseForm(httptest.NewRecorder(), r); err != nil {
+		t.Fatal(err)
+	}
+	defer r.MultipartForm.RemoveAll()
+	c, err := imageForm(r)
+	if err != nil || !bytes.Equal(c.body, image) || c.remove || c.frame == nil || *c.frame != (covers.Frame{X: 0.25, W: 0.5, H: 1}) {
+		t.Errorf("%d bytes of %d, frame %+v, remove %t, %v", len(c.body), len(image), c.frame, c.remove, err)
+	}
+}
+
+func TestImageFormSize(t *testing.T) {
+	t.Parallel()
+	r := httptest.NewRequest(http.MethodPost, "/", nil)
+	for size, refused := range map[int64]bool{0: false, maxUpload: false, maxUpload + 1: true} {
+		r.MultipartForm = &multipart.Form{File: map[string][]*multipart.FileHeader{"image": {{Size: size}}}}
+		if _, err := imageForm(r); errors.Is(err, errImage) != refused {
+			t.Errorf("%d bytes: %v", size, err)
+		}
+	}
 }
 
 func testJPEG(t *testing.T, w, h int) []byte {

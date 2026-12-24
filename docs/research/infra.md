@@ -13,6 +13,16 @@ phone ──tailnet──▶ butaca-ts container (own tailnet node, Serve, ts.ne
 Why a sidecar and a socket rather than Serve on the host or a shared
 network namespace: `../decisions.md`.
 
+The sidecars use userspace networking, so they run with no capabilities
+and a read-only root. Outside its state volume, Tailscale writes only
+sockets, in `/tmp` and `/run/tailscale` (tmpfs). It runs as root, but
+without capabilities root obeys file permissions: `group_add: 65532` lets
+it open Butaca's 0660 sockets, and `serve.json` and its folder must be
+root's or readable by everyone. Checked on a Headscale tailnet (v1.106.6: first join,
+identity header, state kept when recreated) and on a real one (v1.106.5,
+nodes already joined: HTTPS and Funnel). Issuing or renewing a
+certificate wasn't; those files go in the state volume.
+
 ## Authentication: Tailscale Serve identity headers
 
 [Tailscale Serve docs](https://tailscale.com/kb/1312/serve): Serve adds

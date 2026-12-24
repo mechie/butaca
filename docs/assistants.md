@@ -81,7 +81,7 @@ you may instead grant an assistant the *Read and change* level.
 This will give your assistant several additional tools:
 
 | Tool | Function | Risk |
-| --- | --- |
+| --- | --- | --- |
 | `find_work` | searches providers for works | may exhaust provider quotas |
 | `add_work` | adds a work to the backlog or library | may add the wrong work, or more works than intended |
 | `import_works` | bulk import of works (up to 50 at once) for background matching, great for migrating from other systems | as `find_work` and `add_work` above |

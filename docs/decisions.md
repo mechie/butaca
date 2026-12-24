@@ -23,8 +23,9 @@ Passkeys or passwords would come in only if Serve were replaced.
   Beyond loopback it needs `BUTACA_INSECURE_TCP=1`.
 - **A locked-down container**, each on its own network (they talk only
   through socket volumes), so the internet-facing MCP sidecar reaches
-  neither the app nor its sidecar. Snapshots are 0600: SQLite's 0644 let
-  any host account read every library.
+  neither the app nor its sidecar. The sidecars are locked down too, but
+  as root (`research/infra.md`, "Deployment shape"). Snapshots are 0600:
+  SQLite's 0644 let any host account read every library.
 - **Other people reach Butaca through node sharing**, without joining
   the tailnet.
 
@@ -413,6 +414,19 @@ measurements).
   from many). Very large PNGs, progressive JPEGs and WebPs get no cover,
   nor does an image over 32768 pixels on a side (row buffers grow with
   the width).
+- **Uploads have a budget too**: images and exports being sent share
+  21 MB (`takeUpload`, `internal/web/forms.go`), taken before a file is
+  read, since images wait in memory to be decoded. The others wait, and
+  one slow upload can hold them up; an export larger than that goes
+  alone, and is imported a row at a time from its file. Large files go to
+  the data folder (`upload-tmp`), not the container's `/tmp`, which is
+  memory: a file there counts against `mem_limit`. SQLite's
+  temporary files go there too.
+- **`GOMEMLIMIT` below `mem_limit`**: Go doesn't read the container's
+  limit, so garbage from a run of ordinary covers fills it. It's set in
+  the Compose example, not the image, since it only means something
+  beside `mem_limit`. The cost is CPU when several very large covers
+  arrive together.
 - **Progressive JPEGs decode with 16-bit coefficients**
   (`internal/covers/jpeg16`, a copy of `image/jpeg` under Go's licence):
   Go keeps them as int32, twice what libjpeg does, which refused ordinary

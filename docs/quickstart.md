@@ -31,11 +31,14 @@ In an empty folder on the server:
 
 ```sh
 mkdir --parents butaca/serve backups
+chmod 755 butaca/serve
 curl --fail --silent --show-error --location --output compose.yml \
   https://raw.githubusercontent.com/mechie/butaca/main/compose.example.yml
 curl --fail --silent --show-error --location --output butaca/serve/serve.json \
   https://raw.githubusercontent.com/mechie/butaca/main/deploy/tailscale/serve.json
+chmod 644 butaca/serve/serve.json
 ```
+
 
 On Linux, Butaca's container user (65532, standard distroless nonroot user) needs to own the backups folder:
 
@@ -82,7 +85,7 @@ Open `https://butaca.example.ts.net` on any other device
 (e.g. smartphone, laptop) while on the tailnet.
 The first load will be slow due to certs being issued.
 
-Once Butaca is up and running, you can delete `butaca/tailscale.env`.
+Once Butaca is up and running, you can empty out `butaca/tailscale.env`.
 
 ### 403 errors
 
