@@ -18,6 +18,13 @@
     function save(move) {
       return fetch(move.url, {
         method: "POST", body: new URLSearchParams(move.body), credentials: "same-origin", keepalive: true, headers: { "Butaca-Go": "1" },
+      }).then(function (r) {
+        if (!r.ok) throw new Error(r.status);
+        try {
+          sessionStorage.setItem("changed", String(Date.now()));
+        } catch (e) {}
+      }).catch(function () {
+        location.reload();
       });
     }
     // A page being left runs nothing later, so what waits its turn goes now.
@@ -113,13 +120,6 @@
         waiting.push({ url: li.dataset.move, body: body });
         dropped = dropped.then(function () {
           return waiting.length ? save(waiting.shift()) : null;
-        }).then(function (r) {
-          if (r && !r.ok) throw new Error(r.status);
-          try {
-            sessionStorage.setItem("changed", String(Date.now()));
-          } catch (e) {}
-        }).catch(function () {
-          location.reload();
         });
       }
       list.addEventListener("pointermove", move);

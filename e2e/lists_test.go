@@ -212,6 +212,25 @@ func TestBacklogDropThenLeave(t *testing.T) {
 	})
 }
 
+// Leaving called off, a drop that was sent for it and refused reloads the
+// list as it is.
+func TestBacklogDropRefusedThenStay(t *testing.T) {
+	s := start(t, seeded, batchOf10)
+	s.open("/backlog")
+	ids := s.attrs(backlogRows, "data-id")
+	release := s.hold(func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/move") })
+	s.dragRow(ids[2], ids[0], 0.25)
+	step(s, "point a row at no entry", chromedp.Evaluate[any](`document.querySelector('`+row(ids[5])+`').dataset.move = "/entries/none/move"`))
+	s.dragRow(ids[5], ids[4], 0.25)
+	step(s, "start leaving", chromedp.Evaluate[any](`window.dispatchEvent(new Event("beforeunload"))`))
+	release()
+	s.eventually("the list as saved", func(context.Context) bool {
+		now := s.attrs(backlogRows, "data-id")
+		return len(now) > 5 && now[0] == ids[2] && now[4] == ids[4] && now[5] == ids[5]
+	})
+	s.wantStatus(http.StatusNotFound)
+}
+
 // Without JavaScript, the backlog's Show more is a link to more rows.
 func TestBacklogGrowsWithoutJS(t *testing.T) {
 	s := start(t, seeded, batchOf10, withoutJS)
