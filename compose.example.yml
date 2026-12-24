@@ -78,8 +78,8 @@ services:
     networks:
       - butaca-ts
     # Locked down like butaca. Without capabilities even its root needs
-    # butaca's group to open the socket, and can read files in /config only
-    # if root owns them or everyone may (chmod 644 serve.json).
+    # butaca's group to open the socket, and can read /config only if root
+    # owns it or everyone may (chmod 755 the folder, 644 serve.json).
     read_only: true
     tmpfs:
       - /tmp
