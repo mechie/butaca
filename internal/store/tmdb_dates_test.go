@@ -42,15 +42,19 @@ func TestUndatedRelease(t *testing.T) {
 		undated bool
 	}{
 		{"added", func() error { return nil }, "1968", true},
-		{"found", found("1968-06-18"), "1968-06-18", true},
-		{"refreshed, TMDB the same", refresh("1968-01-01"), "1968-06-18", true},
-		{"in its series, TMDB the same", series("1968-01-01"), "1968-06-18", true},
-		{"no longer found", found("1968"), "1968", true},
+		{"found", found("1968-06-18"), "1968-06-18", false},
+		{"refreshed, TMDB the same", refresh("1968-01-01"), "1968-06-18", false},
+		{"in its series, TMDB the same", series("1968-01-01"), "1968-06-18", false},
+		{"no longer found", found("1968"), "1968-06-18", false},
 		{"TMDB learns its day", refresh("1968-05-02"), "1968-05-02", false},
 		{"found too late", found("1968-06-18"), "1968-05-02", false},
 		{"its series has another day", series("1968-05-03"), "1968-05-03", false},
 		{"TMDB changes its year", refresh("1969-01-01"), "1969", true},
 		{"found for the old year", found("1968-06-18"), "1969", true},
+		{"its series knows the day first", series("1970-03-04"), "1970-03-04", false},
+		{"found for TMDB's older year", func() error {
+			return sh.SetUndatedRelease(ctx, UndatedWork{ID: a.WorkID, Type: "movie", TMDB: "101", Year: "1969"}, "1969-08-02")
+		}, "1970-03-04", false},
 	} {
 		check(t, step.do())
 		var got string

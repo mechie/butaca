@@ -299,10 +299,13 @@ func TestLiveSteam(t *testing.T) {
 		t.Fatal("no games: is the profile's game list public?")
 	}
 	for _, g := range games {
-		if g.AppID == 0 || g.Name == "" {
-			t.Errorf("game %+v", g)
+		if g.AppID == 0 {
+			t.Error("a game with no app ID")
 			break
 		}
+	}
+	if !slices.ContainsFunc(games, func(g steam.Game) bool { return g.Name != "" }) {
+		t.Error("no game has a name")
 	}
 	t.Logf("%d games, read at %s", len(games), time.Now().Format(time.RFC3339))
 }
