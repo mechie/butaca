@@ -356,6 +356,9 @@ func (s *Store) undoChanges(ctx context.Context, userID, entryID, from, to int64
 		}
 		return undoLeavingEntryWhole(ctx, tx, entryID, func() error {
 			for _, c := range changes {
+				if err := noPlaySince(ctx, tx, c); err != nil {
+					return err
+				}
 				if err := undoChange(ctx, tx, c); err != nil {
 					return err
 				}
@@ -363,6 +366,20 @@ func (s *Store) undoChanges(ctx context.Context, userID, entryID, from, to int64
 			return nil
 		})
 	})
+}
+
+// noPlaySince refuses to undo adding a playthrough whose hours have changed
+// since: Steam play a sync gave it would go with it.
+func noPlaySince(ctx context.Context, tx *sql.Tx, c Change) error {
+	if c.Table != "passes" || c.Op != "insert" {
+		return nil
+	}
+	var same bool
+	err := tx.QueryRowContext(ctx, `SELECT p.hours IS (c.after ->> '$.hours') FROM change_log c JOIN passes p ON p.id = c.row_id WHERE c.id = ?`, c.ID).Scan(&same)
+	if err == nil && !same {
+		return invalid("undo", "error.undo_changed")
+	}
+	return err
 }
 
 // playAfterPasses puts what changes to playthroughs did with Steam play

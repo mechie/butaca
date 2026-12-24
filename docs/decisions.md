@@ -869,7 +869,7 @@ More: chores, not news.
 ### Library health lists what to fix by hand (2026-12-16)
 `/health`, in More, lists problems in the user's own library, each with
 a link to where it's fixed; the page itself writes only what the user
-says isn't a problem. A check earns its
+says isn't a problem, and what Steam knows. A check earns its
 place only if a healthy Butaca can show it, nothing fixes it on its own,
 and the user would want it fixed:
 - **Dates**: a pass dated after today, or in a year before the work (or
@@ -887,6 +887,25 @@ and the user would want it fixed:
 - **Not logged**: a game played on Steam, or with an achievement there,
   and no playthrough, at 100% or not. One outside the library is the
   inbox's. Dismissed, it's listed again if it's taken to 100%.
+- **Playtime**: hours logged on Steam an hour or more off Steam's own,
+  less what was skipped or waits, or a playthrough with none. One on no
+  service counts as Steam's, unless its platform is a console; one on
+  another service doesn't. Fill in all gives a game's only playthrough
+  Steam's hours, with one Undo for all (`store.UndoRange`).
+- **From Steam**: a start or finish month a game's only playthrough
+  lacks. Only when Steam's months make up its playtime, give or take 5%:
+  before 2022 there are none, so the first one may not be the start, and
+  they still count play that was skipped. Under an hour long before or
+  after the rest was only a look, not the start or the finish.
+- **Breaks**: a finished playthrough with six months or more in a row
+  without play, and an hour or more on each side, may be two. It suggests, and the user splits: a long
+  break isn't always a new playthrough. One in progress or paused is
+  only having its break, and play that waits in the inbox is answered
+  first. The new one takes its months' hours; the dates,
+  score and notes stay with the first, or with the second if the
+  playthrough started after the break. The backlog is left as it is.
+- **Not a problem, for good**: those three keep no fingerprint, as each
+  sync changes the numbers, and follow the game when entries merge.
 - **Local only**: each check reads only the user's rows. Comparing
   against the catalog would need a title index for little gain.
 - **Rejected: provider data that ran out.** A refresh fetches it back on

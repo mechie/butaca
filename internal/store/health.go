@@ -36,10 +36,14 @@ const (
 	// passes, none marked 100%.
 	HealthUnmarked = "unmarked"
 	HealthUnlogged = "unlogged" // games played on Steam with no pass
+	HealthPlaytime = "playtime" // games whose hours differ from Steam's
+	// HealthSteamDates: games whose playthrough lacks a month Steam knows.
+	HealthSteamDates = "steam_dates"
+	HealthSplit      = "split" // playthroughs with a long break
 )
 
 // HealthChecks are the checks, in the page's order.
-var HealthChecks = []string{HealthDates, HealthPeople, HealthTwice, HealthCovers, HealthUnmarked, HealthUnlogged}
+var HealthChecks = []string{HealthDates, HealthPeople, HealthTwice, HealthCovers, HealthUnmarked, HealthUnlogged, HealthPlaytime, HealthSteamDates, HealthSplit}
 
 // HealthCount is how many problems a check found: Open, and Dismissed,
 // those the user said aren't ones.
@@ -540,8 +544,9 @@ var healthSubjects = map[string][2]string{
 	HealthCovers:   {"entry_id", ""},
 	HealthUnmarked: {"entry_id", ""},
 	HealthUnlogged: {"entry_id", ""},
-	HealthTwice:    {"entry_id", "other_entry_id"},
-	HealthPeople:   {"person_id", "other_person_id"},
+	HealthPlaytime: {"entry_id", ""}, HealthSteamDates: {"entry_id", ""}, HealthSplit: {"entry_id", ""},
+	HealthTwice:  {"entry_id", "other_entry_id"},
+	HealthPeople: {"person_id", "other_person_id"},
 }
 
 // DismissHealth records that the problem check finds in a (with b, for
@@ -646,6 +651,15 @@ func (s *Store) healthProblem(ctx context.Context, userID int64, today fuzzy.Dat
 		}
 		if len(games) == 1 {
 			return []string{games[0].Work.Title}, games[0].fingerprint, nil
+		}
+	case HealthPlaytime, HealthSteamDates, HealthSplit:
+		games, err := s.playedOnSteam(ctx, userID)
+		if err != nil {
+			return nil, "", err
+		}
+		if g, ok := games[a]; ok && g.has(check) {
+			e, err := s.Entry(ctx, userID, a)
+			return []string{e.Work.Shown()}, fingerprint(), err
 		}
 	case HealthTwice:
 		pairs, err := s.samePairs(ctx, userID)

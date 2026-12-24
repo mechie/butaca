@@ -116,6 +116,11 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("GET /health", s.health)
 	mux.HandleFunc("POST /health/dismiss", s.healthDismiss)
 	mux.HandleFunc("POST /health/restore", s.healthRestore)
+	mux.HandleFunc("POST /health/hours", s.healthFill)
+	mux.HandleFunc("POST /undo", s.undoRange)
+	mux.HandleFunc("POST /entries/{id}/steam-dates", s.healthDates)
+	mux.HandleFunc("GET /entries/{id}/split", s.playSplit)
+	mux.HandleFunc("POST /entries/{id}/split", s.playSplitDo)
 
 	mux.HandleFunc("GET /trash", s.trash)
 	mux.HandleFunc("POST /trash/restore", s.restore)
