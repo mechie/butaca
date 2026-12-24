@@ -276,6 +276,35 @@ func TestProviderMenu(t *testing.T) {
 	s.wantText(label, "TMDB +1")
 }
 
+// Companions nobody touched are saved as they were, though their chips
+// read a name as an alias that has come to share it.
+func TestUntouchedCompanions(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Glass Orchard", "none", "")
+	s.tapToLoad(logDone)
+	s.typeIn(`main input[name=companions]`, "Alex\r")
+	s.tapToLoad(saveForm)
+	if status := step(s, "give someone the alias", chromedp.Evaluate[float64](`(async () => {
+		const post = (url, f) => fetch(url, { method: "POST", body: new URLSearchParams(f) });
+		const person = await post("/people", { name: "Alexandra" });
+		return (await post(new URL(person.url).pathname + "/edit", { name: "Alexandra", aliases: "Alex" })).status;
+	})()`, chromedp.EvalAwaitPromise)); status != 200 {
+		t.Fatalf("the alias: %v", status)
+	}
+
+	sends := func(want string) {
+		t.Helper()
+		got := step(s, "read the companions", chromedp.Evaluate[string](`new FormData(document.querySelector("main form")).get("companions")`))
+		if got != want {
+			t.Errorf("sends companions %q, want %q", got, want)
+		}
+	}
+	s.tapToLoad(`#watches article a[href^="/passes/"][href$="/edit"]`)
+	sends("Alex")
+	s.typeIn(`main input[name=companions]`, "Sam\r")
+	sends("Alexandra, Sam")
+}
+
 // Saving a form left open keeps what was changed elsewhere meanwhile.
 func TestStaleForm(t *testing.T) {
 	s := start(t)

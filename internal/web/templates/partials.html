@@ -190,13 +190,14 @@ Name, Value */}}
 </fieldset>
 {{end}}
 
-{{/* A pass's completion, with None to clear one it has. dict:
-Completions, Cur */}}
+{{/* A pass's completion, with None to clear one it has; without one, the
+empty field says so when nothing is picked. dict: Completions, Cur */}}
 {{define "completion_chips"}}{{$c := .Cur}}
 <fieldset class="chips">
   <legend class="label">{{t "pass.completion"}}</legend>
   {{if $c}}<label class="chip"><input type="radio" name="completion" value=""><span>{{t "format.none"}}</span></label>{{end}}
   {{range .Completions}}<label class="chip"><input type="radio" name="completion" value="{{.}}"{{if eq . $c}} checked{{end}}><span>{{t (printf "completion.%s" .)}}</span></label>{{end}}
+  {{if not $c}}<input type="hidden" name="completion" value="">{{end}}
 </fieldset>
 {{end}}
 

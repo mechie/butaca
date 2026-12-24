@@ -5,8 +5,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-
-	"github.com/mechie/butaca/internal/store"
 )
 
 // The forms that edit a pass, an entry, a person or a collection carry, in
@@ -32,12 +30,6 @@ var (
 // checkboxes send nothing when off; any other field that isn't sent
 // wasn't on the form.
 var checkboxes = []string{"ongoing", "is_repeat", "genre"}
-
-// nameLists split a list of names as saving it does. people.js posts a
-// list nobody touched split the same way, and spaced its own.
-var nameLists = map[string]func(string) []string{
-	"companions": store.SplitNames, "with": store.SplitNames, "aliases": splitList,
-}
 
 // filled is a form showing now, the record's values, with them in was.
 func filled(now url.Values) url.Values {
@@ -90,20 +82,16 @@ func edited(sent, was url.Values, field []string) bool {
 		return false
 	}
 	return slices.ContainsFunc(field, func(name string) bool {
-		return !slices.Equal(plain(name, sent[name]), plain(name, was[name]))
+		return !slices.Equal(plain(sent[name]), plain(was[name]))
 	})
 }
 
 // plain is a field's values without what a browser or app.js changes on
 // its own: line ends, the space around, the order of checkboxes.
-func plain(name string, vals []string) []string {
+func plain(vals []string) []string {
 	var out []string
 	for _, v := range vals {
-		v = strings.TrimSpace(strings.ReplaceAll(v, "\r\n", "\n"))
-		if split := nameLists[name]; split != nil {
-			v = strings.Join(split(v), ",")
-		}
-		if v != "" {
+		if v = strings.TrimSpace(strings.ReplaceAll(v, "\r\n", "\n")); v != "" {
 			out = append(out, v)
 		}
 	}

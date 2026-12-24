@@ -73,7 +73,7 @@ func TestStaleForms(t *testing.T) {
 	c.want(pass, now)
 
 	// Untouched, as a browser sends it, it changes nothing.
-	c.post(pass, with(old, "notes", "Slow start.\r\nThen not.", "companions", " Sam,"))
+	c.post(pass, with(old, "notes", "Slow start.\r\nThen not.", "companions", " Sam "))
 	c.want(pass, now)
 
 	// What it changes is saved, and only that; clearing counts.
@@ -154,15 +154,50 @@ func TestFormsKeepCompanions(t *testing.T) {
 	}
 	c.post(pass, with(c.stale(pass), "notes", "Good."))
 	c.post(finish, with(c.stale(finish), "finished", "2026-10-24"))
-	// With JavaScript, their chips are two.
-	c.post(pass, with(c.stale(pass), "companions", "Sam, Jo", "notes", "Better."))
-	w := c.req(http.MethodPost, finish, with(c.stale(finish), "with", "Sam, Jo"))
+	w := c.req(http.MethodPost, finish, c.stale(finish))
 	if v := toastValues(t, w); v.Get("s") != "with Sam & Jo" {
 		t.Errorf("done toast %v", v)
 	}
 	c.post(finish, form("finished", "2026-10-24", "score", "8"))
 	if got := c.stale(pass).Get("companions"); got != "Sam & Jo" {
 		t.Errorf("with %q", got)
+	}
+}
+
+// A game's completion cleared in a save that's refused is still cleared by
+// the next: the page sends the radios it has checked, or else the empty
+// field after them.
+func TestFormsClearCompletion(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	e := strings.TrimSuffix(c.post("/add", form("type", "game", "title", "Tin Harbour", "then", "start")), "/start")
+	c.post(e+"/log", form("status", "in_progress", "completion", "beaten"))
+	finish := regexp.MustCompile(`/passes/(` + idRE + `)/finish`).FindString(c.get("/"))
+	pass := strings.TrimSuffix(finish, "/finish") + "/edit"
+	const none = `<input type="hidden" name="completion" value="">`
+
+	for _, path := range []string{pass, finish} {
+		c.post(pass, with(c.stale(pass), "completion", "beaten"))
+		if strings.Contains(c.get(path), none) {
+			t.Errorf("%s sends no completion beside the one it has", path)
+		}
+		sent := with(c.stale(path), "completion", "", "hours", "x")
+		w := c.req(http.MethodPost, path, sent)
+		if w.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("%s with bad hours: %d", path, w.Code)
+		}
+		contains(t, "the refused form", w.Body.String(), none)
+		c.post(path, with(sent, "hours", "", "was", html.UnescapeString(wasRE.FindStringSubmatch(w.Body.String())[1])))
+		if got := c.stale(pass).Get("completion"); got != "" {
+			t.Errorf("%s left it %q", path, got)
+		}
+		// One picked comes before the empty field.
+		again := c.stale(path)
+		again["completion"] = []string{"endless", ""}
+		c.post(path, again)
+		if got := c.stale(pass).Get("completion"); got != "endless" {
+			t.Errorf("%s picked: %q", path, got)
+		}
 	}
 }
 

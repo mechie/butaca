@@ -99,12 +99,16 @@
     var sync = function () {
       if (!anchor.classList.contains("field-chip")) input.placeholder = chosen.length ? "" : placeholder;
     };
+    var names = function () {
+      return chosen.map(function (c) { return c.name; }).concat(input.value.trim() || []).join(", ");
+    };
+    // Untouched, the field is sent as it came: its chips can read a name in
+    // it as two, or as an alias.
+    var came, cameAs;
     if (input.form) {
       input.form.addEventListener("formdata", function (ev) {
         if (input.disabled) return;
-        var names = chosen.map(function (c) { return c.name; });
-        if (input.value.trim()) names.push(input.value.trim());
-        ev.formData.set(input.name, names.join(", "));
+        ev.formData.set(input.name, names() === cameAs ? came : names());
       });
     }
     var drawChips = function () {
@@ -299,8 +303,10 @@
       input.setAttribute("aria-expanded", "false");
     });
 
-    addTyped(input.value);
+    came = input.value;
+    addTyped(came);
     input.value = "";
+    cameAs = names();
     drawChips();
   }
 })();
