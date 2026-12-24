@@ -420,7 +420,8 @@ measurements).
   one slow upload can hold them up; an export larger than that goes
   alone, and is imported a row at a time from its file. Large files go to
   the data folder (`upload-tmp`), not the container's `/tmp`, which is
-  memory: a file there counts against `mem_limit`.
+  memory: a file there counts against `mem_limit`. SQLite's
+  temporary files go there too.
 - **`GOMEMLIMIT` below `mem_limit`**: Go doesn't read the container's
   limit, so garbage from a run of ordinary covers fills it. It's set in
   the Compose example, not the image, since it only means something

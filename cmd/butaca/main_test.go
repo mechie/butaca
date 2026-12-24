@@ -325,32 +325,41 @@ func TestHealthcheck(t *testing.T) {
 	}
 }
 
-// Large uploads go to a folder of their own in the data folder, without
-// what a crash left there and with the rest of the data untouched.
-func TestUseUploadDir(t *testing.T) {
+// Large uploads go to a folder of their own in the data folder, which
+// starts without what a crash left there, the data beside it untouched.
+func TestUploadDir(t *testing.T) {
 	t.Setenv("TMPDIR", os.TempDir()) // put back after
 	c := config{DataDir: filepath.Join(t.TempDir(), "data")}
-	for range 2 {
-		if err := useUploadDir(c.uploadDir()); err != nil {
-			t.Fatal(err)
-		}
-		f, err := os.CreateTemp("", "multipart-")
-		if err != nil {
-			t.Fatal(err)
-		}
-		f.Close()
-		if left, _ := filepath.Glob(filepath.Join(c.DataDir, "upload-tmp", "*")); len(left) != 1 || left[0] != f.Name() {
-			t.Errorf("%s made; the folder has %v", f.Name(), left)
-		}
-		if err := os.WriteFile(c.dbPath(), []byte("kept"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	if err := useUploadDir(c.uploadDir()); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.CreateTemp("", "multipart-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if err := os.WriteFile(c.dbPath(), []byte("kept"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	files := func() []string {
+		got, _ := filepath.Glob(filepath.Join(c.DataDir, "upload-tmp", "*"))
+		return got
+	}
+	// Another process starting may yet find this one running.
+	if err := useUploadDir(c.uploadDir()); err != nil || !slices.Equal(files(), []string{f.Name()}) {
+		t.Errorf("an upload under way: %v, %v; want %s", files(), err, f.Name())
+	}
+	if err := clearUploads(c.uploadDir()); err != nil || len(files()) != 0 {
+		t.Errorf("cleared, there's %v (%v)", files(), err)
 	}
 	if b, _ := os.ReadFile(c.dbPath()); string(b) != "kept" {
 		t.Error("the data beside it is gone")
 	}
 	if err := useUploadDir(filepath.Join(c.dbPath(), "upload-tmp")); err == nil {
 		t.Error("a folder that can't be made is used")
+	}
+	if err := clearUploads(c.dbPath()); err == nil {
+		t.Error("a file is cleared as a folder")
 	}
 }
 
