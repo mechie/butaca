@@ -231,6 +231,36 @@ func TestBacklogDropRefusedThenStay(t *testing.T) {
 	s.wantStatus(http.StatusNotFound)
 }
 
+// Leaving called off, the next drop waits for those sent for it.
+func TestBacklogDropsThenStay(t *testing.T) {
+	s := start(t, seeded, batchOf10)
+	s.open("/backlog")
+	ids := s.attrs(backlogRows, "data-id")
+	hold := func(id string) (release func(), held *atomic.Bool) {
+		held = new(atomic.Bool)
+		return s.hold(func(r *http.Request) bool {
+			ok := r.URL.Path == "/entries/"+id+"/move"
+			if ok {
+				held.Store(true)
+			}
+			return ok
+		}), held
+	}
+	first, _ := hold(ids[2])
+	s.dragRow(ids[2], ids[0], 0.25)
+	second, held := hold(ids[5])
+	s.dragRow(ids[5], ids[4], 0.25)
+	step(s, "start leaving", chromedp.Evaluate[any](`window.dispatchEvent(new Event("beforeunload"))`))
+	s.eventually("the second drop sent", func(context.Context) bool { return held.Load() })
+	first()
+	s.dragRow(ids[5], ids[3], 0.25)
+	second()
+	s.reloadUntil("the last drop saved last", "/backlog", func() bool {
+		now := s.attrs(backlogRows, "data-id")
+		return now[0] == ids[2] && now[3] == ids[5] && now[4] == ids[3]
+	})
+}
+
 // A drop that fails on the way out doesn't call the user back.
 func TestBacklogDropRefusedThenLeave(t *testing.T) {
 	s := start(t, seeded, batchOf10)

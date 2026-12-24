@@ -39,7 +39,7 @@
     // keeps no page that does for Back.
     function leave() {
       leaving = true;
-      waiting.splice(0).forEach(save);
+      dropped = Promise.all([dropped].concat(waiting.splice(0).map(save)));
     }
     window.addEventListener("pagehide", leave);
     var rows = function () {
