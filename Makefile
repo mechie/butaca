@@ -8,6 +8,8 @@ TOOL = go tool -modfile=$(CURDIR)/tools/go.mod
 STATICCHECK = $(TOOL) staticcheck
 GOVULNCHECK = $(TOOL) govulncheck
 ACTIONLINT = $(TOOL) actionlint
+# In a module of its own: it needs older versions of what the others use.
+GITLEAKS = go tool -modfile="$(CURDIR)/tools/gitleaks/go.mod" gitleaks
 # Only the linters .golangci.yml names: what staticcheck and gosec miss.
 GOLANGCI = $(TOOL) golangci-lint
 
@@ -37,7 +39,7 @@ GOSEC = $(TOOL) gosec -quiet \
 RACE = -race -gcflags='github.com/ncruces/go-sqlite3-wasm/...=-race=false' \
 	-gcflags='golang.org/x/image/...=-race=false'
 
-.PHONY: site site-test check lint test vuln e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover jscover fuzz fuzz-targets mutate mutate-targets live dist release
+.PHONY: site site-test check lint test vuln secrets e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover jscover fuzz fuzz-targets mutate mutate-targets live dist release
 
 # The app module: what CI's test job runs.
 check: lint test vuln
@@ -56,7 +58,8 @@ fuzz-targets:
 	done
 
 fuzz:
-	@$(MAKE) -s fuzz-targets | grep -x -- "$${FUZZ:-.*}" | while read -r target; do \
+	@targets="$$($(MAKE) -s fuzz-targets | grep -x -- "$${FUZZ:-.*}")" || { echo "no fuzz target is called $$FUZZ" >&2; exit 1; }; \
+	for target in $$targets; do \
 		echo "$$target"; \
 		go test ./$$(dirname $$target) -run '^$$' -fuzz "^$$(basename $$target)$$" -fuzztime "$$FUZZTIME" || exit 1; \
 	done
@@ -88,12 +91,15 @@ mutate:
 	done
 
 # No tracked file over 1 MB: a build output or dump swept in with the
-# sources (the largest real one is about 100 KB).
+# sources (the largest real one is about 100 KB). gofmt takes the files
+# git knows or would add: given a folder, it goes into the worktrees under
+# .claude/ too.
 lint:
 	test -z "$$(git ls-files -z | xargs -0 du -k | awk '$$1 > 1024' | tee /dev/stderr)"
-	test -z "$$(gofmt -l . | tee /dev/stderr)"
+	test -z "$$(git ls-files -z --cached --others --exclude-standard '*.go' | xargs -0 gofmt -l | tee /dev/stderr)"
 	go mod tidy -diff
 	cd tools && go mod tidy -diff
+	cd tools/gitleaks && go mod tidy -diff
 	go vet ./...
 	GOOS=js GOARCH=wasm go vet ./cmd/butaca-wasm
 	$(STATICCHECK) ./...
@@ -106,6 +112,13 @@ test:
 
 vuln:
 	$(GOVULNCHECK) ./...
+
+# Looks for secrets in every commit, or in those after the commit SINCE.
+# gitleaks passes on a range git refuses, so SINCE is checked first.
+# --remerge-diff: git shows nothing for merges otherwise.
+secrets:
+	$(if $(SINCE),git rev-parse --verify "$(SINCE)^{commit}" >/dev/null)
+	$(GITLEAKS) git --redact --no-banner --verbose --log-opts="--remerge-diff $(if $(SINCE),$(SINCE)..HEAD,--full-history --all)"
 
 # The providers' real APIs (cmd/butaca/live_test.go), with their keys in
 # the environment or the checkout's .env (a worktree reads the main
@@ -177,17 +190,17 @@ chrome:
 # package's share; the tests' output goes to COVER/*.log, shown
 # when they fail. A map of what nothing runs, not a target to chase.
 # COVER may be given relative: the tests run in other folders, so it's
-# made absolute (not with abspath, which splits a path with spaces).
+# made absolute (not with abspath, which splits a path with spaces). It may
+# name a folder with other things in it, so only the folders made here are
+# deleted.
 COVER ?= coverage
-ifeq ($(strip $(COVER)),)
-$(error COVER is empty: cover and jscover would rm -rf the repo)
-endif
-override COVER := $(if $(filter /%,$(firstword $(COVER))),$(COVER),$(CURDIR)/$(COVER))
+override COVER := $(if $(filter /%,$(firstword $(COVER))),$(COVER),$(CURDIR)/$(or $(COVER),coverage))
 cover: chrome
-	rm -rf "$(COVER)" && mkdir -p "$(COVER)/unit" "$(COVER)/e2e"
-	go test -count=1 -cover -coverpkg=./... ./... -args -test.gocoverdir="$(COVER)/unit" > "$(COVER)/unit.log" 2>&1 || { cat "$(COVER)/unit.log"; exit 1; }
-	cd e2e && BUTACA_E2E_COVERDIR="$(COVER)/e2e" go test -count=1 ./... > "$(COVER)/e2e.log" 2>&1 || { cat "$(COVER)/e2e.log"; exit 1; }
-	go tool covdata textfmt -i="$(COVER)/unit,$(COVER)/e2e" -o "$(COVER)/profile.txt"
+	rm -rf "$(COVER)/unit-data" "$(COVER)/e2e-data" && mkdir -p "$(COVER)/unit-data" "$(COVER)/e2e-data"
+	go test -count=1 -cover -coverpkg=./... ./... -args -test.gocoverdir="$(COVER)/unit-data" > "$(COVER)/unit.log" 2>&1 || { cat "$(COVER)/unit.log"; exit 1; }
+	cd e2e && BUTACA_E2E_COVERDIR="$(COVER)/e2e-data" go test -count=1 ./... > "$(COVER)/e2e.log" 2>&1 || { cat "$(COVER)/e2e.log"; exit 1; }
+	for d in unit-data e2e-data; do ls "$(COVER)/$$d"/covcounters.* >/dev/null || { echo "no coverage in $$d" >&2; exit 1; }; done
+	go tool covdata textfmt -i="$(COVER)/unit-data,$(COVER)/e2e-data" -o "$(COVER)/profile.txt"
 	go tool cover -html="$(COVER)/profile.txt" -o "$(COVER)/index.html"
 	@awk -f e2e/coverpkgs.awk "$(COVER)/profile.txt" | sort -n
 	@go tool cover -func="$(COVER)/profile.txt" | tail -1
@@ -206,8 +219,8 @@ jscover: chrome
 # tap targets and the rest), to QA_SHOTS, even when the tour fails.
 QA_SHOTS ?= $(CURDIR)/qa-shots
 qa: chrome
-	rm -rf $(QA_SHOTS)
-	cd e2e && BUTACA_QA_SHOTS=$(QA_SHOTS) go test -count=1 -run '^TestTour' ./...
+	rm -f "$(QA_SHOTS)"/*.png "$(QA_SHOTS)/report.txt"
+	cd e2e && BUTACA_QA_SHOTS="$(QA_SHOTS)" go test -count=1 -run '^TestTour' ./...
 
 # Try the app on the demo library (internal/demo) in a scratch folder, at
 # http://127.0.0.1:8080. A clean environment: no provider keys, and the

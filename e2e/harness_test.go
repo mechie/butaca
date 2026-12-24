@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -55,6 +56,9 @@ const (
 	tick = 20 * time.Millisecond
 	// stillFor is how long a page stays still to count as settled.
 	stillFor = 50 * time.Millisecond
+	// coveredFor is how long an element can stay covered before a tap on it
+	// fails.
+	coveredFor = 3 * time.Second
 	// Phone-sized screen (a common Android size).
 	screenW, screenH = 412, 915
 )
@@ -366,6 +370,9 @@ func (h *holds) wait(r *http.Request) {
 	match, done := h.match, h.done
 	h.mu.Unlock()
 	if match != nil && match(r) {
+		// Until its body is read, the browser cancelling it goes unnoticed.
+		body, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(body))
 		select {
 		case <-done:
 		case <-r.Context().Done():
@@ -384,7 +391,9 @@ func (s *session) hold(match func(*http.Request) bool) (release func()) {
 	release = func() {
 		once.Do(func() {
 			s.held.mu.Lock()
-			s.held.match = nil
+			if s.held.done == done { // not one that has replaced it
+				s.held.match = nil
+			}
 			s.held.mu.Unlock()
 			close(done)
 		})
@@ -507,7 +516,9 @@ func newSession(t *testing.T, a *app, c config, login string) *session {
 	if err != nil {
 		t.Fatalf("setting up the tab: %v", err)
 	}
-	s.watch()
+	if err := s.watch(); err != nil {
+		t.Fatalf("watching the tab: %v", err)
+	}
 	if !c.noJS {
 		s.watchJSCoverage()
 	}
@@ -537,28 +548,17 @@ func reportViolations(ctx context.Context, tg *chromedp.Target) error {
 	return err
 }
 
-// watch records what a healthy page never produces.
-func (s *session) watch() {
-	violations := chromedp.Events(s.ctx, runtime.BindingCalled)
-	go func() {
-		for ev, err := range violations {
-			if err != nil {
-				return
-			}
+// watch records what a healthy page never produces. It listens rather than
+// ranging over Events, which queue: what came before a command's answer is
+// recorded by the time the command returns (takeProblems).
+func (s *session) watch() error {
+	return chromedp.Listen(s.ctx, func(ev any) {
+		switch ev := ev.(type) {
+		case *runtime.EventBindingCalled:
 			if ev.Name == "cspViolation" {
 				s.problem("CSP violation: %s", ev.Payload)
 			}
-		}
-	}()
-	exceptions := chromedp.Events(s.ctx, runtime.ExceptionThrown)
-	console := chromedp.Events(s.ctx, runtime.ConsoleAPICalled)
-	logs := chromedp.Events(s.ctx, cdplog.EntryAdded)
-	responses := chromedp.Events(s.ctx, network.ResponseReceived)
-	go func() {
-		for ev, err := range exceptions {
-			if err != nil {
-				return
-			}
+		case *runtime.EventExceptionThrown:
 			d := ev.ExceptionDetails
 			msg := d.Text
 			if d.Exception != nil {
@@ -567,17 +567,10 @@ func (s *session) watch() {
 			// A page's crossfade (app.css) that Chrome drops because the
 			// service worker is still installing (a session's first pages)
 			// rejects a promise no page can catch; the page just appears.
-			if strings.Contains(msg, "ViewTransition opt-in disabled") {
-				continue
+			if !strings.Contains(msg, "ViewTransition opt-in disabled") {
+				s.problem("exception: %s (%s:%d)", msg, d.URL, d.LineNumber)
 			}
-			s.problem("exception: %s (%s:%d)", msg, d.URL, d.LineNumber)
-		}
-	}()
-	go func() {
-		for ev, err := range console {
-			if err != nil {
-				return
-			}
+		case *runtime.EventConsoleAPICalled:
 			if ev.Type == runtime.ConsoleAPICalledTypeError || ev.Type == runtime.ConsoleAPICalledTypeAssert {
 				var args []string
 				for _, a := range ev.Args {
@@ -585,30 +578,18 @@ func (s *session) watch() {
 				}
 				s.problem("console.%s: %s", ev.Type, strings.Join(args, " "))
 			}
-		}
-	}()
-	go func() {
-		for ev, err := range logs {
-			if err != nil {
-				return
-			}
+		case *cdplog.EventEntryAdded:
 			// CSP violations arrive here as errors from the "security"
 			// source; failed loads as errors from "network".
 			if e := ev.Entry; e.Level == cdplog.EntryLevelError {
 				s.problem("log (%s): %s %s", e.Source, e.Text, e.URL)
 			}
-		}
-	}()
-	go func() {
-		for ev, err := range responses {
-			if err != nil {
-				return
-			}
+		case *network.EventResponseReceived:
 			if ev.Response.Status >= 400 {
 				s.problem("HTTP %d for %s", ev.Response.Status, ev.Response.URL)
 			}
 		}
-	}()
+	})
 }
 
 func (s *session) problem(format string, args ...any) {
@@ -617,8 +598,12 @@ func (s *session) problem(format string, args ...any) {
 	s.problems = append(s.problems, fmt.Sprintf(format, args...))
 }
 
-// takeProblems returns and forgets what watch recorded.
+// takeProblems returns and forgets what watch recorded, first asking the
+// tab for something, so that what it had already sent is in.
 func (s *session) takeProblems() []string {
+	ctx, cancel := context.WithTimeout(s.ctx, 2*time.Second)
+	defer cancel()
+	chromedp.Run(ctx, chromedp.Evaluate[int](`0`))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.problems
@@ -724,21 +709,27 @@ func (s *session) tapToLoad(sel string) {
 
 // reach scrolls an element to the middle of the screen, as a thumb would
 // before tapping it: at the edge, the fixed tab bar can cover it and catch
-// the tap. It fails when something still covers the element.
+// the tap. It fails when something keeps covering the element.
 func (s *session) reach(sel string) {
 	s.t.Helper()
 	step(s, "wait for "+sel, chromedp.WaitVisible(chromedp.CSS(sel)))
 	s.settle()
 	arg, _ := json.Marshal(sel)
-	hit := step(s, "scroll to "+sel, chromedp.Evaluate[bool](`((sel) => {
-		const e = document.querySelector(sel);
-		e.scrollIntoView({block: "center", inline: "center"});
-		const r = e.getBoundingClientRect();
-		const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-		return e === at || e.contains(at);
-	})(`+string(arg)+`)`))
-	if !hit {
-		s.t.Fatalf("tap %s: another element covers it", sel)
+	for deadline := time.Now().Add(coveredFor); ; time.Sleep(tick) {
+		over := step(s, "scroll to "+sel, chromedp.Evaluate[string](`((sel) => {
+			const e = document.querySelector(sel);
+			if (!e) return "nothing, as it's gone";
+			e.scrollIntoView({block: "center", inline: "center"});
+			const r = e.getBoundingClientRect();
+			const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+			return e.contains(at) ? "" : at ? at.outerHTML.slice(0, 200) : "the edge of the screen";
+		})(`+string(arg)+`)`))
+		if over == "" {
+			return
+		}
+		if time.Now().After(deadline) {
+			s.t.Fatalf("tap %s: covered by %s", sel, over)
+		}
 	}
 }
 

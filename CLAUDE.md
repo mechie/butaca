@@ -139,6 +139,9 @@ Use placeholders (`<host>`, `example.ts.net`) and invented data
   them. `change_log` is written by triggers generated in
   `internal/db/audit.go`; a new table must be listed there as audited or
   not (a test checks).
+- **Pull requests** go one at a time, through the `pull-request` skill
+  (`.claude/skills/pull-request/SKILL.md`): checks, CodeRabbit's
+  allowances, and where a review's findings hide.
 - **Checks before a PR**: `make check`, plus `make e2e` (browser tests)
   for UI changes, as CI runs. New UI flows get an e2e test
   when they are core; keep selectors on `href`/`name`/`value`, not on

@@ -1,6 +1,7 @@
 # Development
 
-You need the project's version of Go, `git` and `make`.
+You need the project's version of Go, `git`, `make`, and a C compiler
+(`gcc` or `clang`), which the race detector needs.
 The check tools (staticcheck, gosec, golangci-lint, govulncheck, actionlint, gotestsum) are pinned in
 `tools/go.mod` and built by `go tool` on first use, so there is nothing
 else to install.
@@ -21,6 +22,7 @@ make e2e     # the same for e2e/, then the browser tests
 make qa      # screenshots of every page, in five setups, into qa-shots/
 make cover   # coverage of the unit and browser tests together, into coverage/; CI sends it to Codecov
 make jscover # the lines of internal/web/static/*.js the browser tests run, and which tests, into coverage/js/
+make secrets # look for secrets in the git history, or in the commits after SINCE=<commit>
 make fuzz    # each fuzz target for FUZZTIME (default 1m), or the one FUZZ=<folder>/<name> names
 make mutate  # mutation testing: the changes to each MUTATE package's code its tests don't notice
 make live    # the real providers' APIs, with their keys in the environment or .env
@@ -33,7 +35,7 @@ detector, bar the packages the `Makefile` names and says why.
 
 Once a change to Go code passes its tests, mutation-test what it
 changed: `go tool -modfile=$PWD/tools/go.mod gremlins unleash
---test-selection --workers 2 --test-memory-limit 1G --diff main`, and
+--test-selection --workers 2 --test-memory-limit 1G --diff main` (or the branch your pull request targets), and
 write a test for each mutant that LIVED. Keep the memory limit: a mutant
 that never leaves a loop can take all the machine has. The `gremlins` skill (`.claude/skills/gremlins/SKILL.md`) walks
 an agent through it.
@@ -41,7 +43,7 @@ an agent through it.
 ## What CI checks
 
 On every pull request and push to `main`
-(`.github/workflows/ci.yml`): `make check`, `make e2e`, and a build of
+(`.github/workflows/ci.yml`): `make check`, `make e2e`, `make site-test`, and a build of
 the Docker image, on an amd64 and an arm64 runner, that `deploy/smoke.sh`
 then starts, snapshots, restores and restarts. The commands live in the `Makefile`, so a local `make
 check` and `make e2e` run what CI runs; typos checks spelling as well (`typos.yml`, `_typos.toml`; a line misspelt on purpose ends with `// typos:ignore-line`). gitleaks and trufflehog scan

@@ -4,7 +4,7 @@ version: 2
 # don't wait.
 updates:
   - package-ecosystem: gomod
-    directories: ["/", "/e2e", "/tools"]
+    directories: ["/", "/e2e", "/tools", "/tools/gitleaks"]
     schedule:
       interval: daily
     cooldown:

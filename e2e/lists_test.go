@@ -2,9 +2,12 @@ package e2e
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -183,6 +186,186 @@ func TestBacklogDropBelowLoaded(t *testing.T) {
 		now := s.attrs(backlogRows, "data-id")
 		return len(now) == 13 && now[8] == ids[9] && now[9] == ids[5]
 	})
+}
+
+// Drops are saved even if the page is left at once, also one still waiting
+// for the drop before it.
+func TestBacklogDropThenLeave(t *testing.T) {
+	s := start(t, seeded, batchOf10)
+	s.open("/backlog")
+	ids := s.attrs(backlogRows, "data-id")
+	var sent atomic.Int32
+	release := s.hold(func(r *http.Request) bool {
+		move := strings.HasSuffix(r.URL.Path, "/move")
+		if move {
+			sent.Add(1)
+		}
+		return move
+	})
+	s.dragRow(ids[2], ids[0], 0.25)
+	s.eventually("the first drop sent", func(context.Context) bool { return sent.Load() == 1 })
+	s.dragRow(ids[5], ids[4], 0.25)
+	if n := sent.Load(); n != 1 {
+		t.Errorf("%d drops sent at once", n)
+	}
+	s.open("/people")
+	s.eventually("both drops sent", func(context.Context) bool { return sent.Load() == 2 })
+	release()
+	s.reloadUntil("both drops saved", "/backlog", func() bool {
+		now := s.attrs(backlogRows, "data-id")
+		return now[0] == ids[2] && now[1] == ids[0] && now[4] == ids[5] && now[5] == ids[4]
+	})
+}
+
+// backlogNow is the backlog's rows, or none while the page reloads itself.
+func (s *session) backlogNow(ctx context.Context) []string {
+	ids, _ := chromedp.Run(ctx, chromedp.Evaluate[[]string](`[...document.querySelectorAll('`+backlogRows+`')].map(e => e.dataset.id)`))
+	return ids
+}
+
+// Leaving called off, a drop that was sent for it and refused reloads the
+// list as it is.
+func TestBacklogDropRefusedThenStay(t *testing.T) {
+	s := start(t, seeded, batchOf10)
+	s.open("/backlog")
+	ids := s.attrs(backlogRows, "data-id")
+	release := s.hold(func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/move") })
+	s.dragRow(ids[2], ids[0], 0.25)
+	step(s, "point a row at no entry", chromedp.Evaluate[any](`document.querySelector('`+row(ids[5])+`').dataset.move = "/entries/none/move"`))
+	s.dragRow(ids[5], ids[4], 0.25)
+	step(s, "start leaving", chromedp.Evaluate[any](`window.dispatchEvent(new Event("beforeunload"))`))
+	release()
+	s.eventually("the list as saved", func(ctx context.Context) bool {
+		now := s.backlogNow(ctx)
+		return len(now) > 5 && now[0] == ids[2] && now[4] == ids[4] && now[5] == ids[5]
+	})
+	s.wantStatus(http.StatusNotFound)
+}
+
+// Leaving called off, the next drop waits for those sent for it.
+func TestBacklogDropsThenStay(t *testing.T) {
+	s := start(t, seeded, batchOf10)
+	s.open("/backlog")
+	ids := s.attrs(backlogRows, "data-id")
+	step(s, "count the drops sent and saved", chromedp.Evaluate[any](`(() => {
+		const send = window.fetch;
+		window.sent = window.saved = 0;
+		window.fetch = (...args) => {
+			const move = String(args[0]).endsWith("/move");
+			if (move) window.sent++;
+			return send(...args).then(r => {
+				if (move && r.ok) window.saved++;
+				return r;
+			});
+		};
+	})()`))
+	saved := func(want int) {
+		t.Helper()
+		s.eventually(fmt.Sprintf("%d drops saved", want), func(ctx context.Context) bool {
+			n, err := chromedp.Run(ctx, chromedp.Evaluate[int](`window.saved`))
+			return err == nil && n == want
+		})
+	}
+	hold := func(id string) (release func(), held *atomic.Int32) {
+		held = new(atomic.Int32)
+		return s.hold(func(r *http.Request) bool {
+			ok := r.URL.Path == "/entries/"+id+"/move"
+			if ok {
+				held.Add(1)
+			}
+			return ok
+		}), held
+	}
+	first, sent := hold(ids[2])
+	s.dragRow(ids[2], ids[0], 0.25)
+	s.eventually("the first drop sent", func(context.Context) bool { return sent.Load() == 1 })
+	second, held := hold(ids[5])
+	s.dragRow(ids[5], ids[4], 0.25)
+	step(s, "start leaving", chromedp.Evaluate[any](`window.dispatchEvent(new Event("beforeunload"))`))
+	s.eventually("the second drop sent", func(context.Context) bool { return held.Load() == 1 })
+	s.dragRow(ids[5], ids[3], 0.25)
+	first()
+	saved(1)
+	s.settle() // time for the last drop to go too early
+	if n := step(s, "drops sent", chromedp.Evaluate[int](`window.sent`)); n != 2 {
+		t.Errorf("%d drops sent with the second still being saved, want 2", n)
+	}
+	second()
+	saved(3)
+	s.reloadUntil("the last drop saved last", "/backlog", func() bool {
+		now := s.attrs(backlogRows, "data-id")
+		return now[0] == ids[2] && now[3] == ids[5] && now[4] == ids[3]
+	})
+}
+
+// Phones can skip beforeunload: pagehide sends what waits too.
+func TestBacklogDropsThenHide(t *testing.T) {
+	s := start(t, seeded, batchOf10)
+	s.open("/backlog")
+	ids := s.attrs(backlogRows, "data-id")
+	var sent atomic.Int32
+	s.hold(func(r *http.Request) bool {
+		move := strings.HasSuffix(r.URL.Path, "/move")
+		if move {
+			sent.Add(1)
+		}
+		return move
+	})
+	s.dragRow(ids[2], ids[0], 0.25)
+	s.dragRow(ids[5], ids[4], 0.25)
+	step(s, "hide the page", chromedp.Evaluate[any](`window.dispatchEvent(new PageTransitionEvent("pagehide"))`))
+	s.eventually("both drops sent", func(context.Context) bool { return sent.Load() == 2 })
+}
+
+// After a refused drop the list reloads once those after it are saved.
+func TestBacklogDropRefusedThenSaved(t *testing.T) {
+	s := start(t, seeded, batchOf10)
+	s.open("/backlog")
+	ids := s.attrs(backlogRows, "data-id")
+	refused, refuse := context.WithCancel(t.Context())
+	defer refuse()
+	s.hold(func(r *http.Request) bool {
+		if r.URL.Path == "/entries/none/move" {
+			<-refused.Done()
+		} else if strings.HasSuffix(r.URL.Path, "/move") {
+			time.Sleep(time.Second)
+		}
+		return false
+	})
+	step(s, "point a row at no entry", chromedp.Evaluate[any](`document.querySelector('`+row(ids[2])+`').dataset.move = "/entries/none/move"`))
+	s.dragRow(ids[2], ids[0], 0.25)
+	s.dragRow(ids[5], ids[4], 0.25)
+	refuse()
+	s.eventually("the list as saved", func(ctx context.Context) bool {
+		now := s.backlogNow(ctx)
+		return len(now) > 5 && now[2] == ids[2] && now[4] == ids[5] && now[5] == ids[4]
+	})
+	s.wantStatus(http.StatusNotFound)
+}
+
+// A drop that fails on the way out doesn't call the user back.
+func TestBacklogDropRefusedThenLeave(t *testing.T) {
+	s := start(t, seeded, batchOf10)
+	s.open("/backlog")
+	ids := s.attrs(backlogRows, "data-id")
+	var release func()
+	release = s.hold(func(r *http.Request) bool {
+		if r.URL.Path == "/entries/none/move" {
+			time.AfterFunc(time.Second, release) // the browser answers nothing until then
+		}
+		return r.URL.Path == "/people"
+	})
+	step(s, "point a row at no entry, and leave once its drop fails", chromedp.Evaluate[any](`(() => {
+		document.querySelector('`+row(ids[2])+`').dataset.move = "/entries/none/move";
+		const send = window.fetch;
+		window.fetch = (...args) => {
+			location.href = "/people";
+			return new Promise(done => setTimeout(done, 300)).then(() => send(...args));
+		};
+	})()`))
+	s.dragRow(ids[2], ids[0], 0.25)
+	s.eventually("the page left for", func(context.Context) bool { return s.path() == "/people" })
+	s.wantStatus(http.StatusNotFound)
 }
 
 // Without JavaScript, the backlog's Show more is a link to more rows.

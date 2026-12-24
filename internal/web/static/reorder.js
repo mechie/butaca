@@ -14,6 +14,40 @@
   function reorder(list) {
     // Drops reach the server one at a time, in the order they were made.
     var dropped = Promise.resolve();
+    var waiting = [];
+    var unsaved = 0; // those waiting and those on their way
+    var stale = false; // one failed, so the list isn't as it's saved
+    var leaving = false;
+    function save(move) {
+      return fetch(move.url, {
+        method: "POST", body: new URLSearchParams(move.body), credentials: "same-origin", keepalive: true, headers: { "Butaca-Go": "1" },
+      }).then(function (r) {
+        if (!r.ok) throw new Error(r.status);
+        try {
+          sessionStorage.setItem("changed", String(Date.now()));
+        } catch (e) {}
+      }).catch(function () {
+        stale = true;
+      }).then(function () {
+        if (--unsaved) return;
+        window.removeEventListener("beforeunload", leave);
+        // Later when leaving, as it would cancel that; by then the page is
+        // gone, unless leaving was called off.
+        if (stale) setTimeout(function () {
+          if (!unsaved) location.reload();
+        }, leaving ? 5000 : 0);
+      });
+    }
+    // A page being left runs nothing later, so what waits its turn goes now.
+    // Two sent at once may swap, which beats losing one. By pagehide the
+    // browser may cancel them, but phones can skip beforeunload.
+    // That one is listened to only while drops are being saved: Firefox
+    // keeps no page that does for Back.
+    function leave() {
+      leaving = true;
+      dropped = Promise.all([dropped].concat(waiting.splice(0).map(save)));
+    }
+    window.addEventListener("pagehide", leave);
     var rows = function () {
       return Array.prototype.slice.call(list.querySelectorAll("li[data-id]"));
     };
@@ -96,17 +130,12 @@
             b.disabled = i === 0;
           });
         });
+        var drop = { url: li.dataset.move, body: body };
+        waiting.push(drop);
+        unsaved++;
+        window.addEventListener("beforeunload", leave);
         dropped = dropped.then(function () {
-          return fetch(li.dataset.move, {
-            method: "POST", body: new URLSearchParams(body), credentials: "same-origin", headers: { "Butaca-Go": "1" },
-          });
-        }).then(function (r) {
-          if (!r.ok) throw new Error(r.status);
-          try {
-            sessionStorage.setItem("changed", String(Date.now()));
-          } catch (e) {}
-        }).catch(function () {
-          location.reload();
+          return waiting[0] === drop ? save(waiting.shift()) : null; // or leave sent it
         });
       }
       list.addEventListener("pointermove", move);

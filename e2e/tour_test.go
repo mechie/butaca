@@ -279,7 +279,7 @@ func (tr *tour) errorPage(s *session, path, label string, status int64) {
 		s.t.Errorf("%s: HTTP %d, want %d", path, res.Status, status)
 	}
 	s.settle()
-	s.takeProblems() // the error status itself
+	s.wantStatus(status)
 	tr.audit(s, label, "", nil)
 }
 
@@ -331,10 +331,7 @@ func (tr *tour) serverError() {
 	})()`))
 	s.eventually("the error page", func(context.Context) bool { return s.count("[data-hook=error-page]") == 1 })
 	s.settle()
-	problems := s.takeProblems()
-	if !slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(p, "HTTP 500") }) {
-		s.t.Errorf("saving a photo into a file: want a 500 page, got %v", problems)
-	}
+	s.wantStatus(http.StatusInternalServerError)
 	tr.audit(s, "/error/500", "", nil)
 }
 

@@ -43,12 +43,12 @@ or reads beyond the read-only tools.
 ## How dependencies are watched
 
 - Dependabot opens security updates as soon as an advisory affects a Go
-  module, a GitHub Action or a container image used here, and proposes
-  version updates daily, weekly for the compose files' sidecar images
-  (`.github/dependabot.yml`).
-- CI runs `govulncheck` on every push and pull request, and
+  module or a GitHub Action used here, and proposes version updates of
+  those and of the container images, a week after each release
+  (`.github/dependabot.yml`). It has no security updates for images.
+- CI runs `govulncheck` on pull requests and pushes to `main`, and
   `.github/workflows/security.yml` runs it again daily, so advisories
-  published between pushes still fail a run.
+  published in between still fail a run.
 - A pull request that adds a dependency with a known advisory fails its
   dependency review.
 - Actions and base images are pinned by commit SHA or digest, and
