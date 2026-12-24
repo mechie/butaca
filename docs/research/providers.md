@@ -122,6 +122,11 @@ links, no API use. Beyond that:
   (Oshi no Ko), cours merge (Frieren S1 has both), related shows are
   separate (Higurashi Gou/Sotsu), season order may not be watch order. Why
   anime go to AniList: the anime decision in `../decisions.md`.
+- **A 1 January is mostly a year with no known day**: checked 2026-12-24,
+  10 to 50 times more films and shows are dated to it than to the 2nd,
+  and `/movie/<id>/release_dates` repeats it. Stored as the year until
+  Wikidata has a day (below). Season dates are kept as sent.
+- A `runtime` of 0 is unknown.
 - Festival premieres carry the festival year on TMDB, a year before the
   release, so matching allows year ±1.
 - Images: `https://image.tmdb.org/t/p/<size>/<file_path>`; sizes from
@@ -434,6 +439,12 @@ Checked 2026-10-31: [User-Agent policy](https://foundation.wikimedia.org/wiki/Po
   every 90 days. Sharing a TMDB link to Japanese animation asks which AniList
   entry it is: one query, cached 30 days. Measured: 100–800 IDs in
   1.4–2.8 s.
+- **Dates carry their precision** (`wikibase:timePrecision`: 9 a year, 10 a
+  month, 11 a day), so a true 1 January can be told from a year. A daily
+  run (and one a few minutes after a film or show is added) asks for the
+  days of those TMDB dates to a 1 January, up to 200 a query, cached 30
+  days; the first day in TMDB's year is kept. Dates vary by country, so
+  it can be another country's than TMDB's.
 - Not for covers: film posters (P3383) are rare and old, and "image" (P18)
   is a cast photo, location or logo.
 

@@ -27,8 +27,16 @@ func (s *Shared) Seasons(ctx context.Context, showID int64) ([]SeasonRef, error)
 // snapshot); works.minutes and friends follow by trigger. ErrNotFound
 // once the season is no longer TMDB's (its show moved to AniList).
 func (s *Shared) SetSeasonEpisodes(ctx context.Context, seasonID int64, episodes json.RawMessage) error {
-	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE works SET metadata = ?, metadata_at = `+nowSQL+`, updated_at = `+nowSQL+`
-		WHERE id = ? AND parent_id IS NOT NULL AND is_custom = 0 AND external_ids ->> '$.tmdb' IS NOT NULL`, string(episodes), seasonID))
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		var old sql.NullString
+		if err := tx.QueryRowContext(ctx, `SELECT metadata FROM works
+			WHERE id = ? AND parent_id IS NOT NULL AND is_custom = 0 AND external_ids ->> '$.tmdb' IS NOT NULL`, seasonID).Scan(&old); err != nil {
+			return notFound(err)
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE works SET metadata = ?, metadata_at = `+nowSQL+`, updated_at = `+nowSQL+` WHERE id = ?`,
+			string(keepRuntimes(json.RawMessage(old.String), episodes)), seasonID)
+		return err
+	})
 }
 
 // TMDBShowsWithoutEpisodes returns live TMDB shows with a live season

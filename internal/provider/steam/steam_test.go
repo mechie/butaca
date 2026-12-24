@@ -69,7 +69,7 @@ func TestOwnedGames(t *testing.T) {
 	if g := got[1]; g.Name != "Moss Circuit" || g.Minutes != 0 || !g.LastPlayed.IsZero() {
 		t.Errorf("never played %+v", g)
 	}
-	if g := got[2]; g.Name != "Steam app 999003" {
+	if g := got[2]; g.Name != "" || g.Minutes != 42 {
 		t.Errorf("nameless %+v", g)
 	}
 	if g := got[3]; g.Minutes != 1260 || !g.LastPlayed.IsZero() {

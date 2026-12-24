@@ -233,3 +233,19 @@ func TestEpisodes(t *testing.T) {
 		}
 	}
 }
+
+// TMDB writes a year it knows no day of as its 1 January.
+func TestJanuaryFirstIsAYear(t *testing.T) {
+	for _, c := range []struct{ typ, date, want string }{
+		{"movie", "1968-01-01", "1968"},
+		{"movie", "1968-01-02", "1968-01-02"},
+		{"show", "1985-01-01", "1985"},
+		{"show", "1985-11-01", "1985-11-01"},
+		{"show", "", ""},
+	} {
+		got := result{ReleaseDate: c.date, FirstAirDate: c.date}.candidate(c.typ).ReleaseDate
+		if string(got) != c.want {
+			t.Errorf("a %s of %q is dated %q, want %q", c.typ, c.date, got, c.want)
+		}
+	}
+}

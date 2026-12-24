@@ -43,7 +43,8 @@ type Refresher struct {
 	// AnimeMoves queues the check for anime among TMDB works to run at
 	// at (match.Matcher.QueueAnimeMoves); nil: no check.
 	AnimeMoves func(ctx context.Context, at time.Time) error
-	// Wikidata links anime works to TMDB and IMDb; nil: no links.
+	// Wikidata links anime works to TMDB and IMDb, and dates TMDB's
+	// undated ones; nil: neither.
 	Wikidata *wikidata.Linker
 	Log      *slog.Logger
 	// MaxAge caps how old a source's data may get, by source ID; 0 or
@@ -76,6 +77,7 @@ func (r *Refresher) Handlers() map[string]jobs.Handler {
 		KindCover:    r.cover,
 		KindWalk:     r.walk,
 		KindLinks:    r.links,
+		KindDates:    r.dates,
 		KindSeries:   r.syncSeries,
 		KindEpisodes: r.episodes,
 	}
@@ -100,14 +102,14 @@ func (r *Refresher) QueueCover(ctx context.Context, workID int64, url, source st
 	return r.Queue.Enqueue(ctx, KindCover, workKey(workID), coverJob{workID, url, source}, r.now().Add(time.Minute))
 }
 
-// Schedule queues the day's sweep (sweep.go), linking run (links.go)
-// and anime moves, then refreshes works nearing their source's cap and
+// Schedule queues the day's sweep (sweep.go), linking run (links.go),
+// release days (dates.go) and anime moves, then refreshes works nearing their source's cap and
 // drops the data of those past it. Each step runs even if another
 // failed. Run it daily.
 func (r *Refresher) Schedule(ctx context.Context) error {
 	errs := []error{r.sweep(ctx)}
 	if r.Wikidata != nil && r.available(r.Wikidata) {
-		errs = append(errs, r.queueLinks(ctx, 0))
+		errs = append(errs, r.queueLinks(ctx, 0), r.queueDates(ctx, 0))
 	}
 	errs = append(errs, r.queueAnimeMoves(ctx, 0))
 	now := r.now()

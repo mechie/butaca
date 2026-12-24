@@ -81,6 +81,26 @@ func TestSaveSteamGamesKeepsWhatWasKnown(t *testing.T) {
 		t.Errorf("another user's game %+v", g)
 	}
 
+	named := func(app int64, name string) string {
+		t.Helper()
+		check(t, s.SaveSteamGames(ctx, u, []SteamOwned{{AppID: app, Name: name}}, at))
+		return must[SteamGame](t)(s.SteamGame(ctx, u, app)).Name
+	}
+	for _, c := range []struct {
+		app        int64
+		sent, want string
+	}{
+		{10, "", "Lantern Drift"},
+		{10, "Lantern Drift II", "Lantern Drift II"},
+		{20, "", "Steam app 20"},
+		{20, "", "Steam app 20"},
+		{20, "Moss Circuit", "Moss Circuit"},
+	} {
+		if got := named(c.app, c.sent); got != c.want {
+			t.Errorf("app %d sent as %q is named %q, want %q", c.app, c.sent, got, c.want)
+		}
+	}
+
 	// Steam's stand-in for no date, saved by versions that took it for one.
 	check(t, save(30, time.Unix(86400, 0))())
 	check(t, save(30, time.Time{})())

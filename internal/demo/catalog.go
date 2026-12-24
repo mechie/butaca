@@ -159,7 +159,7 @@ func (t tmdbWork) work(typ string, now time.Time) catalogWork {
 	w := provider.Work{
 		Candidate: provider.Candidate{
 			Source: "tmdb", ID: strconv.FormatInt(t.ID, 10), Type: typ, Title: t.Title, OriginalTitle: t.Original,
-			ReleaseDate: provider.Date(t.Released), Overview: t.Overview, CoverURL: "https://image.tmdb.org/t/p/w500" + poster,
+			ReleaseDate: provider.DateOrYear(t.Released), Overview: t.Overview, CoverURL: "https://image.tmdb.org/t/p/w500" + poster,
 		},
 		ExternalIDs: map[string]any{"tmdb": t.ID},
 		// A fetch asks for the Catalan title too: empty when it's the same.

@@ -92,11 +92,11 @@ type result struct {
 func (r result) candidate(typ string) provider.Candidate {
 	c := provider.Candidate{
 		Source: "tmdb", ID: strconv.FormatInt(r.ID, 10), Type: typ,
-		Title: r.Title, OriginalTitle: r.OriginalTitle, ReleaseDate: provider.Date(r.ReleaseDate),
+		Title: r.Title, OriginalTitle: r.OriginalTitle, ReleaseDate: provider.DateOrYear(r.ReleaseDate),
 		Overview: r.Overview,
 	}
 	if typ == "show" {
-		c.Title, c.OriginalTitle, c.ReleaseDate = r.Name, r.OriginalName, provider.Date(r.FirstAirDate)
+		c.Title, c.OriginalTitle, c.ReleaseDate = r.Name, r.OriginalName, provider.DateOrYear(r.FirstAirDate)
 	}
 	if c.OriginalTitle == c.Title {
 		c.OriginalTitle = ""

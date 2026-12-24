@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -243,6 +244,20 @@ func TestLiveWikidata(t *testing.T) {
 	}
 }
 
+// TestLiveWikidataDates asks for a film out on a 1 January (Sherlock: The
+// Abominable Bride) and one known only to its year (Film, Film, Film).
+func TestLiveWikidataDates(t *testing.T) {
+	cfg, _ := liveSetup(t)
+	l := linker(cfg, dbtest.Migrated(t), slog.New(slog.DiscardHandler))
+	got, err := l.ReleaseDays(t.Context(), []string{"379170", "90001"}, []string{"65715"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(got.Movies["379170"], "2016-01-01") || len(got.Movies["90001"]) != 0 || !slices.Contains(got.Shows["65715"], "2016-01-01") {
+		t.Errorf("release days %+v", got)
+	}
+}
+
 // TestLiveIGDBSteam maps Steam apps to IGDB games and their covers, as
 // the Steam sync does: Portal 2 (620) and an app ID no game has.
 func TestLiveIGDBSteam(t *testing.T) {
@@ -284,10 +299,13 @@ func TestLiveSteam(t *testing.T) {
 		t.Fatal("no games: is the profile's game list public?")
 	}
 	for _, g := range games {
-		if g.AppID == 0 || g.Name == "" {
-			t.Errorf("game %+v", g)
+		if g.AppID == 0 {
+			t.Error("a game with no app ID")
 			break
 		}
+	}
+	if !slices.ContainsFunc(games, func(g steam.Game) bool { return g.Name != "" }) {
+		t.Error("no game has a name")
 	}
 	t.Logf("%d games, read at %s", len(games), time.Now().Format(time.RFC3339))
 }

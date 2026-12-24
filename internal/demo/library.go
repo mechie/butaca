@@ -58,7 +58,7 @@ func (sd *seeder) movies() {
 	}.movie(), false)
 	sd.done(papers, 610, 6)
 
-	sd.catalog(tmdbWork{ID: 910003, Title: "A Quiet Orbit", Released: sd.date(4, 12), IMDb: "tt9100003",
+	sd.catalog(tmdbWork{ID: 910003, Title: "A Quiet Orbit", Released: sd.date(4, 12)[:4] + "-01-01", IMDb: "tt9100003",
 		Overview: "An astronaut on a long solo mission starts receiving letters she never wrote.",
 	}.movie(), false)
 	sd.done(sd.entries["A Quiet Orbit"], 500, 7)

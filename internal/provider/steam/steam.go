@@ -13,7 +13,6 @@ package steam
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/url"
 	"regexp"
 	"strings"
@@ -85,11 +84,7 @@ func (a *API) OwnedGames(ctx context.Context, steamID string) ([]Game, error) {
 		if g.AppID <= 0 {
 			continue
 		}
-		name := strings.TrimSpace(g.Name)
-		if name == "" {
-			name = fmt.Sprintf("Steam app %d", g.AppID)
-		}
-		game := Game{AppID: g.AppID, Name: name, Minutes: max(g.PlaytimeForever, 0)}
+		game := Game{AppID: g.AppID, Name: strings.TrimSpace(g.Name), Minutes: max(g.PlaytimeForever, 0)}
 		if at := time.Unix(g.LastPlayed, 0).UTC(); !at.Before(launched) {
 			game.LastPlayed = at
 		}

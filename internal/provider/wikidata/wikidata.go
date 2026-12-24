@@ -1,5 +1,6 @@
 // Package wikidata links works across providers through Wikidata's query
 // service (SPARQL): an AniList anime entry's TMDB and IMDb IDs, and back.
+// It also knows the day some works TMDB dates only to a year came out.
 // It isn't a Source: it finds no works of its own.
 //
 // Limits (docs/research/providers.md): the query service allows 60 s of
@@ -20,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/provider"
 )
 
@@ -76,16 +78,12 @@ func (l *Linker) Anime(ctx context.Context, anilistIDs []string) (map[string]Ani
 	if len(anilistIDs) > MaxBatch {
 		return nil, fmt.Errorf("wikidata: %d AniList IDs, at most %d", len(anilistIDs), MaxBatch)
 	}
-	ids := slices.Sorted(slices.Values(anilistIDs)) // same IDs, same cache key
-	values := make([]string, len(ids))
-	for i, id := range ids {
-		if !provider.IsNumericID(id) {
-			return nil, fmt.Errorf("wikidata: bad AniList ID %q", id)
-		}
-		values[i] = strconv.Quote(id)
+	values, err := idValues("AniList", anilistIDs)
+	if err != nil {
+		return nil, err
 	}
 	q := `SELECT ?al ?item ?tv ?movie ?imdb ?uptv ?upimdb WHERE {
-  VALUES ?al { ` + strings.Join(values, " ") + ` }
+  VALUES ?al { ` + values + ` }
   ?item wdt:` + pAniList + ` ?al .
   OPTIONAL { ?item wdt:` + pTMDBTV + ` ?tv }
   OPTIONAL { ?item wdt:` + pTMDBMovie + ` ?movie }
@@ -173,6 +171,68 @@ func (l *Linker) AniListFor(ctx context.Context, typ, tmdbID string) (string, er
 		}
 	}
 	return "", nil
+}
+
+// TMDBDates are the days Wikidata has a TMDB film or show released on,
+// by TMDB ID, earliest first.
+type TMDBDates struct {
+	Movies, Shows map[string][]fuzzy.Date
+}
+
+// ReleaseDays returns the release days Wikidata knows to the day: it
+// keeps how precise each date is, and those known to the month or year
+// are left out. At most MaxBatch IDs together, all digits.
+func (l *Linker) ReleaseDays(ctx context.Context, movies, shows []string) (TMDBDates, error) {
+	out := TMDBDates{Movies: map[string][]fuzzy.Date{}, Shows: map[string][]fuzzy.Date{}}
+	if n := len(movies) + len(shows); n == 0 {
+		return out, nil
+	} else if n > MaxBatch {
+		return out, fmt.Errorf("wikidata: %d TMDB IDs, at most %d", n, MaxBatch)
+	}
+	movieIDs, err := idValues("TMDB", movies)
+	if err != nil {
+		return out, err
+	}
+	showIDs, err := idValues("TMDB", shows)
+	if err != nil {
+		return out, err
+	}
+	rows, err := l.query(ctx, `SELECT ?movie ?tv ?date WHERE {
+  { VALUES ?movie { `+movieIDs+` } ?i wdt:`+pTMDBMovie+` ?movie ; p:`+pPublished+` ?s . ?s psv:`+pPublished+` ?v }
+  UNION { VALUES ?tv { `+showIDs+` } ?i wdt:`+pTMDBTV+` ?tv ; p:`+pStart+`|p:`+pPublished+` ?s . ?s psv:`+pStart+`|psv:`+pPublished+` ?v }
+  ?s wikibase:rank ?rank . FILTER(?rank != wikibase:DeprecatedRank)
+  ?v wikibase:timeValue ?date ; wikibase:timePrecision 11 .
+}`, backTTL)
+	if err != nil {
+		return out, err
+	}
+	slices.SortStableFunc(rows, func(a, b map[string]string) int { return strings.Compare(a["date"], b["date"]) })
+	for _, r := range rows {
+		date := provider.Date(r["date"])
+		if date == "" {
+			continue
+		}
+		if id := r["movie"]; id != "" {
+			out.Movies[id] = append(out.Movies[id], date)
+		}
+		if id := r["tv"]; id != "" {
+			out.Shows[id] = append(out.Shows[id], date)
+		}
+	}
+	return out, nil
+}
+
+// idValues writes a site's IDs as a SPARQL VALUES list, sorted: the same
+// IDs, the same cache key.
+func idValues(site string, ids []string) (string, error) {
+	values := slices.Sorted(slices.Values(ids))
+	for i, id := range values {
+		if !provider.IsNumericID(id) {
+			return "", fmt.Errorf("wikidata: bad %s ID %q", site, id)
+		}
+		values[i] = strconv.Quote(id)
+	}
+	return strings.Join(values, " "), nil
 }
 
 // query runs a SPARQL query, returning each result row's values by
