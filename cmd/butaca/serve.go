@@ -126,7 +126,8 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 		background.Wait()
 		return err
 	}
-	// Listening, it's the only one running.
+	// Not before listen, which refuses a second start: the uploads of the
+	// one running would go. One server runs on a data folder.
 	if err := clearUploads(cfg.uploadDir()); err != nil {
 		log.Error("clearing old uploads", "err", err)
 	}
