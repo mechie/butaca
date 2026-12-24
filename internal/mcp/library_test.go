@@ -371,6 +371,9 @@ func TestQuery(t *testing.T) {
 	if got := call(t, l, "query", `{"sql":"SELECT 'a' || char(10) || 'b' || char(9) || 'c'"}`, false); !strings.Contains(got, "\na\\nb\\tc\n") {
 		t.Errorf("escaping: %q", got)
 	}
+	if got := call(t, l, "query", `{"sql":"SELECT 1 +\n\t2, 3 AS three"}`, false); got != `1 +\n\t2`+"\tthree\n3\t3\n(1 rows)\n" {
+		t.Errorf("escaping a column name: %q", got)
+	}
 	wantLines(t, call(t, l, "query", `{"sql":"PRAGMA table_info(works)"}`, false), "2\ttitle\tTEXT\t1\tNULL\t0")
 
 	// Row limits: the default, an explicit one, and the cap.

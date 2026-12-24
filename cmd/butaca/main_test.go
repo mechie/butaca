@@ -265,7 +265,7 @@ func TestHealthcheckAddresses(t *testing.T) {
 	t.Setenv("BUTACA_INSECURE_TCP", "1")
 	for _, c := range []struct{ listens, addr string }{
 		{"127.0.0.1", "127.0.0.1"}, {"127.0.0.1", ""}, {"127.0.0.1", "0.0.0.0"}, {"127.0.0.2", "127.0.0.2"},
-		{"::1", "::1"}, {"::1", "::"},
+		{"::1", "::1"}, {"127.0.0.1", "::"},
 	} {
 		ln, err := net.Listen("tcp", net.JoinHostPort(c.listens, "0"))
 		if err != nil {

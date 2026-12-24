@@ -56,11 +56,7 @@ func sqlCmd(ctx context.Context, cfg config, args []string, stdout, stderr io.Wr
 
 func writeTable(w io.Writer, res *db.Result) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	names := make([]string, len(res.Columns))
-	for i, c := range res.Columns {
-		names[i] = db.CellText(c)
-	}
-	fmt.Fprintln(tw, strings.Join(names, "\t"))
+	fmt.Fprintln(tw, res.Header())
 	for _, row := range res.Rows {
 		cells := make([]string, len(row))
 		for i, v := range row {

@@ -139,7 +139,7 @@ while the database is in use, or too damaged to tell, unless given -force.
 func healthcheck(ctx context.Context, cfg config) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	client := http.DefaultClient
+	client := &http.Client{Transport: &http.Transport{}} // which takes no proxy from the environment
 	var host string
 	if path, ok := strings.CutPrefix(cfg.Addr, "unix:"); ok {
 		client = &http.Client{Transport: &http.Transport{
@@ -151,10 +151,9 @@ func healthcheck(ctx context.Context, cfg config) error {
 	} else {
 		var port string
 		host, port, _ = net.SplitHostPort(cfg.Addr)
-		if ip := net.ParseIP(host); host == "" || ip.Equal(net.IPv4zero) { // every address
+		// Every address is IPv4 too, and [::] works where there is no ::1.
+		if host == "" || net.ParseIP(host).IsUnspecified() {
 			host = "127.0.0.1"
-		} else if ip.Equal(net.IPv6unspecified) {
-			host = "::1"
 		}
 		host = net.JoinHostPort(host, port)
 	}
