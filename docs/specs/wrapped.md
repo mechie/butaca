@@ -83,15 +83,27 @@ come first ("12 movies", "12 pel·lícules").
 9. **100% club** (from 1 game): a playing card per game taken to 100% in
    the year, dealt from fewest achievements to most, its count and a
    medal in the corners. Past 36 the last is face down with how many more.
-10. **First and last**: the two covers with their dates, over a
+10. **Time played** (from a game played for half an hour): the hours, and
+    the longest run of days in a row, over a paper snake with a stripe
+    per hour in its games' colours: the four most played, then the other
+    new ones and the others played before, each a line of its key. A
+    game played in an earlier year has a loop by its name. Past 750
+    hours a stripe is several; the card never says what one is worth.
+11. **Game of the month** (from 3 months with one): a sticker album with
+    each month's most played game, a motif of its own where a month has
+    none.
+12. **Welcome back**: the game gone back to after the longest without it,
+    at least 12 months: how many, or from 24 in years, a calendar leaf
+    for each month and a pad for each whole year.
+13. **First and last**: the two covers with their dates, over a
    calendar of the year with the days between them in navy.
-11. **Best of the year**: each type's top title (the ranking's #1, else
+14. **Best of the year**: each type's top title (the ranking's #1, else
    the top score), up to six, each a ticket (the cover, and under it the
    type and two lines of title), in rows of two or, from five, three, each
    row in the middle of the card, on a soft shadow, over a band per pick
    in its cover's tint, striped once per point, together covering the
    card.
-12. **That was {year}**: the best covers, each whole, in a staggered
+15. **That was {year}**: the best covers, each whole, in a staggered
     row, and six numbers (titles, hours watched, mostly, busiest month,
     streak, most with), with links to the year in review and the year in
     Library.
