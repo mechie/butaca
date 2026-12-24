@@ -413,6 +413,11 @@ measurements).
   from many). Very large PNGs, progressive JPEGs and WebPs get no cover,
   nor does an image over 32768 pixels on a side (row buffers grow with
   the width).
+- **`GOMEMLIMIT` below `mem_limit`**: Go doesn't read the container's
+  limit, so garbage from a run of ordinary covers fills it. It's set in
+  the Compose example, not the image, since it only means something
+  beside `mem_limit`. The cost is CPU when several very large covers
+  arrive together.
 - **Progressive JPEGs decode with 16-bit coefficients**
   (`internal/covers/jpeg16`, a copy of `image/jpeg` under Go's licence):
   Go keeps them as int32, twice what libjpeg does, which refused ordinary

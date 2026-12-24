@@ -29,6 +29,7 @@ services:
     env_file: ./butaca/.env # provider keys (e.g. TMDB_READ_ACCESS_TOKEN); never in the repo
     environment:
       - TZ=<your time zone> # e.g. Europe/Madrid; schedules snapshots
+      - GOMEMLIMIT=100MiB # keep it below mem_limit, which Go doesn't read; SQLite needs the rest
       - BUTACA_ADDR=unix:/run/butaca/butaca.sock
       - BUTACA_ALLOWED_LOGINS=<tailnet login> # copy from the first refused request's log line
     volumes:
