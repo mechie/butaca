@@ -48,6 +48,7 @@
 //   data-reorder       list whose rows (data-id) drag, posting to data-move backlog, ranking
 //   data-reveal        tile grid: first tap on a cover reveals, second opens home
 //   data-today="date"  Today switch that fills and locks its date picker   date fields
+//   data-until="name…" a note that goes once one of those fields changes  log sheet
 //   data-people="role" text field shown as chips (people_list's datalist   people fields
 //                      carries aliases, usual people and texts)
 //   data-image-field   cover or photo field framed before upload           image_field
@@ -369,6 +370,14 @@
     };
     sw.addEventListener("change", sync);
     sync();
+  });
+  ["input", "change"].forEach(function (type) {
+    document.addEventListener(type, function (ev) {
+      if (!ev.target.form) return;
+      each(ev.target.form.querySelectorAll("[data-until]"), function (note) {
+        if (note.dataset.until.split(" ").indexOf(ev.target.name) >= 0) note.remove();
+      });
+    });
   });
   // A list's search runs as it's typed, redrawing the list under it.
   if (window.fetch) {

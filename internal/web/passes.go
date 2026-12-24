@@ -28,6 +28,10 @@ type passData struct {
 	Back                       string
 	Pass, OnIt                 *store.Pass
 	Previous                   *store.PreviousPass
+	// From the Steam inbox: the start date comes from the first
+	// achievement, and all of them (how many) are unlocked.
+	Inferred    bool
+	AllUnlocked int
 }
 
 // finishData is the done sheet's page.
@@ -180,6 +184,10 @@ func (s *server) logSheet(w http.ResponseWriter, r *http.Request, start bool) {
 		f.Set(date+"_today", "1")
 	}
 	dateForm(f, date, d)
+	if err := s.fromSteam(r, f, data, d); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if season := r.URL.Query().Get("season"); season != "" {
 		f.Set("season", season)
 	} else if len(e.Seasons) == 1 {

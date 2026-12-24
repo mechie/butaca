@@ -39,7 +39,16 @@ type healthData struct {
 	People    []store.PeoplePair
 	Twice     []twiceRow
 	Covers    []store.Entry
+	Unmarked  []store.UnmarkedGame
+	Unlogged  []unloggedRow
 	Grow      growth
+}
+
+// unloggedRow is a game played on Steam with nothing logged, with the day
+// it was last played.
+type unloggedRow struct {
+	store.UnloggedGame
+	Played fuzzy.Date
 }
 
 // healthEntry is an entry a check found, with the provider its work
@@ -115,6 +124,22 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 		count(store.HealthCovers, n)
 	}
 
+	if d.Unmarked, n, err = s.store.UnmarkedGames(ctx, u, gone, win(store.HealthUnmarked)); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	count(store.HealthUnmarked, n)
+
+	unlogged, n, err := s.store.UnloggedGames(ctx, u, gone, win(store.HealthUnlogged))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	count(store.HealthUnlogged, n)
+	for _, g := range unlogged {
+		d.Unlogged = append(d.Unlogged, unloggedRow{g, s.localDay(r, g.LastPlayed)})
+	}
+
 	for _, c := range d.Checks {
 		d.Total += d.Counts[c]
 		d.GoneTotal += d.Gone[c]
@@ -142,6 +167,12 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 		}
 		if show != store.HealthCovers {
 			d.Covers = nil
+		}
+		if show != store.HealthUnmarked {
+			d.Unmarked = nil
+		}
+		if show != store.HealthUnlogged {
+			d.Unlogged = nil
 		}
 		d.Grow = s.grown(g, shown[show], "/health", healthQuery(show, gone))
 	}

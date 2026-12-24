@@ -123,6 +123,7 @@ type result struct {
 	Page    string
 	// Likely is an entry that may be this same work from elsewhere.
 	Likely *store.Entry
+	Medal  bool // a game the user took to 100%, in their library or on Steam
 }
 
 // searched is what a search found, in which of the sources asked.
@@ -394,6 +395,9 @@ func (s *server) addFetched(r *http.Request, src provider.Source, typ string, wo
 	}
 	if !added.Existed {
 		s.fetchCovers(r.Context(), added, work)
+		if typ == "game" {
+			s.queueAchievements(r.Context(), userID(r), added.EntryID)
+		}
 	}
 	return added, nil
 }

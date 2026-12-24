@@ -36,6 +36,9 @@ func TestPrinter(t *testing.T) {
 			t.Errorf("Date(%q) = %q, want %q", d, got, want)
 		}
 	}
+	if got := p.Tenths(43) + " " + p.Tenths(0.064); got != "43.0 0.1" {
+		t.Errorf("Tenths = %q", got)
+	}
 	if got := p.Number(62.5); got != "62.5" {
 		t.Errorf("Number %q", got)
 	}
@@ -57,6 +60,9 @@ func TestCatalan(t *testing.T) {
 		if got := p.Date(d); got != want {
 			t.Errorf("Date(%q) = %q, want %q", d, got, want)
 		}
+	}
+	if got := p.Tenths(100); got != "100,0" {
+		t.Errorf("Tenths = %q", got)
 	}
 	if got := p.Number(62.5); got != "62,5" {
 		t.Errorf("Number %q", got)

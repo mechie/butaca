@@ -101,7 +101,7 @@
 
 {{$w := $d.Watched}}
 {{$pg := $d.Pages}}
-{{if or $d.Games.Plays $d.Share.Repeats $w.Minutes $w.Episodes $pg.Pages $pg.Listened $d.Streak.Weeks}}
+{{if or $d.Games.Plays $d.Share.Repeats $w.Minutes $w.Episodes $pg.Pages $pg.Listened $d.Streak.Weeks $d.Unlocked $d.Perfect}}
 <section id="numbers">
   <h2>{{t "stats.numbers"}}</h2>
   <ul class="tiles">
@@ -133,6 +133,12 @@
     {{- if $d.Share.Repeats}}
     {{template "stat_tile" (dict "Value" (int $d.Share.Repeats) "Label" (t "stats.tile.revisited"))}}
     {{- end}}
+    {{- with $d.Unlocked}}
+    {{template "stat_tile" (dict "Value" (int .) "Label" (t "stats.tile.achievements"))}}
+    {{- end}}
+    {{- with len $d.Perfect}}
+    {{template "stat_tile" (dict "Value" (int .) "Label" (t "stats.tile.perfect") "URL" "#perfect")}}
+    {{- end}}
   </ul>
   {{- if and $w.Movies $w.Shows}}
   <p class="meta">{{t "stats.watched_split" (hours $w.Movies) (hours $w.Shows)}}</p>
@@ -150,6 +156,17 @@
     {{- end}}
   </ul>
   {{- end}}
+</section>
+{{end}}
+{{template "stat_rarest" $d.Rarest}}
+{{with $d.Perfect}}
+<section id="perfect">
+  <h2>{{t "stats.perfect"}}</h2>
+  <ul class="covers">
+    {{- range .}}
+    <li><a href="/entries/{{pid .EntryID}}">{{template "poster" dict "CoverPath" .CoverPath "Type" "game" "Title" .Title}}<span class="sr">{{.Title}}</span></a><span class="cover-type">{{date .Day}}</span></li>
+    {{- end}}
+  </ul>
 </section>
 {{end}}
 {{else}}{{template "empty" dict "Icon" "stats" "Text" (t "year.empty") "URL" "/add" "Action" (t "home.add_something")}}
@@ -177,17 +194,6 @@ foot, named WrappedLabel; "" for none) */}}
   <a class="wrapped-foot" href="{{.}}" data-hook="wrapped"><svg class="bands" viewBox="0 0 200 64" preserveAspectRatio="xMaxYMid slice" aria-hidden="true" focusable="false"><path class="pink" d="M60 0h32l50 64h-32z"/><path class="sky" d="M104 0h32l50 64h-32z"/><path class="yellow" d="M148 0h32l50 64h-32z"/></svg><span>{{$.WrappedLabel}}</span><span class="play">{{icon "play"}}</span></a>
   {{- end}}
 </div>
-{{end}}
-
-{{/* One row of ranked bars (a ul.bars): a label, linked when it stands
-for a set of titles, its number, the bar, and a meta line. dict: Label,
-URL, Value, Meta, and bar's N, Max, Track, Class */}}
-{{define "stat_bar"}}
-<li>
-  <div class="bar-head">{{if .URL}}<a href="{{.URL}}">{{.Label}}</a>{{else}}<span>{{.Label}}</span>{{end}}<span class="n" data-hook="value">{{.Value}}</span></div>
-  {{template "bar" .}}
-  {{- with .Meta}}<p class="meta" data-hook="meta">{{.}}</p>{{end}}
-</li>
 {{end}}
 
 {{/* A row of covers with the score in a corner badge, and a trophy by

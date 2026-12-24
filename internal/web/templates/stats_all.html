@@ -18,6 +18,12 @@
   {{- $from := ""}}{{if lt .Timed .Audiobooks}}{{$from = t "stats.listened_from" .Timed .Audiobooks}}{{end}}
   {{template "stat_tile" (dict "Value" (hours .Listened) "Label" (t "stats.tile.listened") "Meta" $from)}}
   {{- end}}{{end}}
+  {{- with $d.Unlocked}}
+  {{template "stat_tile" (dict "Value" (int .) "Label" (t "stats.tile.achievements"))}}
+  {{- end}}
+  {{- with $d.Perfect}}
+  {{template "stat_tile" (dict "Value" (int .) "Label" (t "stats.tile.perfect") "URL" "/library?type=game&completion=100%25")}}
+  {{- end}}
   {{- if $d.FirstYear}}
   {{- $years := printf "%d" $d.FirstYear}}{{if ne $d.FirstYear $d.LastYear}}{{$years = printf "%d–%d" $d.FirstYear $d.LastYear}}{{end}}
   {{template "stat_tile" (dict "Value" $years "Label" (t "stats.tile.years") "Class" "words")}}
@@ -46,6 +52,19 @@
   <p class="muted">{{t "stats.volume_empty"}}</p>
   {{- end}}
 </section>
+
+{{with $d.Closest}}
+<section id="closest">
+  <h2>{{t "stats.closest"}}</h2>
+  <ul class="bars">
+    {{- range .}}
+    {{- $left := tn "stats.left" (sub .Total .Unlocked)}}{{if .Last}}{{$left = t "stats.left_name" .Last}}{{if ge .LastRarity 0.0}}{{$left = printf "%s, %s" $left (players .LastRarity)}}{{end}}{{end}}
+    {{template "stat_bar" (dict "Label" .Title "URL" (printf "/entries/%s" (pid .EntryID)) "Value" (t "achievements.count" (int .Unlocked) (int .Total)) "Meta" $left "N" .Unlocked "Max" .Total "Track" .Total "Class" "t-game")}}
+    {{- end}}
+  </ul>
+</section>
+{{end}}
+{{template "stat_rarest" $d.Rarest}}
 
 <section id="recommenders">
   <h2>{{t "stats.recommenders"}}</h2>
@@ -82,7 +101,7 @@
     {{- range .}}
     <li class="row">
       <span class="row-main">
-        <a class="title" data-hook="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
+        {{template "row_title" .}}
         <span class="meta">{{typ .Type}}{{with .Season}} · {{.}}{{end}}</span>
         <span class="meta"><span class="status status-{{.Status}}">{{status .Status}}</span> · {{t "stats.last_touched" .LastYear}}</span>
       </span>

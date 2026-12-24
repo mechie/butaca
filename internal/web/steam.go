@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -153,6 +154,9 @@ func (s *server) steamTrack(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if g.EntryID == 0 {
+		s.queueAchievements(ctx, u, entryID)
+	}
 	switch then {
 	case afterBacklog:
 		redirect(w, r, s.steamTabURL(r.PostForm))
@@ -161,6 +165,9 @@ func (s *server) steamTrack(w http.ResponseWriter, r *http.Request) {
 		if h, err := s.store.SteamHours(ctx, u, entryID); err == nil && h > 0 {
 			q.Set("hours", strconv.FormatFloat(h, 'f', -1, 64))
 		}
+		if g.Progress.Unlocked > 0 {
+			q.Set("steam", strconv.FormatInt(g.AppID, 10))
+		}
 		if then == afterDone {
 			if d := s.localDay(r, g.LastPlayed); d != "" {
 				q.Set("date", string(d))
@@ -168,6 +175,49 @@ func (s *server) steamTrack(w http.ResponseWriter, r *http.Request) {
 		}
 		seeOther(w, r, s.sheetURL(entryID, then, q))
 	}
+}
+
+// queueAchievements reads what a game just added has at Steam, instead
+// of at the next daily sync.
+func (s *server) queueAchievements(ctx context.Context, userID, entryID int64) {
+	if s.Steam == nil {
+		return
+	}
+	if err := s.Steam.QueueAchievements(ctx, userID, entryID); err != nil {
+		s.Log.Error("queueing achievements", "user", userID, "err", err)
+	}
+}
+
+// fromSteam fills the log sheet f, opened from the Steam inbox, with what
+// a game's achievements say: started when the first was unlocked, and
+// 100% once all are. The page notes both under their fields.
+func (s *server) fromSteam(r *http.Request, f url.Values, d *passData, latest fuzzy.Date) error {
+	app, err := strconv.ParseInt(r.URL.Query().Get("steam"), 10, 64)
+	if err != nil || d.Entry.Work.Type != "game" {
+		return nil
+	}
+	ctx, u := r.Context(), userID(r)
+	g, err := s.store.SteamGame(ctx, u, app)
+	if errors.Is(err, store.ErrNotFound) || err == nil && g.EntryID != d.Entry.ID {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	first, err := s.store.FirstUnlock(ctx, u, app)
+	if err != nil {
+		return err
+	}
+	if day := s.localDay(r, first); day != "" && !latest.Before(day) {
+		f.Del("started_today")
+		dateForm(f, "started", day)
+		d.Inferred = true
+	}
+	if g.Progress.Complete() && f.Get("status") == "done" {
+		f.Set("completion", "100%")
+		d.AllUnlocked = g.Progress.Total
+	}
+	return nil
 }
 
 // steamIgnore hides a game from the inbox for good, or brings it back.

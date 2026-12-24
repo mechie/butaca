@@ -6,10 +6,37 @@ screen cuts them first); its score, if any, trails. */}}
 {{if .Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{num .Score}}</span>{{else if .NoScore}}{{template "no_score"}}{{end}}
 {{end}}
 
+{{/* A row's title, linked to its entry, with the medal of a game taken
+to 100% after it. Takes a store.Row, or a dict: EntryID, Title,
+Medal. */}}
+{{define "row_title"}}{{if .Medal}}<span class="titled">{{end}}<a class="title" data-hook="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>{{if .Medal}}{{template "medal" t "medal.label"}}</span>{{end}}{{end}}
+
+{{/* The medal of a game taken to 100%. Takes what it says to a screen
+reader. */}}
+{{define "medal"}}<svg class="medal" data-hook="medal" viewBox="0 0 32 34" role="img" aria-label="{{.}}"><path class="ribbon" d="M10 19 6.5 32l5-2.2L14.5 33l2-11zM22 19l3.5 13-5-2.2L17.5 33l-2-11z"/><g class="disc"><circle cx="25.20" cy="12.50" r="2.6"/><circle cx="23.97" cy="17.10" r="2.6"/><circle cx="20.60" cy="20.47" r="2.6"/><circle cx="16.00" cy="21.70" r="2.6"/><circle cx="11.40" cy="20.47" r="2.6"/><circle cx="8.03" cy="17.10" r="2.6"/><circle cx="6.80" cy="12.50" r="2.6"/><circle cx="8.03" cy="7.90" r="2.6"/><circle cx="11.40" cy="4.53" r="2.6"/><circle cx="16.00" cy="3.30" r="2.6"/><circle cx="20.60" cy="4.53" r="2.6"/><circle cx="23.97" cy="7.90" r="2.6"/><circle cx="16" cy="12.5" r="9.6"/></g><path class="tick" d="M11.6 12.8l3 3 5.6-6"/></svg>{{end}}
+
+{{define "steam_mark"}}<svg class="source" viewBox="0 0 24 24"{{with .}} role="img" aria-label="{{.}}"{{else}} aria-hidden="true"{{end}} focusable="false"><path d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"/></svg>{{end}}
+
+{{/* A field Butaca filled in, and from what: gone once one of the fields
+Until names changes. dict: Text, Until */}}
+{{define "inferred"}}<p class="inferred" data-hook="inferred" data-until="{{.Until}}">{{template "steam_mark" ""}}<span>{{.Text}}</span></p>{{end}}
+
+{{/* An achievement in a ul.achievement-list. Takes an achievementRow. */}}
+{{define "achievement"}}
+<li class="achievement{{if not .Unlocked}} locked{{else}}{{with .Rare}} {{.}}{{end}}{{end}}" data-key="{{.Key}}">
+  <span class="art">{{with .Cover}}<img src="/covers/{{.}}" alt="" loading="lazy" width="48" height="48">{{else}}<span class="blank" aria-hidden="true">{{typeIcon "game"}}</span>{{end}}</span>
+  <div>
+    <p class="name" data-hook="name">{{.Name}}</p>
+    {{if .EntryID}}<p class="game"><a href="/entries/{{pid .EntryID}}">{{.Game}}</a></p>{{else}}{{with .Description}}<p class="desc">{{.}}</p>{{end}}{{end}}
+    {{if or .Day (ge .Rarity 0.0)}}<p class="meta" data-hook="meta">{{with .Day}}<span>{{date .}}</span>{{end}}{{if and .Day (ge .Rarity 0.0)}} · {{end}}{{if ge .Rarity 0.0}}<span class="rarity">{{players .Rarity}}</span>{{end}}</p>{{end}}
+  </div>
+</li>
+{{end}}
+
 {{define "row_lead"}}
 {{template "thumb" dict "Cover" .CoverPath "Type" .Type "Title" .Title}}
 <span class="row-main">
-<a class="title" data-hook="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
+{{template "row_title" .}}
 <span class="meta" data-hook="meta">
   {{with .SeriesNumber}}{{t "collections.number" .}}{{else}}{{typ .Type}}{{end}}
   {{with .Status}} · <span class="status status-{{.}}">{{status .}}</span>{{end}}
@@ -198,6 +225,7 @@ empty field says so when nothing is picked. dict: Completions, Cur */}}
   {{if $c}}<label class="chip"><input type="radio" name="completion" value=""><span>{{t "format.none"}}</span></label>{{end}}
   {{range .Completions}}<label class="chip"><input type="radio" name="completion" value="{{.}}"{{if eq . $c}} checked{{end}}><span>{{t (printf "completion.%s" .)}}</span></label>{{end}}
   {{if not $c}}<input type="hidden" name="completion" value="">{{end}}
+  {{with .AllUnlocked}}{{template "inferred" dict "Text" (tn "achievements.all_unlocked" .) "Until" "completion"}}{{end}}
 </fieldset>
 {{end}}
 
@@ -440,7 +468,7 @@ Winner, Score. */}}
   <li class="row">
     {{template "thumb" dict "Cover" .Work.CoverPath "Type" .Work.Type "Title" .Work.Shown}}
     <span class="row-main">
-      <a class="title" data-hook="title" href="/entries/{{pid .ID}}">{{.Work.Shown}}</a>
+      {{template "row_title" dict "EntryID" .ID "Title" .Work.Shown "Medal" (index $.Medals .ID)}}
       <span class="meta">{{typ .Work.Type}}{{with .Work.ReleaseDate}} · {{.Year}}{{end}}</span>
     </span>
   </li>
@@ -538,4 +566,22 @@ count. dict: Columns (monthColumn), Label */}}
   {{- end}}
   <line class="baseline" x1="0" x2="300" y1="100.5" y2="100.5"/>
 </svg>
+{{end}}
+
+{{define "stat_rarest"}}{{with .}}
+<section id="rarest">
+  <h2>{{t "stats.rarest"}}</h2>
+  <ul class="achievement-list card">{{range .}}{{template "achievement" .}}{{end}}</ul>
+</section>
+{{end}}{{end}}
+
+{{/* One row of ranked bars (a ul.bars): a label, linked when it stands
+for a set of titles, its number, the bar, and a meta line. dict: Label,
+URL, Value, Meta, and bar's N, Max, Track, Class */}}
+{{define "stat_bar"}}
+<li>
+  <div class="bar-head">{{if .URL}}<a href="{{.URL}}">{{.Label}}</a>{{else}}<span>{{.Label}}</span>{{end}}<span class="n" data-hook="value">{{.Value}}</span></div>
+  {{template "bar" .}}
+  {{- with .Meta}}<p class="meta" data-hook="meta">{{.}}</p>{{end}}
+</li>
 {{end}}

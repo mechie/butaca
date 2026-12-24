@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +23,7 @@ func (fakeGames) ID() string              { return "igdb" }
 func (fakeGames) Types() []string         { return []string{"game"} }
 func (fakeGames) Status() provider.Status { return provider.Status{} }
 func (fakeGames) Search(context.Context, string, string) ([]provider.Candidate, error) {
-	return nil, nil
+	return []provider.Candidate{{Source: "igdb", ID: "7010", Type: "game", Title: "Lantern Drift"}, {Source: "igdb", ID: "7011", Type: "game", Title: "Lantern Drift II"}}, nil
 }
 func (fakeGames) Fetch(_ context.Context, typ, id string) (*provider.Work, error) {
 	if typ != "game" || id != "7010" {
@@ -199,13 +200,33 @@ func TestSteamInbox(t *testing.T) {
 
 	// Matched: the IGDB game, on to the log sheet with Steam's hours.
 	to := c.post("/inbox/steam/10/track", form("then", "start", "show", "played"))
-	if !strings.HasPrefix(to, "/entries/") || !strings.HasSuffix(to, "/start?hours=12.6&platform=PC") {
+	if !strings.HasPrefix(to, "/entries/") || !strings.HasSuffix(to, "/start?hours=12.6&platform=PC&steam=10") {
 		t.Fatalf("track went to %q", to)
 	}
 	sheet := c.get(to)
 	contains(t, "log sheet", sheet, `name="hours" value="12.6"`, `name="platform" value="PC" list="platforms"`)
-	entry := strings.TrimSuffix(to, "/start?hours=12.6&platform=PC")
-	contains(t, "entry", c.get(entry), "Lantern Drift")
+	entry := strings.TrimSuffix(to, "/start?hours=12.6&platform=PC&steam=10")
+	// Started on the day of the first achievement; 100% is for a finish.
+	contains(t, "log sheet", sheet, `name="started_y" value="2026"`, `name="started_d" value="14"`, "Inferred from your first achievement")
+	lacks(t, "log sheet", sheet, "checked><span>Today", `name="started_today" value="1" data-today="2026-10-24" checked`, "achievements unlocked")
+	finish := c.get(entry + "/log?status=done&date=2026-10-20&steam=10")
+	contains(t, "finish sheet", finish, `name="started_d" value="14"`, `name="finished_d" value="20"`,
+		`name="completion" value="100%" checked`, "All 2 achievements unlocked")
+	// Not past the finish, nor from a game that isn't this entry's.
+	lacks(t, "finished before the first achievement", c.get(entry+"/log?status=done&date=2026-06-13&steam=10"), "Inferred from")
+	contains(t, "finished on the day of the first achievement", c.get(entry+"/log?status=done&date=2026-06-14&steam=10"), "Inferred from")
+	for _, q := range []string{"20", "99", "x"} {
+		lacks(t, "another game's achievements", c.get(entry+"/log?status=done&steam="+q), "Inferred from", "achievements unlocked")
+	}
+
+	page = c.get(entry)
+	contains(t, "entry", page, "Lantern Drift", `data-hook="medal"`)
+	lacks(t, "entry before its achievements are read", page, `data-hook="achievements"`)
+	runJobs(t, r)
+	page = c.get(entry)
+	contains(t, "entry", page, `data-hook="achievements"`, "All 2", "First Light", "Light a lamp.", "0.4% of players", "achievement rarest", "14 Jun 2026")
+	lacks(t, "entry", page, "Locked", "hidden achievement", `id="achievements" data-hook="achievements" open`)
+	contains(t, "entry scrolled", c.get(entry+"?n=100"), `id="achievements" data-hook="achievements" open`)
 	lacks(t, "inbox after tracking", c.get("/inbox"), "Lantern Drift")
 	// Tracking again just goes to the entry's log sheet.
 	if again := c.post("/inbox/steam/10/track", form("then", "start")); !strings.HasPrefix(again, entry+"/start") {
@@ -227,10 +248,16 @@ func TestSteamInbox(t *testing.T) {
 	c.post("/inbox/steam/20/ignore", form("ignore", "0", "show", "ignored"))
 	contains(t, "inbox after bringing back", c.get("/inbox"), "Moss Circuit")
 
+	contains(t, "inbox", c.get("/inbox"), "Moss Circuit")
+	lacks(t, "inbox, a game not all unlocked", c.get("/inbox"), `data-hook="medal"`)
+
 	// Finishing defaults to the day last played, not today.
-	done := c.get(c.post("/inbox/steam/20/track", form("then", "done")))
+	to = c.post("/inbox/steam/20/track", form("then", "done"))
+	contains(t, "track", to, "&steam=20")
+	done := c.get(to)
 	contains(t, "finish sheet", done, `name="finished_y" value="2026"`, `name="finished_d" value="18"`)
-	lacks(t, "finish sheet", done, `name="finished_today" value="1" data-today="2026-10-24" checked`)
+	lacks(t, "finish sheet", done, `name="finished_today" value="1" data-today="2026-10-24" checked`,
+		"Inferred from" /* one of its achievements has no date */, "achievements unlocked")
 
 	if w := c.req(http.MethodPost, "/inbox/steam/20/track", form("then", "nonsense")); w.Code != http.StatusNotFound {
 		t.Errorf("bad then: %d", w.Code)
@@ -238,4 +265,26 @@ func TestSteamInbox(t *testing.T) {
 	if w := c.req(http.MethodPost, "/inbox/steam/99/track", form("then", "start")); w.Code != http.StatusNotFound {
 		t.Errorf("unknown app: %d", w.Code)
 	}
+}
+
+// A game all unlocked has its medal among Add's results before it's in
+// the library, and adding it there reads its achievements.
+func TestSteamAdd(t *testing.T) {
+	t.Parallel()
+	c, robin, r, _ := newSteamClient(t, true)
+	c.post("/settings/steam", form("steam_id", "76561190000000001"))
+	runJobs(t, r)
+	const search = "/add?type=game&q=lantern"
+	page := c.get(search)
+	contains(t, "results", page, "Lantern Drift II")
+	if n := strings.Count(page, `data-hook="medal"`); n != 1 {
+		t.Errorf("%d medals among the results", n)
+	}
+	lacks(t, "robin's results", robin.get(search), `data-hook="medal"`)
+	entry, _, _ := strings.Cut(c.post("/add/catalog", form("source", "igdb", "id", "7010", "type", "game", "then", "backlog")), "?")
+	runJobs(t, r)
+	if !strings.HasPrefix(entry, "/entries/") {
+		entry = regexp.MustCompile(`/entries/[a-z2-7]+`).FindString(c.get("/backlog"))
+	}
+	contains(t, "entry", c.get(entry), `data-hook="achievements"`)
 }

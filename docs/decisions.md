@@ -591,6 +591,30 @@ listened (`docs/research/antennapod.md` has the format).
   without one shows no thumbnail, only its width kept blank so the text
   lines up: a placeholder ticket would claim a type's art it doesn't have.
 
+### Steam achievements (2026-12-23)
+- **100% is every Steam achievement unlocked, or any playthrough marked
+  100%**, on any platform. Such a game has the medal wherever it's named
+  outside Library health, and is in Library's 100% filter; its
+  achievements row has it only when Steam's are all unlocked. **The sync marks no playthrough**: Library
+  health lists the games nobody marked, finished or not, and dismissing
+  one keeps its medal. It's listed again only if the game gains
+  achievements and those are unlocked too.
+- **The inbox infers, and says so**: Started is the first unlock's day,
+  and Completion 100% on a finish, each with a note under it that goes
+  when the field changes. One unlock without a date and nothing is
+  inferred, as it may be the first.
+- **Rare is Steam's own line, under 10% of players**, in gold; under 1%
+  is foil. It's shown to one decimal, as Steam sends it, and its 0.0 as
+  "<0.1%": someone has it. Hidden locked achievements stay folded away,
+  and are never named elsewhere.
+- **The achievements are the game's, the unlocks the user's**: names,
+  rarity and icons are read once for everyone, and only for games in a
+  library. They stay in English: Steam has no Catalan.
+- **Each step stands alone**: the sync counts, a job per game reads what
+  was unlocked, another what the achievements are. When a call fails, or
+  a game's answer is empty, what's known is kept. Another Steam account
+  starts from nothing.
+
 ### Quick-rating mode (2026-10-27)
 One card at a time, a done or given-up pass (board games once played),
 newest first, while memories are freshest. Only those left to rate, unless
@@ -819,6 +843,11 @@ and the user would want it fixed:
   of two from providers) merges them.
 - **Covers**: titles entered by hand, of a type that has covers. A
   provider work's cover comes with it.
+- **100%**: a game with every Steam achievement unlocked and
+  playthroughs, none marked so (decision "Steam achievements").
+- **Not logged**: a game played on Steam, or with an achievement there,
+  and no playthrough, at 100% or not. One outside the library is the
+  inbox's. Dismissed, it's listed again if it's taken to 100%.
 - **Local only**: each check reads only the user's rows. Comparing
   against the catalog would need a title index for little gain.
 - **Rejected: provider data that ran out.** A refresh fetches it back on

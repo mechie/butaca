@@ -209,6 +209,11 @@ func (p *Printer) Number(f float64) string {
 	return strings.Replace(s, ".", p.T("number.decimal"), 1)
 }
 
+// Tenths renders f with one decimal, a zero too.
+func (p *Printer) Tenths(f float64) string {
+	return strings.Replace(strconv.FormatFloat(f, 'f', 1, 64), ".", p.T("number.decimal"), 1)
+}
+
 // Int renders n with the locale's thousands separator: 12,345 in
 // English, 12.345 in Catalan, which leaves four digits ungrouped (1234).
 func (p *Printer) Int(n int) string {
