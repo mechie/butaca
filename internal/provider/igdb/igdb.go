@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/provider"
 )
 
@@ -118,8 +119,12 @@ type game struct {
 	ID               int64  `json:"id"`
 	Name             string `json:"name"`
 	FirstReleaseDate int64  `json:"first_release_date"`
-	Summary          string `json:"summary"`
-	Cover            *struct {
+	ReleaseDates     []struct {
+		Date   int64 `json:"date"`
+		Format int   `json:"date_format"`
+	} `json:"release_dates"`
+	Summary string `json:"summary"`
+	Cover   *struct {
 		ImageID string `json:"image_id"`
 	} `json:"cover"`
 	Platforms []struct {
@@ -137,6 +142,31 @@ type game struct {
 	URL string `json:"url"` // its page, addressed by a slug
 }
 
+// releaseDate is the game's first release date, as precise as IGDB knows it.
+// first_release_date is always a day, the last one of the month, quarter or
+// year the game is announced for; the formats of release_dates tell.
+func (g game) releaseDate() fuzzy.Date {
+	if g.FirstReleaseDate <= 0 {
+		return ""
+	}
+	format := -1
+	for _, r := range g.ReleaseDates {
+		if r.Date == g.FirstReleaseDate && (format < 0 || r.Format < format) { // the lower, the more precise
+			format = r.Format
+		}
+	}
+	day := time.Unix(g.FirstReleaseDate, 0).UTC()
+	switch format {
+	case 1:
+		return provider.Date(day.Format("2006-01"))
+	case 2, 3, 4, 5, 6: // a year, or a quarter of it
+		return provider.Date(day.Format("2006"))
+	case 7: // to be decided
+		return ""
+	}
+	return provider.Date(day.Format(time.DateOnly))
+}
+
 func (g game) candidate() provider.Candidate {
 	c := provider.Candidate{
 		Source: "igdb", ID: strconv.FormatInt(g.ID, 10), Type: "game", Title: g.Name, Overview: g.Summary,
@@ -144,9 +174,7 @@ func (g game) candidate() provider.Candidate {
 	if strings.HasPrefix(g.URL, "https://www.igdb.com/") {
 		c.URL = g.URL
 	}
-	if g.FirstReleaseDate > 0 {
-		c.ReleaseDate = provider.Date(time.Unix(g.FirstReleaseDate, 0).UTC().Format("2006-01-02"))
-	}
+	c.ReleaseDate = g.releaseDate()
 	if g.Cover != nil && g.Cover.ImageID != "" {
 		c.CoverURL = imageBase + g.Cover.ImageID + ".jpg"
 	}
@@ -162,7 +190,7 @@ func (g game) candidate() provider.Candidate {
 	return c
 }
 
-const searchFields = "name,first_release_date,summary,cover.image_id,platforms.name,platforms.abbreviation,url"
+const searchFields = "name,first_release_date,release_dates.date,release_dates.date_format,summary,cover.image_id,platforms.name,platforms.abbreviation,url"
 
 // Search finds games by name.
 func (s *Source) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
 )
@@ -219,6 +220,73 @@ func (f *fakeIGDB) Fetch(_ context.Context, typ, id string) (*provider.Work, err
 // Games fetched before genres were asked for are fetched again, a slice
 // of IGDB's budget a day, unless its breaker is open; one IGDB no longer
 // has is tried once, not every day.
+// Games in a library are fetched again weekly until they're out, and so
+// is one whose stored day may stand for a whole month or more.
+func TestSweepGamesToCome(t *testing.T) {
+	t.Parallel()
+	src := &fakeIGDB{}
+	r, st, d, now := setup(t, nil)
+	r.Sources = []provider.Source{src}
+	ctx := t.Context()
+	u, err := (&store.Shared{DB: d}).EnsureUser(ctx, "alex@example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	date := func(days int, layout string) string { return now.AddDate(0, 0, days).UTC().Format(layout) }
+	const dated = `[{"release_dates":[{"date_format":0}],"genres":[]}]`
+	var want []string
+	for i, g := range []struct {
+		name, release, meta string
+		days                int // since it was fetched
+		due                 bool
+	}{
+		{"undated", "", dated, 8, true},
+		{"fetched this week", "", dated, 6, false},
+		{"out today", date(0, time.DateOnly), dated, 9, true},
+		{"out yesterday", date(-1, time.DateOnly), dated, 8, false},
+		{"this month", date(0, "2006-01"), dated, 10, true},
+		{"this year", date(0, "2006"), dated, 11, true},
+		{"last year", date(-366, "2006"), dated, 8, false},
+		{"a year's last day, taken for a day", "2020-12-31", `[{"genres":[]}]`, 12, true},
+		{"a quarter's last day, known to be a day", "2020-06-30", dated, 8, false},
+		{"another day, no formats", "2020-06-29", `[{"genres":[]}]`, 8, false},
+		{"in the Trash", "", dated, 8, false},
+	} {
+		a, err := st.AddFromCatalog(ctx, u.ID, store.CatalogWork{Type: "game", Title: g.name, Source: "igdb",
+			ReleaseDate: fuzzy.Date(g.release), ExternalIDs: map[string]any{"igdb": 7100 + i}, Metadata: []byte(g.meta)}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g.name == "in the Trash" {
+			if _, err := d.Exec(`UPDATE library_entries SET deleted_at = '2026-01-01T00:00:00Z' WHERE id = ?`, a.EntryID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := d.Exec(`UPDATE works SET metadata_at = ? WHERE id = ?`, date(-g.days, tsFormat), a.WorkID); err != nil {
+			t.Fatal(err)
+		}
+		if g.due {
+			want = append(want, workKey(a.WorkID))
+		}
+	}
+	src.broken = true
+	if err := r.sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wantJobs(t, d, KindRefresh, map[string]string{})
+	src.broken = false
+	if err := r.sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Stalest first: undated 8 days, out today 9, this month 10, this
+	// year 11, the made-up day 12.
+	jobs := map[string]string{}
+	for i, k := range want {
+		jobs[k] = now.Add(time.Duration(len(want)-1-i) * sweepEvery["igdb"]).UTC().Format(tsFormat)
+	}
+	wantJobs(t, d, KindRefresh, jobs)
+}
+
 func TestSweepBackfillsGenres(t *testing.T) {
 	t.Parallel()
 	src := &fakeIGDB{gone: "7002"}

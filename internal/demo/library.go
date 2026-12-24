@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"time"
 
 	"github.com/mechie/butaca/internal/covers"
@@ -591,6 +592,8 @@ func (sd *seeder) backlog() {
 		Description: "Three generations tend the same apple orchard while the valley around it empties."}.work(), true)
 	sd.catalog(igdbGame{ID: 9910005, Name: "Clockwork Lighthouse", Released: sd.date(0, 90), Steam: 3910005,
 		Platforms: [][2]string{{"PC (Microsoft Windows)", "PC"}}, Summary: "Wind the lighthouse, or the sea wins."}.work(), true)
+	sd.catalog(igdbGame{ID: 9910006, Name: "Paper Comet", Released: strconv.Itoa(sd.now.Year() + 2),
+		Platforms: [][2]string{{"PC (Microsoft Windows)", "PC"}}, Summary: "Fold a comet and see how far it flies."}.work(), true)
 	sd.catalog(tmdbWork{ID: 930004, Title: "Kites over Lisbon", Original: "Papagaios sobre Lisboa", Lang: "pt",
 		Released: sd.date(1, 70), Status: "Returning Series", Catalan: "Estels sobre Lisboa",
 		Overview: "A kite-maker's family, three generations, one shop.",

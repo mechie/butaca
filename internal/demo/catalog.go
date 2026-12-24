@@ -529,7 +529,7 @@ func igdbCoverURL(game int64) string {
 type igdbGame struct {
 	ID         int64
 	Name       string
-	Released   string // YYYY-MM-DD
+	Released   string // YYYY-MM-DD, or YYYY for one only announced
 	Summary    string
 	Platforms  [][2]string // name, abbreviation
 	Steam      int64       // its Steam app, if IGDB knows one
@@ -538,7 +538,12 @@ type igdbGame struct {
 }
 
 func (g igdbGame) work() catalogWork {
-	t, _ := time.Parse(time.DateOnly, g.Released)
+	t, err := time.Parse(time.DateOnly, g.Released)
+	format := 0 // IGDB's date_format: a day
+	if err != nil {
+		t, _ = time.Parse(time.DateOnly, g.Released+"-12-31")
+		format = 2 // a year
+	}
 	var plats []map[string]any
 	var hint string
 	for i, p := range g.Platforms {
@@ -551,7 +556,8 @@ func (g igdbGame) work() catalogWork {
 	page := fmt.Sprintf("https://www.igdb.com/games/demo-%d", g.ID)
 	game := map[string]any{
 		"id": g.ID, "name": g.Name, "first_release_date": t.Unix(), "summary": g.Summary,
-		"cover": map[string]any{"image_id": igdbCoverID(g.ID)}, "platforms": plats,
+		"release_dates": []any{map[string]any{"id": g.ID, "date": t.Unix(), "date_format": format}},
+		"cover":         map[string]any{"image_id": igdbCoverID(g.ID)}, "platforms": plats,
 		"url": page,
 	}
 	// IGDB leaves out a field it has nothing for.

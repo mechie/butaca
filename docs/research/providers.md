@@ -167,6 +167,10 @@ links, no API use. Beyond that:
   missing. A search returns several same-name games (Hades 2020 vs 1995),
   so candidates are ranked by year, platform and popularity. A game can have several Steam apps (editions, re-releases), so
   several apps may map to one IGDB game.
+- `first_release_date` is always a day (Unix seconds, UTC): for a game
+  announced for a month, quarter or year, its last one. The
+  `release_dates` with that same `date` say which, by `date_format`: 0 a
+  day, 1 a month, 2 a year, 3–6 a quarter, 7 to be decided.
 - `games` can be filtered by `slug` (`where slug = "…"`), the last part of
   an igdb.com/games/ URL (the share target uses it).
 - Genres: `genres.name` (Role-playing (RPG), Indie, Simulator, …) and

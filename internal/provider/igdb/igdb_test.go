@@ -1,6 +1,7 @@
 package igdb
 
 import (
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/mechie/butaca/internal/db/dbtest"
+	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/provider"
 )
 
@@ -164,5 +166,33 @@ func TestSteamGames(t *testing.T) {
 	}
 	if q := f.queries[1]; !strings.Contains(q, `uid = ("999501")`) {
 		t.Errorf("second query %q", q)
+	}
+}
+
+func TestReleaseDate(t *testing.T) {
+	t.Parallel()
+	// 1814313600 is 2027-06-30 and 1830211200 is 2027-12-31.
+	for _, c := range []struct {
+		name, json string
+		want       fuzzy.Date
+	}{
+		{"none", `{}`, ""},
+		{"no formats sent", `{"first_release_date":1830211200}`, "2027-12-31"},
+		{"a day", `{"first_release_date":1830211200,"release_dates":[{"date":1830211200,"date_format":0}]}`, "2027-12-31"},
+		{"a month", `{"first_release_date":1814313600,"release_dates":[{"date":1814313600,"date_format":1}]}`, "2027-06"},
+		{"a year", `{"first_release_date":1830211200,"release_dates":[{"date":1830211200,"date_format":2}]}`, "2027"},
+		{"the first quarter", `{"first_release_date":1814313600,"release_dates":[{"date":1814313600,"date_format":3}]}`, "2027"},
+		{"the last quarter", `{"first_release_date":1830211200,"release_dates":[{"date":1830211200,"date_format":6}]}`, "2027"},
+		{"to be decided", `{"first_release_date":1830211200,"release_dates":[{"date":1830211200,"date_format":7}]}`, ""},
+		{"the most precise platform", `{"first_release_date":1830211200,"release_dates":[{"date":1830211200,"date_format":2},{"date":1830211200,"date_format":0},{"date":1830211200,"date_format":6}]}`, "2027-12-31"},
+		{"another platform later", `{"first_release_date":1814313600,"release_dates":[{"date":1830211200,"date_format":0},{"date_format":7},{"date":1814313600,"date_format":4}]}`, "2027"},
+	} {
+		var g game
+		if err := json.Unmarshal([]byte(c.json), &g); err != nil {
+			t.Fatal(err)
+		}
+		if got := g.candidate().ReleaseDate; got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
 	}
 }
