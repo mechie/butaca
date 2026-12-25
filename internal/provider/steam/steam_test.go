@@ -108,6 +108,15 @@ func TestOwnedGamesErrors(t *testing.T) {
 	}
 }
 
+func TestLimits(t *testing.T) {
+	t.Parallel()
+	for name, l := range map[string]provider.Limits{"the Web API": Limits, "icons": IconLimits} {
+		if l.Interval < 100*time.Millisecond || l.MaxInFlight != 1 {
+			t.Errorf("%s: %+v", name, l)
+		}
+	}
+}
+
 func TestParseID(t *testing.T) {
 	for in, want := range map[string]string{
 		"76561190000000001":   "76561190000000001",
