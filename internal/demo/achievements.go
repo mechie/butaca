@@ -15,12 +15,12 @@ import (
 // days ago it was unlocked: 0, locked; undated, with no date.
 type demoAchievement struct {
 	name, desc string
-	rarity     float64
+	rarity     float64 // as Steam sends it; unknown
 	ago        int
 	hidden     bool
 }
 
-const undated = -1
+const undated, unknown = -1, -1
 
 // demoAchievements are the achievements of the demo's Steam games in the
 // library, by app.
@@ -53,9 +53,9 @@ func demoAchievements() map[int64][]demoAchievement {
 			{name: "Open for Business", desc: "Set up your stall.", rarity: 94.2, ago: 45},
 			{name: "Night Shift", desc: "Trade from dusk to dawn.", rarity: 35.6},
 			{name: "One of Each", desc: "Stock every kind of lantern.", rarity: 18.3},
-			{name: "Master of Fire", desc: "Finish the festival without a single burnt lantern.", rarity: 1.6},
+			{name: "Master of Fire", desc: "Finish the festival without a single burnt lantern.", rarity: 0},
 			{name: "The Thirteenth Stall", desc: "Find who sells there.", rarity: 7.9, hidden: true},
-			{name: "Lights Out", desc: "Let the city go dark.", rarity: 4.4, hidden: true},
+			{name: "Lights Out", desc: "Let the city go dark.", rarity: unknown, hidden: true},
 		},
 		3910004: pastures, // Endless Pastures: all of them, and no pass says so
 		3910006: { // Tidebound: one left

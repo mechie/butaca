@@ -373,6 +373,8 @@ var features = []struct{ name, query string }{
 	{"a game with more achievements than a list shows at once", `SELECT count(*) FROM v_steam_progress WHERE achievements > 50`},
 	{"a rare achievement unlocked", `SELECT count(*) FROM steam_unlocks u JOIN steam_achievements a USING (app_id, key) WHERE a.rarity >= 1 AND a.rarity < 10`},
 	{"one of the rarest unlocked", `SELECT count(*) FROM steam_unlocks u JOIN steam_achievements a USING (app_id, key) WHERE a.rarity < 1`},
+	{"an achievement next to no one has", `SELECT count(*) FROM steam_achievements WHERE rarity = 0`},
+	{"an achievement of unknown rarity", `SELECT count(*) FROM steam_achievements WHERE rarity IS NULL`},
 	{"a hidden achievement locked", `SELECT count(*) FROM steam_achievements a WHERE a.hidden = 1 AND NOT EXISTS (SELECT 1 FROM steam_unlocks u WHERE u.app_id = a.app_id AND u.key = a.key)`},
 	{"an achievement unlocked without a date", `SELECT count(*) FROM steam_unlocks WHERE unlocked_at IS NULL`},
 	{"a Steam game in the inbox with every achievement unlocked", `SELECT count(*) FROM steam_games WHERE app_id = 3910014 AND unlocked = achievements AND unlocked > 0`},
@@ -615,8 +617,8 @@ func TestAniListHints(t *testing.T) {
 }
 
 // The achievements are as a sync would have left them: unlocked in the
-// past, but for two without a date, each one described, and all with
-// their icon but one.
+// past, but for two without a date, each one described, all with their
+// icon but one, and two of them without a share of players: 0, and unknown.
 func TestSeedAchievements(t *testing.T) {
 	t.Parallel()
 	s, u := newStore(t)
@@ -634,7 +636,7 @@ func TestSeedAchievements(t *testing.T) {
 		"unlocks in the inbox":    {`SELECT count(*) FROM steam_unlocks WHERE ?1 <> '' AND app_id >= 3910010 AND key BETWEEN 'ACH_01' AND 'ACH_24'`, 29},
 		"icons that couldn't be":  {`SELECT count(*) FROM steam_achievements WHERE icon_path = '' AND icon = '3910003_ACH_04.jpg' AND ?1 <> ''`, 1},
 		"achievements by no icon": {`SELECT count(*) FROM steam_achievements WHERE coalesce(icon_path, '') = '' AND ?1 <> ''`, 1},
-		"rarities out of range":   {`SELECT count(*) FROM steam_achievements WHERE (rarity IS NULL OR rarity NOT BETWEEN 0.1 AND 100) AND ?1 <> ''`, 0},
+		"rarities not a share":    {`SELECT count(*) FROM steam_achievements WHERE (rarity IS NULL OR rarity = 0) AND ?1 <> ''`, 2},
 	} {
 		var n int
 		if err := s.DB.QueryRowContext(t.Context(), c.query, now.Format(time.RFC3339)).Scan(&n); err != nil || n != c.want {
