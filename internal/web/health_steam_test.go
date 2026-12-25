@@ -50,7 +50,14 @@ func TestHealthSteam(t *testing.T) {
 		contains(t, "split page", split, want)
 	}
 
+	if n := strings.Count(split, `<rect x=`); n != 2 {
+		t.Errorf("%d bars for two months played", n)
+	}
+
 	contains(t, "filled in", c.post("/health/hours", form("show", "split")), "/health?show=split")
+	if w := c.req(http.MethodPost, "/health/hours", nil); toastOf(t, w) != "" {
+		t.Errorf("nothing to fill in: %s", toastOf(t, w))
+	}
 	if page := c.get("/health"); strings.Contains(page, "no hours logged") {
 		t.Error("still no hours")
 	}
@@ -71,6 +78,9 @@ func TestHealthSteam(t *testing.T) {
 	contains(t, "split twice", c.post(entry+"/split", nil), "/health")
 	if w := c.req(http.MethodPost, "/undo", form("from", c.id(5), "to", c.id(4))); w.Code != http.StatusNotFound {
 		t.Errorf("a backwards undo: %d", w.Code)
+	}
+	if w := c.req(http.MethodPost, "/undo", form("to", c.id(100000))); w.Code != http.StatusNotFound {
+		t.Errorf("an undo from nowhere: %d", w.Code)
 	}
 	if w := c.req(http.MethodPost, "/undo", nil); w.Code != http.StatusNotFound {
 		t.Errorf("an undo of nothing: %d", w.Code)
