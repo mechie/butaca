@@ -70,6 +70,7 @@ func TestSteamWishlist(t *testing.T) {
 		`href="/inbox?show=seasons">New <span class="n">1</span>`, `href="/inbox?show=coming">Upcoming <span class="n">3</span>`)
 	lacks(t, "a quarter's made-up day", page, "30 Jun")
 	c.checkCatalan("/inbox")
+	contains(t, "Steam's tab counts games played and wished for", page, `href="/inbox?show=played">Steam <span class="n">4</span>`)
 	contains(t, "new tab", c.get("/inbox?show=seasons"), "Tin Observatory")
 	lacks(t, "new tab", c.get("/inbox?show=seasons"), "Saltpan Express", "Moth Hotel")
 	contains(t, "upcoming tab", c.get("/inbox?show=coming"), "Moth Hotel", "Glass Orchard", "Kelp Radio")
@@ -94,6 +95,8 @@ func TestSteamWishlist(t *testing.T) {
 	contains(t, "toast", withToast(c, w, "/inbox"), "Skipped Hollow Tram", `action="/inbox/wishlist/206/skip"`, `name="skip" value="0"`)
 	lacks(t, "skipped", c.get("/inbox?show=wishlist"), "Hollow Tram")
 	contains(t, "ignored tab", c.get("/inbox?show=ignored"), "Hollow Tram", "Bring back", `Ignored <span class="n">1</span>`)
+	c.post("/inbox/steam/20/ignore", form("ignore", "1"))
+	contains(t, "ignored tab, with one ignored", c.get("/inbox?show=ignored"), "Hollow Tram", "Moss Circuit", `Ignored <span class="n">2</span>`)
 	if to := c.post("/inbox/wishlist/206/skip", form("skip", "0", "back", "/inbox?show=wishlist")); to != "/inbox?show=wishlist" {
 		t.Errorf("undone, to %q", to)
 	}

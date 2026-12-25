@@ -194,6 +194,10 @@ func TestSteamInbox(t *testing.T) {
 		t.Error("not most recently played first")
 	}
 	contains(t, "never played", c.get("/inbox?show=unplayed"), "Paper Harbor")
+	searched := c.get("/inbox?show=played&q=moss")
+	contains(t, "searched", searched, "Moss Circuit")
+	lacks(t, "searched", searched, "Lantern Drift")
+	contains(t, "a game IGDB doesn't have", page, "not on IGDB")
 	// Another user sees none of it and can't act on it.
 	lacks(t, "robin's inbox", robin.get("/inbox"), "Lantern Drift")
 	if w := robin.req(http.MethodPost, "/inbox/steam/10/ignore", form("ignore", "1")); w.Code != http.StatusNotFound {
@@ -250,7 +254,7 @@ func TestSteamInbox(t *testing.T) {
 	}
 
 	page = c.get(entry)
-	contains(t, "entry", page, "Lantern Drift", `data-hook="medal"`)
+	contains(t, "entry", page, "Lantern Drift", "2021", "https://store.steampowered.com/app/10/", `data-hook="medal"`)
 	lacks(t, "entry before its achievements are read", page, `data-hook="achievements"`)
 	runJobs(t, r)
 	page = c.get(entry)

@@ -165,7 +165,15 @@ func TestWishlistSync(t *testing.T) {
 	if got := wishNames(list().Offered); !slices.Contains(got, "Kelp Radio") {
 		t.Errorf("without IGDB: offered %v", got)
 	}
+
 	runAll(t, r)
+	for _, g := range list().Offered {
+		if (g.Cover != "") != (g.AppID == 101) {
+			t.Errorf("%s has the cover %q", g.Name, g.Cover)
+		}
+	}
+	s.Covers = nil
+	fatal(s.queueWishCovers(ctx, u, "76561190000000001"))
 }
 
 // A long list goes to Steam's store a call's worth at a time.

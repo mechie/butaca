@@ -226,6 +226,49 @@ func TestWishlistSkip(t *testing.T) {
 	}
 }
 
+func TestSteamWish(t *testing.T) {
+	t.Parallel()
+	w := newWisher(t)
+	w.wish(wishDay, map[int64]WishDetails{1: {Name: "Kelp", CoverURL: "x"}, 2: {Name: "Moth", CoverURL: "x"}, 3: {}})
+	if l, err := w.s.SteamWishlist(w.ctx, w.u, "2026-12-10"); err != nil || l.Listed != 3 {
+		t.Errorf("%d listed, %v", l.Listed, err)
+	}
+	if g, err := w.s.SteamWish(w.ctx, w.u, 1); err != nil || g.Name != "Kelp" || !g.Added.Equal(wishDay.AddDate(0, 0, -1)) {
+		t.Errorf("wish %+v, %v", g, err)
+	}
+	for _, x := range []struct{ user, app int64 }{{w.u, 3}, {w.u, 9}, {w.u + 1, 1}} {
+		if _, err := w.s.SteamWish(w.ctx, x.user, x.app); err != ErrNotFound {
+			t.Errorf("user %d's app %d: %v", x.user, x.app, err)
+		}
+	}
+
+	toFetch := func(want ...int64) {
+		t.Helper()
+		todo, err := w.s.SteamWishCoversToFetch(w.ctx, w.u, wishAccount)
+		var apps []int64
+		for _, c := range todo {
+			apps = append(apps, c.AppID)
+		}
+		if err != nil || !slices.Equal(apps, want) {
+			t.Errorf("covers to fetch %v, %v, want %v", apps, err, want)
+		}
+	}
+	toFetch(1, 2)
+	// The last can't be had: it isn't asked for again, nor kept.
+	for _, x := range []struct{ file, old string }{{"a.jpg", ""}, {"a.jpg", ""}, {"b.jpg", "a.jpg"}, {"", "b.jpg"}} {
+		if old, err := w.s.SetSteamWishCover(w.ctx, w.u, wishAccount, 1, x.file); err != nil || old != x.old {
+			t.Errorf("%q replaced %q, %v", x.file, old, err)
+		}
+		if g, err := w.s.SteamWish(w.ctx, w.u, 1); err != nil || g.Cover != x.file {
+			t.Errorf("cover %q, %v, want %q", g.Cover, err, x.file)
+		}
+		toFetch(2)
+	}
+	if _, err := w.s.SetSteamWishCover(w.ctx, w.u, wishAccount, 9, "a.jpg"); err != ErrNotFound {
+		t.Errorf("a cover for a game not on it: %v", err)
+	}
+}
+
 func TestSteamWishesToAsk(t *testing.T) {
 	t.Parallel()
 	w := newWisher(t)
