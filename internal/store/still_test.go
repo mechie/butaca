@@ -51,10 +51,26 @@ func TestStillPlaying(t *testing.T) {
 		if name != "two months" {
 			continue
 		}
+		must[int64](t)(execRows(c, `UPDATE passes SET started = '2033' WHERE id = ?`, id))
 		undo := c.tap(func() error { return c.s.StillOnPass(c.ctx, c.u, id, "2035-05-02") })
 		if _, ok, _ := c.s.StillPlaying(c.ctx, c.u, c.entry, now("2036-05-02")); ok {
 			t.Error("asks again without more play")
 		}
+		if all := must[[]StalledPass](t)(c.s.Stalled(c.ctx, c.u, now("2036-12-31"))); len(all) != 0 {
+			t.Errorf("stalled the year after: %+v", all)
+		}
+		must[int64](t)(execRows(c, `UPDATE passes SET still_on = '2037-03-01' WHERE id = ?`, id))
+		if all := must[[]StalledPass](t)(c.s.Stalled(c.ctx, c.u, now("2037-03-01"))); len(all) != 0 {
+			t.Errorf("stalled years after Steam's last play, just said to go on: %+v", all)
+		}
+		must[int64](t)(execRows(c, `UPDATE passes SET still_on = '2035-05-02' WHERE id = ?`, id))
+		seen := must[int64](t)(execRows(c, `INSERT INTO activity (entry_id, date) VALUES (?, '2036-02')`, c.entry))
+		must[int64](t)(execRows(c, `UPDATE passes SET still_on = NULL WHERE id = ?`, id))
+		if x, ok, _ := c.s.StillPlaying(c.ctx, c.u, c.entry, now("2036-06-02")); !ok || x.LastYear != 2036 || seen != 1 {
+			t.Errorf("seen since Steam's last play: %v, %+v", ok, x)
+		}
+		must[int64](t)(execRows(c, `DELETE FROM activity`))
+		must[int64](t)(execRows(c, `UPDATE passes SET still_on = '2035-05-02' WHERE id = ?`, id))
 		c.save(now("2035-05-03"))
 		if _, ok, _ := c.s.StillPlaying(c.ctx, c.u, c.entry, now("2035-08-02")); !ok {
 			t.Error("doesn't ask after playing and stopping again")

@@ -333,14 +333,14 @@ func (s *Store) Stalled(ctx context.Context, userID int64, now time.Time) ([]Sta
 		if !x.steam || at.Unix() <= 0 || fuzzy.DayOf(at).Before(x.started) { // it says nothing of this playthrough
 			at = time.Time{}
 		}
-		untouched := x.LastYear > 0 && x.LastYear <= now.Year()-StalledYears && at.Year() <= now.Year()-StalledYears
+		untouched := x.LastYear > 0 && max(x.LastYear, at.Year(), x.still.Year()) <= now.Year()-StalledYears
 		unplayed := x.Status == "in_progress" && !at.IsZero() && at.Before(since) &&
 			x.started < fuzzy.DayOf(since) && fuzzy.DayOf(at) > x.still
 		if !untouched && !unplayed {
 			continue
 		}
-		if at.Year() >= x.LastYear {
-			x.LastYear, x.LastPlayed = at.Year(), at
+		if unplayed || at.Year() >= x.LastYear {
+			x.LastYear, x.LastPlayed = max(x.LastYear, at.Year()), at
 		}
 		out = append(out, x.StalledPass)
 	}
