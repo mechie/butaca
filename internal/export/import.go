@@ -96,7 +96,7 @@ type importer struct {
 	works       map[catalogKey]int64
 	collections map[catalogKey]int64
 	genres      []string // Butaca's genre IDs (nil until the first custom work's)
-	otherSteam  bool     // the user's Steam account isn't the export's
+	otherSteam  bool     // the user has a Steam account that isn't the export's
 }
 
 // catalogKey finds a catalog work (kind its type) or a shared collection
@@ -672,6 +672,10 @@ func (im *importer) users(rows []row) error {
 		return im.invalid("users", 2, errors.New("more than one user"))
 	}
 	for _, r := range rows {
+		if err := im.tx.QueryRowContext(im.ctx, `SELECT steam_id IS NOT NULL AND steam_id IS NOT ? FROM users WHERE id = ?`,
+			r.vals["steam_id"], im.user).Scan(&im.otherSteam); err != nil {
+			return err
+		}
 		for _, col := range userSettings {
 			v := r.vals[col]
 			if v == nil {
@@ -685,10 +689,6 @@ func (im *importer) users(rows []row) error {
 			}
 			if n, _ := res.RowsAffected(); n > 0 {
 				im.rep.Settings = append(im.rep.Settings, col)
-			} else if col == "steam_id" {
-				if err := im.tx.QueryRowContext(im.ctx, `SELECT steam_id <> ? FROM users WHERE id = ?`, v, im.user).Scan(&im.otherSteam); err != nil {
-					return err
-				}
 			}
 		}
 	}

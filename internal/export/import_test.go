@@ -430,18 +430,33 @@ func TestImportOtherSteam(t *testing.T) {
 	if _, err := src.ExecContext(t.Context(), `UPDATE steam_games SET achievements = 4, unlocked = 2, unlocks_for = 2 WHERE app_id = 620`); err != nil {
 		t.Fatal(err)
 	}
-	export := exportBytes(t, src, 1, false)
-	for steamID, want := range map[string]string{"76561197960287930": "1 4 2 2 | 2", "76561197960287931": "1 0 0 0 | 0"} {
+	same := exportBytes(t, src, 1, false)
+	// Cleared, it leaves what was read for it.
+	if _, err := src.ExecContext(t.Context(), `UPDATE users SET steam_id = NULL WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	cleared := exportBytes(t, src, 1, false)
+	const all, none = "1 4 2 2 | 2", "1 0 0 0 | 0"
+	for name, c := range map[string]struct {
+		export  []byte
+		steamID any
+		want    string
+	}{
+		"the same":                 {same, "76561197960287930", all},
+		"another":                  {same, "76561197960287931", none},
+		"one, from a cleared one":  {cleared, "76561197960287931", none},
+		"none, from a cleared one": {cleared, nil, all},
+	} {
 		dst := dbtest.Migrated(t)
 		user := newUser(t, dst, "alex@example.com")
-		if _, err := dst.ExecContext(t.Context(), `UPDATE users SET steam_id = ? WHERE id = ?`, steamID, user); err != nil {
+		if _, err := dst.ExecContext(t.Context(), `UPDATE users SET steam_id = ? WHERE id = ?`, c.steamID, user); err != nil {
 			t.Fatal(err)
 		}
-		importBytes(t, dst, user, export, ids)
+		importBytes(t, dst, user, c.export, ids)
 		var got string
 		if err := dst.QueryRowContext(t.Context(), `SELECT (SELECT count(*) || ' ' || achievements || ' ' || unlocked || ' ' || coalesce(unlocks_for, 0)
-			FROM steam_games WHERE app_id = 620) || ' | ' || (SELECT count(*) FROM steam_unlocks)`).Scan(&got); err != nil || got != want {
-			t.Errorf("into %s: %q, want %q (%v)", steamID, got, want, err)
+			FROM steam_games WHERE app_id = 620) || ' | ' || (SELECT count(*) FROM steam_unlocks)`).Scan(&got); err != nil || got != c.want {
+			t.Errorf("into %s: %q, want %q (%v)", name, got, c.want, err)
 		}
 	}
 }
