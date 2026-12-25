@@ -218,7 +218,7 @@ func (s *server) stillFromSteam(r *http.Request, d *passData) error {
 	if sent, err := formDate(r.PostForm, "started"); err == nil && started != "" {
 		d.Inferred = sent == started
 	}
-	if r.PostForm.Get("completion") == "100%" {
+	if r.PostForm.Get("completion") == "100%" && r.PostForm.Get("status") == "done" {
 		d.AllUnlocked = all
 	}
 	return nil
