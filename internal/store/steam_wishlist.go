@@ -160,13 +160,15 @@ func (s *Store) SetSteamWishDetails(ctx context.Context, userID int64, steamID s
 			d := found[app]
 			dated := d.Release != "" || d.Unreleased
 			if d.Out {
-				// It came out before the day it was announced for.
+				// Expected later, or some day: it came out since it was last asked about.
 				var g WishlistGame
-				if err := tx.QueryRowContext(ctx, `SELECT coalesce(release, ''), coalesce(quarter, 0) FROM steam_wishlist
-					WHERE user_id = ? AND steam_id = ? AND app_id = ?`, userID, steamID, app).Scan(&g.Release, &g.Quarter); err != nil {
+				if err := tx.QueryRowContext(ctx, `SELECT coalesce(release, ''), coalesce(quarter, 0), unreleased FROM steam_wishlist
+					WHERE user_id = ? AND steam_id = ? AND app_id = ?`, userID, steamID, app).Scan(&g.Release, &g.Quarter, &g.unreleased); err != nil {
 					return notFound(err)
 				}
-				dated = !g.out(fuzzy.DayOf(at.UTC()))
+				if day := fuzzy.DayOf(at.UTC()); !g.out(day) {
+					d.Release, dated = day, true
+				}
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE steam_wishlist SET asked_at = coalesce(?4, asked_at),
 				name = coalesce(?5, name), igdb_id = coalesce(?6, igdb_id), cover_url = coalesce(?7, cover_url),

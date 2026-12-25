@@ -112,7 +112,7 @@ type Status struct {
 	// Problem is a message ID when the latest sync failed (or is waiting
 	// to retry after failing); "" otherwise.
 	Problem string
-	Synced  time.Time // when it finished; zero: it hasn't, or it failed
+	Synced  time.Time // when one last succeeded; zero: never
 }
 
 func (s *Syncer) Status(ctx context.Context, userID int64) (Status, error) {
@@ -120,9 +120,8 @@ func (s *Syncer) Status(ctx context.Context, userID int64) (Status, error) {
 	if err != nil || !ok {
 		return Status{}, err
 	}
-	out := Status{Pending: st.Pending, Synced: st.Done}
+	out := Status{Pending: st.Pending, Synced: st.Succeeded}
 	if st.LastError != "" {
-		out.Synced = time.Time{}
 		out.Problem = "steam.sync_failed"
 		if st.LastError == steam.ErrPrivate.Error() {
 			out.Problem = "steam.private"

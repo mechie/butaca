@@ -93,26 +93,24 @@ func (q *Queue) EnqueueNow(ctx context.Context, kind, key string, payload any) e
 
 // State is the latest job of a kind and key.
 type State struct {
-	Pending   bool   // not done yet (maybe waiting to retry)
-	Failed    bool   // gave up
-	LastError string // the latest attempt's error, if it failed
-	Done      time.Time
+	Pending   bool      // not done yet (maybe waiting to retry)
+	Failed    bool      // gave up
+	LastError string    // the latest attempt's error, if it failed
+	Succeeded time.Time // when one last did; zero: never
 }
 
 // Latest returns the state of the newest job with this kind and key; ok
 // is false if there is none.
 func (q *Queue) Latest(ctx context.Context, kind, key string) (st State, ok bool, err error) {
-	var done string
-	err = q.DB.QueryRowContext(ctx, `SELECT coalesce(done_at, ''), failed, coalesce(last_error, '') FROM jobs
-		WHERE kind = ? AND key = ? ORDER BY id DESC LIMIT 1`, kind, key).Scan(&done, &st.Failed, &st.LastError)
+	var succeeded string
+	err = q.DB.QueryRowContext(ctx, `SELECT done_at IS NULL, failed, coalesce(last_error, ''),
+			coalesce((SELECT max(done_at) FROM jobs WHERE kind = ?1 AND key = ?2 AND NOT failed), '')
+		FROM jobs WHERE kind = ?1 AND key = ?2 ORDER BY id DESC LIMIT 1`, kind, key).Scan(&st.Pending, &st.Failed, &st.LastError, &succeeded)
 	if errors.Is(err, sql.ErrNoRows) {
 		return st, false, nil
 	}
-	if err != nil {
-		return st, false, err
-	}
-	if st.Pending = done == ""; !st.Pending {
-		st.Done, err = time.Parse(db.TimeLayout, done)
+	if err == nil && succeeded != "" {
+		st.Succeeded, err = time.Parse(db.TimeLayout, succeeded)
 	}
 	return st, err == nil, err
 }

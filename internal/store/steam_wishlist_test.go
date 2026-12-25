@@ -101,15 +101,16 @@ func TestWishlistSeenLocally(t *testing.T) {
 	}
 }
 
-// A game Steam says is out isn't kept waiting for a date it was
-// announced for; one it was out by stays.
+// A game Steam says is out, with no date, came out when a sync saw that,
+// unless it was out already; on the backlog too.
 func TestWishOutBeforeItsDate(t *testing.T) {
 	t.Parallel()
 	w := newWisher(t)
-	w.wish(wishDay, map[int64]WishDetails{1: {Name: "Kelp", Release: "2027", Quarter: 2}, 2: {Name: "Moss", Release: "2026-12-12"}})
-	w.want("2026-12-13", "out: Moss; coming: Kelp")
-	w.wish(wishDay.AddDate(0, 0, 3), map[int64]WishDetails{1: {Out: true}, 2: {Out: true}})
-	w.want("2026-12-13", "out: Moss; offered: Kelp")
+	w.wish(wishDay, map[int64]WishDetails{1: {Name: "Kelp", Release: "2027", Quarter: 2}, 2: {Name: "Moss", Release: "2026-12-12"}, 3: {Name: "Fern", Unreleased: true}, 4: {Name: "Old"}})
+	must[int64](w.T)(w.s.AddEntry(w.ctx, w.u, NewEntry{Type: "game", Title: "Kelp", Backlog: true, ExternalIDs: map[string]any{"steam": "1"}}))
+	w.want("2026-12-13", "out: Moss; offered: Old; coming: Fern")
+	w.wish(wishDay.AddDate(0, 0, 3), map[int64]WishDetails{1: {Out: true}, 2: {Out: true}, 3: {Out: true}, 4: {Out: true}})
+	w.want("2026-12-13", "out: Kelp, Fern, Moss; offered: Old")
 }
 
 func TestWishlistDays(t *testing.T) {

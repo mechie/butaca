@@ -151,6 +151,9 @@ func TestSteamWishlistHidden(t *testing.T) {
 	contains(t, "nothing owned, before", c.get("/settings"), "Not synced yet")
 	runJobs(t, r)
 	contains(t, "nothing owned", c.get("/settings"), problem, "Last synced")
+	c.post("/settings/steam/sync", form())
+	contains(t, "syncing again", c.get("/settings"), "Last synced")
+	lacks(t, "syncing again", c.get("/settings"), problem)
 
 	off, _, _, _ := newSteamClient(t, false)
 	if w := off.req(http.MethodPost, "/settings/steam/wishlist", form("wishlist", "1")); w.Code != http.StatusNotFound {

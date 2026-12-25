@@ -164,8 +164,8 @@ func TestWishlistSync(t *testing.T) {
 	fs.items = []steam.StoreItem{{AppID: 103, Name: "Glass Orchard"}}
 	now = now.Add(24 * time.Hour)
 	sync()
-	if got := wishNames(list().Offered); !slices.Contains(got, "Glass Orchard") {
-		t.Errorf("out with no date: offered %v", got)
+	if got := wishNames(list().Out); !slices.Equal(got, []string{"Glass Orchard"}) {
+		t.Errorf("out with no date: out %v", got)
 	}
 
 	// Without IGDB, Steam's store says it all.
