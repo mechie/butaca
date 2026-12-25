@@ -37,10 +37,11 @@ CREATE TABLE steam_unlocks (
 
 CREATE INDEX steam_games_igdb ON steam_games(user_id, igdb_id) WHERE igdb_id IS NOT NULL;
 
--- A live game entry's Steam apps: the one its work names (the first
--- entry's, if several do), and those of its IGDB game that no other entry
--- names. Usually one; two when the user owns two editions of a game.
+-- A live game entry's Steam apps: the one its work names, and those of its
+-- IGDB game that no other entry names; the first entry's, if several could
+-- have one. Usually one; two when the user owns two editions of a game.
 CREATE INDEX works_steam ON works(CAST(external_ids ->> '$.steam' AS INTEGER)) WHERE external_ids ->> '$.steam' IS NOT NULL;
+CREATE INDEX works_igdb ON works(CAST(external_ids ->> '$.igdb' AS INTEGER)) WHERE external_ids ->> '$.igdb' IS NOT NULL;
 CREATE VIEW v_steam_games AS
 SELECT e.user_id, e.id AS entry_id, g.app_id, g.minutes, g.last_played, g.unlocked, g.achievements
 FROM library_entries e
@@ -58,7 +59,11 @@ JOIN steam_games g ON g.user_id = e.user_id AND g.igdb_id = CAST(w.external_ids 
 WHERE e.deleted_at IS NULL AND NOT EXISTS (
     SELECT 1 FROM works sw JOIN library_entries se ON se.work_id = sw.id AND se.user_id = e.user_id AND se.deleted_at IS NULL
     WHERE sw.type = 'game' AND sw.deleted_at IS NULL AND sw.external_ids ->> '$.steam' IS NOT NULL
-      AND CAST(sw.external_ids ->> '$.steam' AS INTEGER) = g.app_id);
+      AND CAST(sw.external_ids ->> '$.steam' AS INTEGER) = g.app_id)
+  AND NOT EXISTS (
+    SELECT 1 FROM works sw JOIN library_entries se ON se.work_id = sw.id AND se.user_id = e.user_id AND se.deleted_at IS NULL
+    WHERE se.id < e.id AND sw.type = 'game' AND sw.deleted_at IS NULL AND sw.external_ids ->> '$.igdb' IS NOT NULL
+      AND CAST(sw.external_ids ->> '$.igdb' AS INTEGER) = g.igdb_id);
 
 -- Those with achievements.
 CREATE VIEW v_steam_progress AS

@@ -301,6 +301,10 @@ func TestSteamAppTwice(t *testing.T) {
 	ctx := t.Context()
 	first := addGame(t, s, u, "By hand", map[string]any{"steam": "1"})
 	second := addGame(t, s, u, "From the catalog", map[string]any{"steam": "1", "igdb": 55})
+	// Neither of these names the app, only its IGDB game.
+	third := addGame(t, s, u, "By hand, from IGDB", map[string]any{"igdb": 55})
+	fourth := addGame(t, s, u, "Again", map[string]any{"igdb": 55})
+	check(t, s.SetSteamMatches(ctx, u, []int64{1}, map[int64]SteamMatch{1: {Game: 55}}, time.Now()))
 	owner := func(want int64) {
 		t.Helper()
 		got, err := s.UnlocksByGame(ctx, u, Period{})
@@ -311,6 +315,10 @@ func TestSteamAppTwice(t *testing.T) {
 	owner(first)
 	check(t, s.TrashEntry(ctx, u, first))
 	owner(second)
+	check(t, s.TrashEntry(ctx, u, second))
+	owner(third)
+	check(t, s.TrashEntry(ctx, u, third))
+	owner(fourth)
 }
 
 func TestUnmarkedGames(t *testing.T) {
