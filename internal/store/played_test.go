@@ -108,6 +108,12 @@ func TestPlayedIn(t *testing.T) {
 			want: PlayedGame{Minutes: 60, Months: mins(map[int]int{3: 60}), Before: true, Shares: share("", "steam", 60)}},
 		{name: "two on Steam begun in earlier years", passes: []playPass{onSteam(pass("2024", "2025", 5)), onSteam(pass("2023", "2025", 4))}, unread: true,
 			want: PlayedGame{Minutes: 540, Begun: 540, Before: true, Shares: share("", "steam", 540)}},
+		{name: "two on Steam begun last year, less what Steam has of it once", months: map[monthNo]int{monthIn(2024, 12): 60}, passes: []playPass{onSteam(pass("2024", "2025", 2)), onSteam(pass("2024", "2025", 3))}, total: 300, unread: true,
+			want: PlayedGame{Minutes: 240, Begun: 240, Before: true, Shares: share("", "steam", 240)}},
+		{name: "two on Steam, the first less than Steam has of last year", months: map[monthNo]int{monthIn(2024, 11): 60, monthIn(2024, 12): 60}, passes: []playPass{onSteam(pass("2024-12", "2025", 1)), onSteam(pass("2024", "2025", 3))}, unread: true,
+			want: PlayedGame{Minutes: 120, Begun: 120, Before: true, Shares: share("", "steam", 120)}},
+		{name: "two on Steam it knows nothing of, on two platforms", passes: []playPass{in(onSteam(pass("2025", "2025", 5)), "PC", ""), in(onSteam(pass("2025", "2025", 4)), "Steam Deck", "steam")},
+			want: PlayedGame{Minutes: 540, Shares: []PlayShare{{"PC", "steam", 300}, {"Steam Deck", "steam", 240}}}},
 		{name: "two on Steam in a month it doesn't have", passes: []playPass{onSteam(pass("2025-03", "2025-03", 1)), onSteam(pass("2025-03", "2025-03", 2))},
 			want: PlayedGame{Minutes: 180, Months: mins(map[int]int{3: 180}), Shares: share("", "steam", 180)}},
 		{name: "begun last year, on Steam and off it", passes: []playPass{pass("2024", "2025", 1), onSteam(pass("2024", "2025", 2))}, unread: true,
@@ -232,6 +238,7 @@ func TestComeback(t *testing.T) {
 		{name: "seen between", off: true, passes: []playPass{pass("2025-03", "2025-04", 5), pass("2021-01", "2021-02", 9)}, seen: []fuzzy.Date{"2024"}},
 		{name: "seen long before", off: true, passes: []playPass{pass("2025-03", "2025-04", 5), pass("2021-01", "2021-02", 9)}, seen: []fuzzy.Date{"2022-02-05"}, gap: 36, back: mar, minutes: 300},
 		{name: "seen in the years played", off: true, passes: []playPass{pass("2025-03", "2025-04", 5), pass("2021-01", "2021-02", 9)}, seen: []fuzzy.Date{"2021", "2025"}, gap: 48, back: mar, minutes: 300},
+		{name: "seen later in a year played", off: true, passes: []playPass{pass("2025-03", "2025-04", 5), pass("2021-01", "2021-02", 9)}, seen: []fuzzy.Date{"2021-12-15"}, gap: 38, back: mar, minutes: 300},
 		{name: "by hand, ends next year", off: true, passes: []playPass{open(pass("2025-03", "", 5)), pass("2020-01", "2020-02", 9)}, gap: 60, back: mar, minutes: 300},
 	} {
 		if c.read == nil {

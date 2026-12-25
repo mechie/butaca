@@ -3,6 +3,7 @@ package store
 import (
 	"cmp"
 	"context"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -195,6 +196,7 @@ func steamHome(passes []playPass, keep func(playPass) bool) playPass {
 func playedIn(year, today int, months map[monthNo]int, passes []playPass, total int, read bool) PlayedGame {
 	var g PlayedGame
 	var steam, logged, begun, hours int
+	var typed []playPass // on Steam, with the minutes of each that stand in
 	for _, p := range passes {
 		if p.steam {
 			hours += p.minutes
@@ -213,6 +215,10 @@ func playedIn(year, today int, months map[monthNo]int, passes []playPass, total 
 			g.Before = true
 		}
 	}
+	// Steam's minutes of earlier years, each taken off one playthrough.
+	untaken := maps.Clone(months)
+	earlier := slices.Sorted(maps.Keys(months))
+	earlier = slices.DeleteFunc(earlier, func(m monthNo) bool { return m.year() >= year || months[m] == 0 })
 	again, first := 0, 0 // this year's playthroughs that are repeats, and not
 	for _, p := range passes {
 		from, to := p.years(today)
@@ -240,15 +246,17 @@ func playedIn(year, today int, months map[monthNo]int, passes []playPass, total 
 			}
 			continue
 		}
-		var earlier int // of its years, Steam's before this one
-		for m, k := range months {
-			if from <= m.year() && m.year() < year {
-				earlier += k
+		its := slices.DeleteFunc(slices.Clone(earlier), func(m monthNo) bool { return m.year() < from })
+		if !read || steam == 0 && len(its) == 0 {
+			for _, m := range its {
+				k := min(n, untaken[m])
+				n -= k
+				untaken[m] -= k
 			}
-		}
-		if !read || steam+earlier == 0 {
-			n = max(0, min(n-earlier, left))
+			n = min(n, max(0, left))
 			left -= n
+			p.minutes, p.service = n, ServiceSteam
+			typed = append(typed, p)
 			logged += n
 			if from < year {
 				begun += n
@@ -261,11 +269,15 @@ func playedIn(year, today int, months map[monthNo]int, passes []playPass, total 
 	g.Before = g.Before || again > 0 && first == 0
 	if logged > steam {
 		g.Begun += min(begun, logged-steam)
+		for _, p := range typed {
+			g.add(p, p.minutes)
+		}
+		return g
 	}
 	g.add(steamHome(passes, func(p playPass) bool {
 		from, to := p.years(today)
 		return from <= year && year <= to
-	}), max(steam, logged))
+	}), steam)
 	return g
 }
 
@@ -288,7 +300,7 @@ func playedEver(total int, passes []playPass) PlayedGame {
 // back to it in year, at least minComeback months. Playthroughs count for
 // all the months they may have been played in, so a break is never said to
 // be longer than they allow, and so do seen, the other dates it was played
-// on, where nothing else says when that year; and a game on Steam needs every Replay of its
+// on, a year alone only where nothing else says when that year; and a game on Steam needs every Replay of its
 // break to have been read. Before the first Replay, playthroughs are all
 // there is to go by.
 func comeback(year int, today monthNo, months map[monthNo]int, passes []playPass, seen []fuzzy.Date, owned bool, read map[int]time.Time) (Comeback, bool) {
@@ -312,7 +324,7 @@ func comeback(year int, today monthNo, months map[monthNo]int, passes []playPass
 	}
 	told := spans
 	for _, d := range seen {
-		if !slices.ContainsFunc(told, func(s monthSpan) bool { return s.from.year() <= d.Year() && d.Year() <= s.to.year() }) {
+		if d.Month() != 0 || !slices.ContainsFunc(told, func(s monthSpan) bool { return s.from.year() <= d.Year() && d.Year() <= s.to.year() }) {
 			spans = append(spans, spanOf(d))
 		}
 	}
