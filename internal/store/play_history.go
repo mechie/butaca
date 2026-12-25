@@ -277,17 +277,30 @@ func yearSettled(year int, read time.Time, loc *time.Location) bool {
 // up to now, so that what the months leave of the total was played before.
 func (rec PlayRecord) Complete(now time.Time) bool {
 	for y := FirstSteamYear; y <= now.Year(); y++ {
-		if !rec.Knows(y, now.Location()) {
+		if !rec.covers(y, now.Location()) {
 			return false
 		}
 	}
 	return true
 }
 
-// Knows says whether any play in a year would be on record. A Replay
+// Knows says whether any play in a year would be on record as that year's:
+// a stretch that takes in some of it may have been then.
+func (rec PlayRecord) Knows(year int, loc *time.Location) bool {
+	start, end := time.Date(year, time.January, 1, 0, 0, 0, 0, loc), time.Date(year+1, time.January, 1, 0, 0, 0, 0, loc)
+	return yearSettled(year, rec.ReplayRead[year], loc) || rec.covers(year, loc) && !slices.ContainsFunc(rec.Stretches, func(p PlayStretch) bool {
+		last := p.Played
+		if last.IsZero() {
+			last = p.Seen
+		}
+		return p.Since.Before(end) && !last.Before(start)
+	})
+}
+
+// covers says whether any play in a year would be on record. A Replay
 // comes out in mid December, without the year's last days: until it's read
 // again once the year has settled, only syncs know those.
-func (rec PlayRecord) Knows(year int, loc *time.Location) bool {
+func (rec PlayRecord) covers(year int, loc *time.Location) bool {
 	read, ok := rec.ReplayRead[year]
 	from := time.January
 	if ok {

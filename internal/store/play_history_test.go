@@ -208,6 +208,35 @@ func TestPlayRecordKnows(t *testing.T) {
 	}
 }
 
+// Of a stretch that takes in the end or all of a year, some may be that
+// year's; only a settled Replay says.
+func TestPlayRecordKnowsStretches(t *testing.T) {
+	t.Parallel()
+	undated := seenPlay(60, "2024-12-31 00:00", "2026-02-02 00:00")
+	undated.Played = time.Time{}
+	for name, c := range map[string]struct {
+		stretch PlayStretch
+		settled bool
+		want    bool
+	}{
+		"all of it":                          {seenPlay(60, "2024-12-31 00:00", "2026-02-02 00:00"), false, false},
+		"all of it, with its Replay":         {seenPlay(60, "2024-12-31 00:00", "2026-02-02 00:00"), true, true},
+		"all of it, not known when":          {undated, false, false},
+		"its last minute":                    {seenPlay(60, "2025-12-31 23:59", "2026-01-01 05:00"), false, false},
+		"begun once it was over":             {seenPlay(60, "2026-01-01 00:00", "2026-01-01 05:00"), false, true},
+		"over before it began":               {seenPlay(60, "2024-12-31 00:00", "2024-12-31 23:59"), false, true},
+		"last played before it, seen within": {PlayStretch{Minutes: 60, Since: utc("2024-12-31 00:00"), Seen: utc("2025-03-01 00:00"), Played: utc("2024-12-31 05:00")}, false, true},
+	} {
+		rec := PlayRecord{RecordedFrom: utc("2024-01-01 00:00"), Stretches: []PlayStretch{c.stretch}, ReplayRead: map[int]time.Time{}}
+		if c.settled {
+			rec.ReplayRead[2025] = utc("2026-02-01 00:00")
+		}
+		if got := rec.Knows(2025, time.UTC); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
 func TestPlayRecord(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
