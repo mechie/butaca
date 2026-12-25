@@ -88,6 +88,8 @@ func TestPlayHistoryDays(t *testing.T) {
 			list: "19 Dec 1h 30min"},
 		"three days": {rec: playRecord("2026-12-20", 0, nil, onDay(40, "2026-12-20"), onDay(30, "2026-12-21"), onDay(90, "2026-12-22")),
 			width: 14, from: "Since 20 Dec", most: "Most: 1h 30min, 22 Dec", rows: "22 Dec 1h 30min; 21 Dec 30min; 20 Dec 40min"},
+		"two days as long": {rec: playRecord("2026-12-20", 0, nil, onDay(40, "2026-12-20"), onDay(90, "2026-12-21"), onDay(90, "2026-12-22")),
+			width: 14, from: "Since 20 Dec", most: "Most: 1h 30min, 22 Dec", rows: "22 Dec 1h 30min; 21 Dec 1h 30min; 20 Dec 40min"},
 		"recorded for as long as the shortest chart": {rec: playRecord("2026-12-09", 0, nil, onDay(40, "2026-12-20"), onDay(30, "2026-12-21"), onDay(90, "2026-12-22")),
 			width: 14, from: "9 Dec", most: "Most: 1h 30min, 22 Dec", rows: "22 Dec 1h 30min; 21 Dec 30min; 20 Dec 40min"},
 		"a day longer": {rec: playRecord("2026-12-08", 0, nil, onDay(40, "2026-12-20"), onDay(30, "2026-12-21"), onDay(90, "2026-12-22")),
@@ -188,6 +190,7 @@ func TestPlayHistoryMonths(t *testing.T) {
 	for name, c := range map[string]struct {
 		rec                      store.PlayRecord
 		today, released          string
+		untold                   bool // Steam has no Replay of this year yet
 		list, years, early, rest string
 	}{
 		"one month":            {rec: playRecord("2026-12-01", 0, map[string]int64{"2023-10": 740}), today: "2026-12-23", list: "Oct 2023 12h 2 sessions"},
@@ -198,8 +201,10 @@ func TestPlayHistoryMonths(t *testing.T) {
 			list: "Feb 2024 2h 2 sessions"},
 		"a year without play": {rec: playRecord("2026-12-01", 0, years(2022, 2025, 2024)), today: "2026-12-23", years: "2025 10h; 2024 · not played; 2023 10h; 2022 10h"},
 		"two of them":         {rec: playRecord("2026-12-01", 0, map[string]int64{"2022-03": 60, "2022-04": 60, "2025-05": 60}), today: "2026-12-23", years: "2025 1h; 2023 – 2024 · not played; 2022 2h"},
-		"six rows":            {rec: playRecord("2027-12-01", 0, years(2022, 2027)), today: "2027-12-23", years: "2027 10h; 2026 10h; 2025 10h; 2024 10h; 2023 10h; 2022 10h"},
-		"seven":               {rec: playRecord("2028-12-01", 0, years(2022, 2028)), today: "2028-12-23", years: "2028 10h; 2027 10h; 2026 10h; 2025 10h; 2024 10h", early: "2022 – 2023 20h"},
+		"none until this year, known since June": {rec: playRecord("2026-06-01", 0, map[string]int64{"2022-03": 60, "2022-04": 60}, onDay(60, "2026-07-20")), today: "2026-08-23", untold: true,
+			years: "2026 1h; 2023 – 2025 · not played; 2022 2h"},
+		"six rows": {rec: playRecord("2027-12-01", 0, years(2022, 2027)), today: "2027-12-23", years: "2027 10h; 2026 10h; 2025 10h; 2024 10h; 2023 10h; 2022 10h"},
+		"seven":    {rec: playRecord("2028-12-01", 0, years(2022, 2028)), today: "2028-12-23", years: "2028 10h; 2027 10h; 2026 10h; 2025 10h; 2024 10h", early: "2022 – 2023 20h"},
 		"ten years on, and before": {rec: playRecord("2031-12-01", 85*60, years(2022, 2031, 2028, 2029)), today: "2031-12-23",
 			years: "2031 10h; 2030 10h; 2028 – 2029 · not played; 2027 10h; 2026 10h", early: "2022 – 2025 40h", rest: "Before 2022 85h"},
 		"a gap and one more year folded": {rec: playRecord("2031-12-01", 0, years(2022, 2031, 2023, 2024, 2025, 2026)), today: "2031-12-23",
@@ -209,10 +214,10 @@ func TestPlayHistoryMonths(t *testing.T) {
 		"before, and a day":            {rec: playRecord("2026-01-01", 600, nil, onDay(30, "2026-12-20")), today: "2026-12-23", rest: "Before 2022 10h"},
 		"out in 2021":                  {rec: playRecord("2026-01-01", 600, nil, onDay(30, "2026-12-20")), today: "2026-12-23", released: "2021-12-31", rest: "Before 2022 10h"},
 		"out in 2022":                  {rec: playRecord("2026-01-01", 600, nil, onDay(30, "2026-12-20")), today: "2026-12-23", released: "2022", rest: "Undated 10h"},
-		"a year Steam may yet tell of": {rec: playRecord("2026-06-01", 600, nil, onDay(30, "2026-07-20")), today: "2026-08-23", rest: "Undated 10h"},
+		"a year Steam may yet tell of": {rec: playRecord("2026-06-01", 600, nil, onDay(30, "2026-07-20")), today: "2026-08-23", untold: true, rest: "Undated 10h"},
 		"months past the total":        {rec: playRecord("2026-12-01", -100, map[string]int64{"2023-10": 740}), today: "2026-12-23", list: "Oct 2023 12h 2 sessions"},
 	} {
-		if len(c.rec.ReplayRead) > 0 && name != "a year Steam may yet tell of" {
+		if len(c.rec.ReplayRead) > 0 && !c.untold {
 			c.rec.ReplayRead[c.rec.RecordedFrom.Year()] = c.rec.RecordedFrom
 		}
 		h := newPlayHistory(i18n.For("en"), c.rec, nil, fuzzy.Date(c.released), playTime(c.today+" 21"))
@@ -245,6 +250,18 @@ func TestPlayHistoryMonths(t *testing.T) {
 	}
 	if h = historyOf(playRecord("2026-01-01", 0, nil, onDay(30, "2026-01-20"), onDay(30, "2026-02-20"), onDay(30, "2026-03-20")), "2026-04-23"); h.Months.Years[0].Width != 80 || h.Months.Years[0].Sessions != 0 {
 		t.Errorf("a year under way: %+v", h.Months.Years[0])
+	}
+}
+
+// A year's sessions are only told when every month's are.
+func TestPlayHistoryYearSessions(t *testing.T) {
+	t.Parallel()
+	rec := playRecord("2026-12-01", 0, map[string]int64{"2024-01": 60, "2024-02": 60, "2024-03": 60})
+	for _, want := range []int{6, 0} {
+		if y := historyOf(rec, "2026-12-23").Months.Years; len(y) != 1 || y[0].Sessions != want {
+			t.Errorf("years %+v, want %d sessions", y, want)
+		}
+		rec.Replay[1].Sessions = 0
 	}
 }
 

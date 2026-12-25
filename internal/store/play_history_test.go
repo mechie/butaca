@@ -3,6 +3,7 @@ package store
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -117,6 +118,10 @@ func TestPlayedMonths(t *testing.T) {
 			want: []string{"2026-10 30/0"}},
 		"skipped": {replay: []SteamMonth{replay("2026-02", 90, 2)}, read: settled,
 			stretches: []PlayStretch{skipped(seenPlay(30, "2026-02-01 00:00", "2026-02-01 06:00"))}, want: []string{"2026-02 60/2"}},
+		"skipped twice": {replay: []SteamMonth{replay("2026-02", 90, 2)}, read: settled,
+			stretches: []PlayStretch{skipped(seenPlay(30, "2026-02-01 00:00", "2026-02-01 06:00")), skipped(seenPlay(20, "2026-02-03 00:00", "2026-02-03 06:00"))}, want: []string{"2026-02 40/2"}},
+		"twice since Replay was read": {replay: []SteamMonth{replay("2026-12", 90, 2)}, read: of2026("2026-12-16 00:00"),
+			stretches: []PlayStretch{seenPlay(20, "2026-12-20 00:00", "2026-12-20 06:00"), seenPlay(30, "2026-12-22 00:00", "2026-12-22 06:00")}, want: []string{"2026-12 140/0"}},
 		"skipped, all of it": {stretches: []PlayStretch{skipped(seenPlay(30, "2026-02-01 00:00", "2026-02-01 06:00"))}},
 		"two apps": {replay: []SteamMonth{replay("2026-02", 90, 2), {AppID: 2, Month: "2026-02", Minutes: 10, Sessions: 1}, replay("2026-03", 5, 1)}, read: settled,
 			stretches: []PlayStretch{other(seenPlay(7, "2026-03-01 00:00", "2026-03-01 06:00"))}, want: []string{"2026-02 100/3", "2026-03 5/1"}},
@@ -177,6 +182,25 @@ func TestPlayRecordComplete(t *testing.T) {
 		}
 		if got := rec.Complete(utc(c.now)); got != c.want {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+func TestPlayRecordKnows(t *testing.T) {
+	t.Parallel()
+	for from, want := range map[string]string{"2025-01-01 00:00": "2023 2025 2026", "2025-01-01 00:01": "2023 2026", "": "2023"} {
+		rec := PlayRecord{ReplayRead: map[int]time.Time{2023: utc("2024-02-01 00:00")}}
+		if from != "" {
+			rec.RecordedFrom = utc(from)
+		}
+		var years []string
+		for y := 2022; y <= 2026; y++ {
+			if rec.Knows(y, time.UTC) {
+				years = append(years, fmt.Sprint(y))
+			}
+		}
+		if got := strings.Join(years, " "); got != want {
+			t.Errorf("recorded from %q: knows %s, want %s", from, got, want)
 		}
 	}
 }
