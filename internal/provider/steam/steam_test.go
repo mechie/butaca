@@ -56,7 +56,9 @@ func fake(t *testing.T) *API {
 func at(base string) *API {
 	client := func(name string) *provider.Client {
 		c := provider.NewClient(name, "Butaca/test", provider.Limits{}, nil, slog.New(slog.DiscardHandler))
-		c.Sleep = func(context.Context, time.Duration) error { return nil }
+		now := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
+		c.Now = func() time.Time { return now }
+		c.Sleep = func(_ context.Context, d time.Duration) error { now = now.Add(d); return nil }
 		return c
 	}
 	a := New(client("steam"), client("steam-icons"), key)
