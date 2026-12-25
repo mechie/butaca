@@ -139,7 +139,7 @@ func TestWishlistSync(t *testing.T) {
 	check("Steam's store down")
 	// What IGDB knows is saved all the same, and the rest asked again.
 	fs.wishes = append(fs.wishes, steam.Wish{AppID: 106}, steam.Wish{AppID: 107})
-	fi.known[107] = igdb.SteamGame{ID: 7107, Name: "Undated Fern"}
+	fi.known[107] = igdb.SteamGame{ID: 7107, Name: "Undated Fern", CoverURL: imageBase + "good.jpg"}
 	fi.known[106] = igdb.SteamGame{ID: 7106, Name: "Fern Relay", Release: "2023"}
 	sync()
 	if got := wishNames(list().Offered); !slices.Contains(got, "Fern Relay") || !slices.Contains(got, "Undated Fern") {
@@ -147,6 +147,9 @@ func TestWishlistSync(t *testing.T) {
 	}
 	if apps, err := s.Store.SteamWishesToAsk(ctx, u, "76561190000000001", now); err != nil || !slices.Contains(apps, 104) || slices.Contains(apps, 106) || !slices.Contains(apps, 107) {
 		t.Errorf("left to ask about: %v, %v", apps, err)
+	}
+	if last := fs.itemsAsked[len(fs.itemsAsked)-1]; !slices.Contains(last, 107) || slices.Contains(last, 101) {
+		t.Errorf("a cover and no date: the store asked about %v", last)
 	}
 	// So is what it said before failing.
 	fi.err, fs.itemsErr = errors.New("down"), nil
@@ -181,7 +184,7 @@ func TestWishlistSync(t *testing.T) {
 
 	runAll(t, r)
 	for _, g := range list().Offered {
-		if (g.Cover != "") != (g.AppID == 101 || g.AppID == 103) {
+		if (g.Cover != "") != slices.Contains([]int64{101, 103, 107}, g.AppID) {
 			t.Errorf("%s has the cover %q", g.Name, g.Cover)
 		}
 	}

@@ -51,13 +51,23 @@ func TestStillPlaying(t *testing.T) {
 		if name != "two months" {
 			continue
 		}
+		asks := func(day string) bool {
+			t.Helper()
+			_, ok, err := c.s.StillPlaying(c.ctx, c.u, c.entry, now(day))
+			check(t, err)
+			return ok
+		}
 		must[int64](t)(execRows(c, `UPDATE passes SET started = '2033' WHERE id = ?`, id))
 		undo := c.tap(func() error { return c.s.StillOnPass(c.ctx, c.u, id, "2035-05-02") })
-		if _, ok, _ := c.s.StillPlaying(c.ctx, c.u, c.entry, now("2036-05-02")); ok {
+		if asks("2036-05-02") {
 			t.Error("asks again without more play")
 		}
 		if all := must[[]StalledPass](t)(c.s.Stalled(c.ctx, c.u, now("2036-12-31"))); len(all) != 0 {
 			t.Errorf("stalled the year after: %+v", all)
+		}
+		must[int64](t)(execRows(c, `UPDATE passes SET still_on = '2035-03-01' WHERE id = ?`, id))
+		if asks("2036-05-02") {
+			t.Error("asks again, told so on the day it was last played")
 		}
 		must[int64](t)(execRows(c, `UPDATE passes SET still_on = '2037-03-01' WHERE id = ?`, id))
 		if all := must[[]StalledPass](t)(c.s.Stalled(c.ctx, c.u, now("2037-03-01"))); len(all) != 0 {
@@ -66,17 +76,17 @@ func TestStillPlaying(t *testing.T) {
 		must[int64](t)(execRows(c, `UPDATE passes SET still_on = '2035-05-02' WHERE id = ?`, id))
 		seen := must[int64](t)(execRows(c, `INSERT INTO activity (entry_id, date) VALUES (?, '2036-02')`, c.entry))
 		must[int64](t)(execRows(c, `UPDATE passes SET still_on = NULL WHERE id = ?`, id))
-		if x, ok, _ := c.s.StillPlaying(c.ctx, c.u, c.entry, now("2036-06-02")); !ok || x.LastYear != 2036 || seen != 1 {
+		if x, ok, err := c.s.StillPlaying(c.ctx, c.u, c.entry, now("2036-06-02")); err != nil || !ok || x.LastYear != 2036 || seen != 1 {
 			t.Errorf("seen since Steam's last play: %v, %+v", ok, x)
 		}
 		must[int64](t)(execRows(c, `DELETE FROM activity`))
 		must[int64](t)(execRows(c, `UPDATE passes SET still_on = '2035-05-02' WHERE id = ?`, id))
 		c.save(now("2035-05-03"))
-		if _, ok, _ := c.s.StillPlaying(c.ctx, c.u, c.entry, now("2035-08-02")); !ok {
+		if !asks("2035-08-02") {
 			t.Error("doesn't ask after playing and stopping again")
 		}
 		check(t, undo())
-		if _, ok, _ := c.s.StillPlaying(c.ctx, c.u, c.entry, now("2035-08-02")); !ok {
+		if !asks("2035-08-02") {
 			t.Error("undone, and still doesn't ask")
 		}
 		check(t, c.s.SetPassStatus(c.ctx, c.u, id, "paused"))
@@ -88,8 +98,53 @@ func TestStillPlaying(t *testing.T) {
 			t.Error("not resumed")
 		}
 		must[int64](t)(execRows(c, `UPDATE steam_games SET last_played = '2020-01-01T00:00:00Z'`))
-		if _, ok, _ := c.s.StillPlaying(c.ctx, c.u, c.entry, now("2035-08-02")); ok {
+		if asks("2035-08-02") {
 			t.Error("asks about one just resumed")
+		}
+	}
+}
+
+// A paused one gives Steam's day when nothing says it was touched in a
+// later year.
+func TestStalledLastPlayed(t *testing.T) {
+	t.Parallel()
+	c := newPlayClock(t, 6000)
+	id := c.log(PassInput{Status: "paused", Service: ServiceSteam, Started: "2033", Hours: 5})
+	c.save(parseTS("2035-03-01T12:00:00Z"))
+	for _, x := range []struct {
+		change string
+		year   int
+		day    fuzzy.Date
+	}{
+		{"", 2035, "2035-03-01"},
+		{`UPDATE passes SET started = '2035-01'`, 2035, "2035-03-01"},
+		{`INSERT INTO activity (entry_id, date) SELECT id, '2036' FROM library_entries`, 2036, ""},
+	} {
+		if x.change != "" {
+			must[int64](t)(execRows(c, x.change))
+		}
+		all := must[[]StalledPass](t)(c.s.Stalled(c.ctx, c.u, parseTS("2039-01-01T12:00:00Z")))
+		if len(all) != 1 || all[0].PassID != id || all[0].LastYear != x.year || all[0].LastPlayed.IsZero() != (x.day == "") || x.day != "" && all[0].LastDay() != x.day {
+			t.Errorf("%s: %+v", x.change, all)
+		}
+	}
+}
+
+// A game of two apps was last played when the later of them was.
+func TestStillPlayingTwoApps(t *testing.T) {
+	t.Parallel()
+	c := newPlayClock(t, 6000)
+	c.log(PassInput{Status: "in_progress", Service: ServiceSteam, Hours: 5})
+	now := parseTS("2035-06-02T12:00:00Z")
+	for _, days := range [][2]string{{"2035-03-01", "2035-06-01"}, {"2035-06-01", "2035-03-01"}} {
+		check(t, c.s.SaveSteamGames(c.ctx, c.u, []SteamOwned{
+			{AppID: 1, Name: "Orbit Gardener", Minutes: 6000, LastPlayed: parseTS(days[0] + "T12:00:00Z")},
+			{AppID: 2, Name: "Orbit Gardener Remastered", Minutes: 60, LastPlayed: parseTS(days[1] + "T12:00:00Z")},
+		}, now))
+		must[int64](t)(execRows(c, `UPDATE steam_games SET igdb_id = 500`))
+		must[int64](t)(execRows(c, `UPDATE works SET external_ids = json_set(external_ids, '$.igdb', 500)`))
+		if got := must[map[int64]time.Time](t)(c.s.steamLastPlayed(c.ctx, c.u))[c.entry]; !got.Equal(parseTS("2035-06-01T12:00:00Z")) {
+			t.Errorf("%v: last played %v", days, got)
 		}
 	}
 }

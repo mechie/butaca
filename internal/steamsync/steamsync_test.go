@@ -265,7 +265,7 @@ func TestCoversFromSteam(t *testing.T) {
 	s, fs, fi, r, u := setup(t)
 	ctx := t.Context()
 	fi.known[10] = igdb.SteamGame{ID: 7010}
-	fs.items = []steam.StoreItem{{AppID: 10, Cover: imageBase + "good.jpg"}, {AppID: 20, Cover: imageBase + "good.jpg"}}
+	fs.items = []steam.StoreItem{{AppID: 10, Cover: imageBase + "good.jpg"}, {AppID: 20, Cover: imageBase + "other.jpg"}}
 	fs.itemsErr = errors.New("down")
 	if err := s.Store.SetSteamID(ctx, u, "76561190000000001"); err != nil {
 		t.Fatal(err)
@@ -291,7 +291,7 @@ func TestCoversFromSteam(t *testing.T) {
 		t.Errorf("game with the store down: %+v, %v", g, err)
 	}
 	fs.itemsErr = nil
-	if todo := sync(); !slices.Equal(todo, []store.SteamCover{{AppID: 10, URL: imageBase + "good.jpg"}, {AppID: 20, URL: imageBase + "good.jpg"}}) {
+	if todo := sync(); !slices.Equal(todo, []store.SteamCover{{AppID: 10, URL: imageBase + "good.jpg"}, {AppID: 20, URL: imageBase + "other.jpg"}}) {
 		t.Errorf("covers %v", todo)
 	}
 	sync()
