@@ -72,3 +72,17 @@ func TestStatsHours(t *testing.T) {
 	other := c.as("robin@example.com")
 	lacks(t, "another user's", other.req(http.MethodGet, "/stats/all", nil).Body.String(), `id="played"`)
 }
+
+func TestHoursViewSums(t *testing.T) {
+	t.Parallel()
+	share := func(platform string, minutes int) store.PlayedGame {
+		return store.PlayedGame{Minutes: minutes, Shares: []store.PlayShare{{Platform: platform, Service: "gog", Minutes: minutes}}}
+	}
+	v := newHoursView(store.Played{Games: []store.PlayedGame{share("PC", 90), share("pc", hourShown), share("PC", hourShown-1)}}, 2025)
+	if len(v.Platforms) != 1 || v.Platforms[0].Minutes != 149 || len(v.Platforms[0].Stores) != 1 || v.Platforms[0].Stores[0].Minutes != 149 {
+		t.Errorf("platforms %+v", v.Platforms)
+	}
+	if len(v.Top) != 2 || v.Top[1].Minutes != hourShown {
+		t.Errorf("top %+v", v.Top)
+	}
+}
