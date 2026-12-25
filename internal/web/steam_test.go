@@ -212,6 +212,18 @@ func TestSteamInbox(t *testing.T) {
 	finish := c.get(entry + "/log?status=done&date=2026-10-20&steam=10")
 	contains(t, "finish sheet", finish, `name="started_d" value="14"`, `name="finished_d" value="20"`,
 		`name="completion" value="100%" checked`, "All 2 achievements unlocked")
+	// Sent back, it still says what's as it was, and not what changed.
+	refused := func(kv ...string) string {
+		t.Helper()
+		w := c.req(http.MethodPost, entry+"/log", form(append([]string{"steam", "10", "status", "done", "finished_y", "2026", "finished_m", "6", "finished_d", "1",
+			"started_y", "2026", "started_m", "6"}, kv...)...))
+		if w.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("a finish before its start: %d", w.Code)
+		}
+		return w.Body.String()
+	}
+	contains(t, "refused", refused("started_d", "14", "completion", "100%"), "Inferred from your first achievement", "All 2 achievements unlocked", `name="steam" value="10"`)
+	lacks(t, "refused, changed", refused("started_d", "15", "completion", "beaten"), "Inferred from", "achievements unlocked")
 	// Not past the finish, nor from a game that isn't this entry's.
 	lacks(t, "finished before the first achievement", c.get(entry+"/log?status=done&date=2026-06-13&steam=10"), "Inferred from")
 	contains(t, "finished on the day of the first achievement", c.get(entry+"/log?status=done&date=2026-06-14&steam=10"), "Inferred from")

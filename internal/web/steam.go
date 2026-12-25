@@ -192,32 +192,63 @@ func (s *server) queueAchievements(ctx context.Context, userID, entryID int64) {
 // a game's achievements say: started when the first was unlocked, and
 // 100% once all are. The page notes both under their fields.
 func (s *server) fromSteam(r *http.Request, f url.Values, d *passData, latest fuzzy.Date) error {
-	app, err := strconv.ParseInt(r.URL.Query().Get("steam"), 10, 64)
-	if err != nil || d.Entry.Work.Type != "game" {
-		return nil
-	}
-	ctx, u := r.Context(), userID(r)
-	g, err := s.store.SteamGame(ctx, u, app)
-	if errors.Is(err, store.ErrNotFound) || err == nil && g.EntryID != d.Entry.ID {
-		return nil
-	}
+	started, all, err := s.steamInfers(r, r.URL.Query().Get("steam"), d)
 	if err != nil {
 		return err
 	}
-	first, err := s.store.FirstUnlock(ctx, u, app)
-	if err != nil {
-		return err
-	}
-	if day := s.localDay(r, first); day != "" && !latest.Before(day) {
+	if started != "" && !latest.Before(started) {
 		f.Del("started_today")
-		dateForm(f, "started", day)
+		dateForm(f, "started", started)
 		d.Inferred = true
 	}
-	if g.Progress.Complete() && f.Get("status") == "done" {
+	if all > 0 && f.Get("status") == "done" {
 		f.Set("completion", "100%")
-		d.AllUnlocked = g.Progress.Total
+		d.AllUnlocked = all
 	}
 	return nil
+}
+
+// stillFromSteam says again, on a sheet sent back, what in it is as Steam
+// had it.
+func (s *server) stillFromSteam(r *http.Request, d *passData) error {
+	started, all, err := s.steamInfers(r, r.PostForm.Get("steam"), d)
+	if err != nil {
+		return err
+	}
+	if sent, err := formDate(r.PostForm, "started"); err == nil && started != "" {
+		d.Inferred = sent == started
+	}
+	if r.PostForm.Get("completion") == "100%" {
+		d.AllUnlocked = all
+	}
+	return nil
+}
+
+// steamInfers is what the entry's Steam app says of its first
+// playthrough: the day of the first achievement, if known, and how many
+// there are if all of them are unlocked.
+func (s *server) steamInfers(r *http.Request, app string, d *passData) (started fuzzy.Date, all int, err error) {
+	id, err := strconv.ParseInt(app, 10, 64)
+	if err != nil || d.Entry.Work.Type != "game" {
+		return "", 0, nil
+	}
+	ctx, u := r.Context(), userID(r)
+	g, err := s.store.SteamGame(ctx, u, id)
+	if errors.Is(err, store.ErrNotFound) || err == nil && g.EntryID != d.Entry.ID {
+		return "", 0, nil
+	}
+	if err != nil {
+		return "", 0, err
+	}
+	first, err := s.store.FirstUnlock(ctx, u, id)
+	if err != nil {
+		return "", 0, err
+	}
+	d.Steam = id
+	if g.Progress.Complete() {
+		all = g.Progress.Total
+	}
+	return s.localDay(r, first), all, nil
 }
 
 // steamIgnore hides a game from the inbox for good, or brings it back.

@@ -30,6 +30,7 @@ type passData struct {
 	Previous                   *store.PreviousPass
 	// From the Steam inbox: the start date comes from the first
 	// achievement, and all of them (how many) are unlocked.
+	Steam       int64 // the app; 0: not from there
 	Inferred    bool
 	AllUnlocked int
 }
@@ -296,6 +297,10 @@ func (s *server) logPass(w http.ResponseWriter, r *http.Request, start bool) {
 	}
 	if err != nil {
 		if perr := s.previousPass(r, d, id, in.SeasonID, 0, ""); perr != nil {
+			s.fail(w, r, perr)
+			return
+		}
+		if perr := s.stillFromSteam(r, d); perr != nil {
 			s.fail(w, r, perr)
 			return
 		}

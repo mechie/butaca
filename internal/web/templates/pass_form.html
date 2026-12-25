@@ -7,6 +7,7 @@
 <form method="post" action="{{with .Data.Pass}}/passes/{{pid .ID}}/edit{{else}}/entries/{{pid $e.ID}}/{{if $start}}start{{else}}log{{end}}{{end}}" class="stack" data-task="page">
   {{template "was" .}}
   {{with .Data.Back}}<input type="hidden" name="back" value="{{.}}">{{end}}
+  {{with .Data.Steam}}<input type="hidden" name="steam" value="{{.}}">{{end}}
   {{with $e.Seasons}}
   <label{{if eq $.Field "season"}} class="invalid"{{end}}>{{t "pass.season"}}
     <select name="season">
