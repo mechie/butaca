@@ -611,7 +611,8 @@ listened (`docs/research/antennapod.md` has the format).
 - **Steam is the default** for a game started from the inbox or that's in
   the user's Steam library. The sync leaves a playthrough on another
   service, or none, alone.
-- **A tag is the logo alone**, named for screen readers and on hover. A
+- **A tag is the logo alone**, named for screen readers and on hover
+  ("Other" has no logo, so its tag is its name). A
   `<select>` can't show logos, so the dropdown is radio buttons in a
   `<details>` (`service_field`).
 

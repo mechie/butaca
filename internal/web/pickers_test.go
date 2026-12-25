@@ -48,6 +48,7 @@ func TestLibraryFiltersFitTypes(t *testing.T) {
 	lacks(t, "books", books, `data-types="movie show book comic podcast live_event other" hidden`)
 	contains(t, "platform ignored for books", c.get("/library?type=book&platform=Switch"), "The Long Orbit")
 	contains(t, "service ignored for books", c.get("/library?type=book&service=steam"), "The Long Orbit")
+	contains(t, "a service no longer used", c.get("/library?type=game&service=gog"), `name="service" value="gog" checked`)
 	contains(t, "unknown service ignored", c.get("/library?service=nope"), "The Long Orbit")
 	contains(t, "score ignored when unscored", c.get("/library?unscored=1&score_min=9"), "The Long Orbit")
 	if all, junk := c.get("/library?count=1"), c.get("/library?count=1&score_min=-13&score_max=abc&year_from=0"); junk != all {

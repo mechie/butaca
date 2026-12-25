@@ -220,6 +220,11 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// A saved view may filter by one no longer used: left out, the filter's
+	// form would drop it.
+	if f.Service != "" && !slices.Contains(services, f.Service) {
+		services = append(services, f.Service)
+	}
 	platforms, err := s.store.Platforms(ctx, u)
 	if err != nil {
 		s.fail(w, r, err)

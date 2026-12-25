@@ -521,6 +521,7 @@
   document.addEventListener("click", function (ev) {
     var pick = ev.detail && ev.target.type === "radio" && ev.target.closest("details[data-pick]");
     if (!pick) return;
+    if (pick.fold) pick.fold.cancel(); // still opening, it would open again
     pick.open = false;
     pick.querySelector("summary").focus();
   });

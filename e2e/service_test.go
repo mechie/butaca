@@ -18,6 +18,15 @@ func TestService(t *testing.T) {
 		t.Error("still open after a tap")
 	}
 	s.wantText(servicePick+` > summary`, "Nintendo eShop")
+	// Picked while it's still opening, it shuts and stays shut.
+	s.numbers(`[[document.querySelector("` + servicePick + ` > summary"), document.querySelector("input[name=service][value=gog]"),
+		document.querySelector("input[name=service][value=nintendo]")].filter(e =>
+		e.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }))).length]`)
+	s.settle()
+	if s.count(servicePick+`[open]`) != 0 {
+		t.Error("open after a tap while it was opening")
+	}
+	s.wantText(servicePick+` > summary`, "Nintendo eShop")
 	s.tapToLoad(`[data-hook=save]`)
 	if got := s.attr(`[data-hook=facts] [title]`, "title"); got != "Nintendo eShop" {
 		t.Errorf("tagged %q", got)
