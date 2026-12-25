@@ -451,6 +451,24 @@ func TestPlayTypedHours(t *testing.T) {
 	d.want("added to it anyway", "", map[int64]int64{q: 400})
 }
 
+func TestPlayTypedHoursIncludeEveryStretch(t *testing.T) {
+	t.Parallel()
+	c := newPlayClock(t, 6000)
+	p := c.log(PassInput{Status: "paused", Service: ServiceSteam, Hours: 5})
+	c.plays(40, time.Hour)
+	c.plays(30, time.Hour)
+	c.want("played twice", "paused 70", map[int64]int64{p: 300})
+	c.edit(p, func(in *PassInput) { in.Hours = 9 })
+	c.want("typed", "", map[int64]int64{p: 540})
+
+	d := newPlayClock(t, 6000)
+	d.plays(40, time.Hour)
+	d.plays(30, time.Hour)
+	d.want("played twice", "none 70", nil)
+	q := d.log(PassInput{Status: "done", Hours: 8})
+	d.want("logged with hours", "", map[int64]int64{q: 480})
+}
+
 // Play from before the only playthrough open now started isn't its own.
 func TestPlayFromBeforeItStarted(t *testing.T) {
 	t.Parallel()
