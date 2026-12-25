@@ -176,19 +176,26 @@ func presentTypes(years []store.YearVolume) []string {
 }
 
 // statsSwitch is the switch at the top of Stats: a year (Year, 0 on All
-// time), with the years to pick from, newest first.
+// time), with the years to pick from, newest first: those with something
+// logged, or hours on Steam.
 type statsSwitch struct {
 	Year  int
 	Shown int // the year on the switch: Year, or this year on All time
 	Years []int
 }
 
-func newStatsSwitch(vol store.Volume, year, today int) statsSwitch {
+func newStatsSwitch(vol store.Volume, onSteam map[int]int, year, today int) statsSwitch {
 	sw := statsSwitch{Year: year, Shown: cmp.Or(year, today)}
 	for _, y := range vol.Years {
 		sw.Years = append(sw.Years, y.Year)
 	}
-	for _, y := range []int{today, sw.Shown} {
+	more := []int{today, sw.Shown}
+	for y, minutes := range onSteam {
+		if minutes >= hourShown {
+			more = append(more, y)
+		}
+	}
+	for _, y := range more {
 		if !slices.Contains(sw.Years, y) {
 			sw.Years = append(sw.Years, y)
 		}
@@ -293,7 +300,7 @@ func (s *server) statsAll(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.render(w, r, http.StatusOK, "stats_all", "stats", "stats.title", statsAllData{
-		Switch: newStatsSwitch(vol, 0, today), Today: today,
+		Switch: newStatsSwitch(vol, played.OnSteam, 0, today), Today: today,
 		Volume: vol, YearBars: yearBars(vol.Years), VolumeTypes: presentTypes(vol.Years),
 		FirstYear: firstYear, LastYear: lastYear,
 		Recommenders: recs, RecommendMax: recMax, RecommendAverages: recAverages, MinRecommendScored: minRecommendScored,
@@ -530,7 +537,7 @@ func (s *server) yearReview(r *http.Request, year int) (statsYearData, error) {
 		changeYear = year - 1
 	}
 	return statsYearData{
-		Switch: newStatsSwitch(vol, year, today), Year: year, SoFar: year == today,
+		Switch: newStatsSwitch(vol, played.OnSteam, year, today), Year: year, SoFar: year == today,
 		Wrapped: offersWrapped(year, now),
 		Total:   this.Total, TotalDelta: delta, DeltaAbs: max(delta, -delta), ChangeYear: changeYear,
 		ByType: byType, MaxType: maxType, Top: top, HasTop: hasTop, Ranks: ranks,

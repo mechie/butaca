@@ -447,7 +447,7 @@ func TestPlayed(t *testing.T) {
 	if other := must[Played](t)(s.Played(ctx, u, 2025, today)); other.Run.Days != 0 || other.Games[1].Minutes != 240 {
 		t.Errorf("another Steam account: %+v", other)
 	}
-	if other := must[Played](t)(s.Played(ctx, user(t, s, "sam@example.com"), 2025, today)); !reflect.DeepEqual(other, Played{}) {
+	if other := must[Played](t)(s.Played(ctx, user(t, s, "sam@example.com"), 2025, today)); !reflect.DeepEqual(other, Played{OnSteam: map[int]int{}}) {
 		t.Errorf("another user: %+v", other)
 	}
 }

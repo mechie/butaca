@@ -96,6 +96,8 @@ func TestStatsSteamYear(t *testing.T) {
 		err, st.SetSteamID(ctx, u.ID, account),
 		st.SaveSteamGames(ctx, u.ID, []store.SteamOwned{{AppID: 1, Name: "Orbit Gardener", Minutes: 600}}, at),
 		st.SaveSteamYear(ctx, u.ID, account, 2025, []store.SteamMonth{{AppID: 1, Month: "2025-04", Minutes: 120}}, at),
+		st.SaveSteamYear(ctx, u.ID, account, 2024, []store.SteamMonth{{AppID: 1, Month: "2024-04", Minutes: 29}}, at),
+		st.SaveSteamYear(ctx, u.ID, account, 2022, []store.SteamMonth{{AppID: 1, Month: "2022-04", Minutes: 15}, {AppID: 1, Month: "2022-05", Minutes: 15}}, at),
 	} {
 		if err != nil {
 			t.Fatal(err)
@@ -109,7 +111,9 @@ func TestStatsSteamYear(t *testing.T) {
 		t.Errorf("Wrapped: %d", w.Code)
 	}
 	contains(t, "2024", c.get("/stats/2024"), "Nothing logged")
-	contains(t, "all time", c.get("/stats/all"), "Every game")
+	ever := c.get("/stats/all")
+	contains(t, "all time", ever, "Every game", `<a href="/stats/2025">2025</a><a href="/stats/2023">2023</a><a href="/stats/2022">2022</a>`)
+	contains(t, "2022", c.get("/stats/2022"), `<section id="played">`)
 }
 
 func TestHoursViewSums(t *testing.T) {

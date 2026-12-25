@@ -49,6 +49,7 @@ type DayRun struct {
 // Played is the time spent on video games in a year, or ever.
 type Played struct {
 	Games         []PlayedGame // with time known, most played first
+	OnSteam       map[int]int  // minutes, by Steam, of each year it knows of
 	Of            int          // games played, their time known or not
 	Passes, Timed int          // playthroughs, and those with hours
 	Fillable      bool         // Library health can fill in one of the others
@@ -394,7 +395,7 @@ func longestRun(days map[fuzzy.Date]bool, year int) DayRun {
 // Played reads the time spent on the video games in the user's library in
 // a year, or ever (year 0), by today's date.
 func (s *Store) Played(ctx context.Context, userID int64, year int, today time.Time) (Played, error) {
-	var out Played
+	out := Played{OnSteam: map[int]int{}}
 	steam, err := s.steamHistory(ctx, userID, today.Location())
 	if err != nil {
 		return out, err
@@ -422,6 +423,9 @@ func (s *Store) Played(ctx context.Context, userID int64, year int, today time.T
 	untimed := map[int64]bool{}
 	for _, e := range games {
 		mine := passes[e.id]
+		for m, n := range steam.months[e.id] {
+			out.OnSteam[m.year()] += n
+		}
 		var g PlayedGame
 		touched := false
 		if year == 0 {
