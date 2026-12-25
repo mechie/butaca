@@ -164,7 +164,7 @@ links, no API use. Beyond that:
   one request.
 - Steam mapping: `external_games` with `external_game_source = 1` (Steam) and
   `uid = "<steam appid>"`; the old `category` field is deprecated. Batched:
-  `fields uid,game.id,game.name,game.first_release_date,game.release_dates.date,game.release_dates.date_format,game.cover.image_id;
+  `fields uid,game.id,game.name,game.first_release_date,game.release_dates.date,game.release_dates.date_format,game.release_dates.platform,game.release_dates.status,game.cover.image_id;
   where external_game_source = 1 & uid = ("620","400",…); limit 500;` maps 500 app IDs in one request;
   500 is IGDB's maximum `limit`; the expanded `game` brings its cover's
   `image_id` in the same request (no cover: `cover` left out). One row per mapped app; apps
@@ -175,7 +175,10 @@ links, no API use. Beyond that:
 - `first_release_date` is always a day (Unix seconds, UTC): for a game
   announced for a month, quarter or year, its last one. The
   `release_dates` with that same `date` say which, by `date_format`: 0 a
-  day, 1 a month, 2 a year, 3–6 a quarter, 7 to be decided.
+  day, 1 a month, 2 a year, 3–6 a quarter, 7 to be decided. It's the first
+  on any platform, so for a Steam game Butaca reads the `release_dates` with
+  `platform` 6 (Windows), leaving out `status` 1 alpha, 2 beta, 4 offline and
+  5 cancelled (3 is early access, 6 full; often none is given).
 - `games` can be filtered by `slug` (`where slug = "…"`), the last part of
   an igdb.com/games/ URL (the share target uses it).
 - Genres: `genres.name` (Role-playing (RPG), Indie, Simulator, …) and

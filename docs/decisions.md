@@ -648,7 +648,7 @@ listened (`docs/research/antennapod.md` has the format).
 ### Steam wishlist (2026-12-24)
 - **Off until turned on** (`users.steam_wishlist`): a whole wishlist would
   arrive at once.
-- **IGDB says what a game is and when it's out**, Steam's store only what
+- **IGDB says what a game is and when it's out on PC**, Steam's store only what
   IGDB can't: fewer undocumented calls, and the entry added comes from IGDB.
 - **A date is shown as precisely as it's known**: a quarter is a quarter,
   and the game is out once it's over.

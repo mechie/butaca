@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -115,16 +116,21 @@ func quote(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", " ", "\r", " ").Replace(s) + `"`
 }
 
+// release is one of a game's releases, on one platform.
+type release struct {
+	Date     int64 `json:"date"`
+	Format   int   `json:"date_format"`
+	Platform int   `json:"platform"`
+	Status   int   `json:"status"`
+}
+
 type game struct {
-	ID               int64  `json:"id"`
-	Name             string `json:"name"`
-	FirstReleaseDate int64  `json:"first_release_date"`
-	ReleaseDates     []struct {
-		Date   int64 `json:"date"`
-		Format int   `json:"date_format"`
-	} `json:"release_dates"`
-	Summary string `json:"summary"`
-	Cover   *struct {
+	ID               int64     `json:"id"`
+	Name             string    `json:"name"`
+	FirstReleaseDate int64     `json:"first_release_date"`
+	ReleaseDates     []release `json:"release_dates"`
+	Summary          string    `json:"summary"`
+	Cover            *struct {
 		ImageID string `json:"image_id"`
 	} `json:"cover"`
 	Platforms []struct {
@@ -147,17 +153,49 @@ type game struct {
 // first_release_date is always a day, the last one of the month, quarter or
 // year the game is announced for; the formats of release_dates tell.
 func (g game) releaseDate() (fuzzy.Date, int) {
-	if g.FirstReleaseDate <= 0 {
-		return "", 0
-	}
-	format := -1
+	return dated(g.FirstReleaseDate, g.ReleaseDates)
+}
+
+// pcReleaseDate is releaseDate for the game's release on Windows, which
+// may be later than on another platform; "" if IGDB has no date for it.
+func (g game) pcReleaseDate() (fuzzy.Date, int) {
+	var first int64
+	var on []release
 	for _, r := range g.ReleaseDates {
-		// The lower, the more precise.
-		if r.Date == g.FirstReleaseDate && (format < 0 || r.Format < format) { //nomutant:conditionals-boundary a tie assigns the same format
-			format = r.Format
+		if r.Platform != windows || r.Date <= 0 || !slices.Contains(released, r.Status) {
+			continue
+		}
+		on = append(on, r)
+		if first == 0 || r.Date < first {
+			first = r.Date
 		}
 	}
-	day := time.Unix(g.FirstReleaseDate, 0).UTC()
+	if slices.ContainsFunc(on, func(r release) bool { return r.Date == g.FirstReleaseDate }) {
+		// Early access can come before what IGDB counts as the release.
+		first = g.FirstReleaseDate
+	}
+	return dated(first, on)
+}
+
+const windows = 6 // IGDB's platform
+
+// released are the statuses of a release that anyone can play: none given,
+// early access and full. The others are alphas, betas, cancelled and offline.
+var released = []int{0, 3, 6}
+
+// dated is date as precisely as the most precise release on it has it.
+func dated(date int64, releases []release) (fuzzy.Date, int) {
+	if date <= 0 {
+		return "", 0
+	}
+	format := 0
+	for _, f := range []int{0, 1, 3, 4, 5, 6, 2, 7} {
+		if slices.ContainsFunc(releases, func(r release) bool { return r.Date == date && r.Format == f }) {
+			format = f
+			break
+		}
+	}
+	day := time.Unix(date, 0).UTC()
 	switch format {
 	case 1:
 		return provider.Date(day.Format("2006-01")), 0
@@ -250,7 +288,7 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 const steamBatch = 500
 
 // SteamGame is the IGDB game a Steam app is. CoverURL is "" if IGDB has
-// none, and Quarter the quarter of Release's year when that's as much as
+// none, Release is when it's out on PC, and Quarter the quarter of Release's year when that's as much as
 // is known (else 0).
 type SteamGame struct {
 	ID       int64
@@ -274,7 +312,7 @@ func (s *Source) SteamGames(ctx context.Context, appIDs []int64) (map[int64]Stea
 		for i, id := range chunk {
 			uids[i] = quote(strconv.FormatInt(id, 10))
 		}
-		q := fmt.Sprintf("fields uid,game.id,game.name,game.first_release_date,game.release_dates.date,game.release_dates.date_format,game.cover.image_id; where external_game_source = %d & uid = (%s); limit %d;",
+		q := fmt.Sprintf("fields uid,game.id,game.name,game.first_release_date,game.release_dates.date,game.release_dates.date_format,game.release_dates.platform,game.release_dates.status,game.cover.image_id; where external_game_source = %d & uid = (%s); limit %d;",
 			steamSource, strings.Join(uids, ","), steamBatch)
 		var rows []struct {
 			Game game   `json:"game"`
@@ -289,7 +327,7 @@ func (s *Source) SteamGames(ctx context.Context, appIDs []int64) (map[int64]Stea
 				continue
 			}
 			g := SteamGame{ID: r.Game.ID, Name: r.Game.Name}
-			g.Release, g.Quarter = r.Game.releaseDate()
+			g.Release, g.Quarter = r.Game.pcReleaseDate()
 			if c := r.Game.Cover; c != nil && c.ImageID != "" {
 				g.CoverURL = imageBase + c.ImageID + ".jpg"
 			}
