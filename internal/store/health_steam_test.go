@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -89,6 +90,9 @@ func TestSteamDates(t *testing.T) {
 			t.Errorf("95 of %d minutes covered: %v", minutes, got)
 		}
 	}
+	if !(steamGame{minutes: 95, months: months("2024-02", 100)}).covered() {
+		t.Error("100 of 95 minutes not covered")
+	}
 	if (steamGame{}).covered() {
 		t.Error("no months cover a game")
 	}
@@ -101,17 +105,22 @@ func TestSteamDatesGlances(t *testing.T) {
 		minutes    int64
 		last, want string
 	}{
-		"after":                   {months("2024-02", 600, "2024-04", 60, "2024-11", 59), 719, "", "2024-02 2024-04"},
-		"an hour after":           {months("2024-02", 600, "2024-04", 60, "2024-11", 60), 720, "", "2024-02 2024-11"},
-		"after five months":       {months("2024-02", 600, "2024-08", 1), 601, "", "2024-02 2024-08"},
-		"before":                  {months("2022-02", 59, "2024-02", 600, "2024-04", 1), 660, "", "2024-02 2024-04"},
-		"an hour before":          {months("2022-02", 60, "2024-02", 600), 660, "", "2022-02 2024-02"},
-		"two, each long after":    {months("2022-02", 600, "2023-02", 20, "2024-02", 20), 640, "", "2022-02 2022-02"},
-		"which add up to an hour": {months("2022-02", 600, "2023-02", 30, "2024-02", 30), 660, "", "2022-02 2022-02"},
-		"since Replay was read":   {months("2024-02", 600), 601, "2024-10-05", "2024-02 2024-02"},
-		"soon after":              {months("2024-02", 600), 601, "2024-05-05", "2024-02 2024-05"},
-		"of a game hardly played": {months("2022-02", 10, "2024-02", 5), 15, "", "2022-02 2024-02"},
-		"before Replay's last":    {months("2024-02", 600, "2024-04", 60), 660, "2024-03-05", "2024-02 2024-04"},
+		"after":                        {months("2024-02", 600, "2024-04", 60, "2024-11", 59), 719, "", "2024-02 2024-04"},
+		"an hour after":                {months("2024-02", 600, "2024-04", 60, "2024-11", 60), 720, "", "2024-02 2024-11"},
+		"after five months":            {months("2024-02", 600, "2024-08", 1), 601, "", "2024-02 2024-08"},
+		"before":                       {months("2022-02", 59, "2024-02", 600, "2024-04", 1), 660, "", "2024-02 2024-04"},
+		"an hour before":               {months("2022-02", 60, "2024-02", 600), 660, "", "2022-02 2024-02"},
+		"two, each long after":         {months("2022-02", 600, "2023-02", 20, "2024-02", 20), 640, "", "2022-02 2022-02"},
+		"which add up to an hour":      {months("2022-02", 600, "2023-02", 30, "2024-02", 30), 660, "", "2022-02 2022-02"},
+		"since Replay was read":        {months("2024-02", 600), 601, "2024-10-05", "2024-02 2024-02"},
+		"soon after":                   {months("2024-02", 600), 601, "2024-05-05", "2024-02 2024-05"},
+		"of a game hardly played":      {months("2022-02", 10, "2024-02", 5), 15, "", "2022-02 2024-02"},
+		"an hour with what came since": {months("2022-02", 30, "2024-02", 58), 91, "2024-03-05", "2024-02 2024-03"},
+		"before an hour":               {months("2022-02", 30, "2024-02", 60), 90, "", "2024-02 2024-02"},
+		"before less than an hour":     {months("2022-02", 40, "2024-02", 50), 90, "", "2022-02 2024-02"},
+		"before and after":             {months("2022-02", 50, "2023-02", 40, "2024-02", 50), 140, "", "2023-02 2024-02"},
+		"again in Replay's last":       {months("2024-02", 600, "2024-11", 59), 680, "2024-11-05", "2024-02 2024-02"},
+		"before Replay's last":         {months("2024-02", 600, "2024-04", 60), 660, "2024-03-05", "2024-02 2024-04"},
 	} {
 		g := steamGame{minutes: c.minutes, months: c.ms, passes: []steamPass{{service: "steam", status: "done"}}}
 		if c.last != "" {
@@ -138,6 +147,9 @@ func TestPlaySplit(t *testing.T) {
 		{"finished before the break", steamPass{finished: "2024-04-09", hours: 12}, 1500, "2024-02 2024-04-09 12 | 2024-11 2025-01 10 | false 22"},
 		{"logged part of it", steamPass{hours: 20}, 1500, "2024-02 2024-04 15 | 2024-11 2025-01 10 | false 25"},
 		{"logged more than Steam has", steamPass{hours: 30}, 1500, "2024-02 2024-04 20 | 2024-11 2025-01 10 | false 30"},
+		{"dated by year", steamPass{started: "2024", finished: "2024"}, 1500, "2024-02 2024-04 15 | 2024-11 2025-01 10 | false 25"},
+		{"finished in the last year", steamPass{finished: "2025"}, 1500, "2024-02 2024-04 15 | 2024-11 2025-01 10 | false 25"},
+		{"finished since", steamPass{finished: "2025-03"}, 1500, "2024-02 2024-04 15 | 2024-11 2025-03 10 | false 25"},
 		{"started after the break", steamPass{started: "2024-11-03", finished: "2025-01-20", hours: 10}, 1500, "2024-11-03 2025-01-20 10 | 2024-02 2024-04 15 | true 25"},
 	} {
 		c.pass.service, c.pass.status = "steam", "done"
@@ -159,15 +171,16 @@ func TestPlaySplit(t *testing.T) {
 		status string
 		want   bool
 	}{
-		"six months without":  {months("2024-01", 60, "2024-08", 60), "done", true},
-		"five months without": {months("2024-01", 60, "2024-07", 60), "done", false},
-		"given up":            {months("2024-01", 60, "2024-08", 60), "dropped", true},
-		"still in progress":   {months("2024-01", 60, "2024-08", 60), "in_progress", false},
-		"paused":              {months("2024-01", 60, "2024-08", 60), "paused", false},
-		"59 minutes after":    {months("2024-01", 60, "2024-08", 59), "done", false},
-		"59 minutes before":   {months("2024-01", 59, "2024-08", 60), "done", false},
-		"mostly before 2022":  {months("2024-01", 10, "2024-08", 10), "done", false},
-		"one month":           {months("2024-01", 120), "done", false},
+		"six months without":      {months("2024-01", 60, "2024-08", 60), "done", true},
+		"five months without":     {months("2024-01", 60, "2024-07", 60), "done", false},
+		"given up":                {months("2024-01", 60, "2024-08", 60), "dropped", true},
+		"still in progress":       {months("2024-01", 60, "2024-08", 60), "in_progress", false},
+		"paused":                  {months("2024-01", 60, "2024-08", 60), "paused", false},
+		"59 minutes after":        {months("2024-01", 60, "2024-08", 59), "done", false},
+		"59 minutes before":       {months("2024-01", 59, "2024-08", 60), "done", false},
+		"an hour over two months": {months("2024-01", 30, "2024-02", 30, "2024-09", 60), "done", true},
+		"mostly before 2022":      {months("2024-01", 10, "2024-08", 10), "done", false},
+		"one month":               {months("2024-01", 120), "done", false},
 	} {
 		if _, got := (steamGame{minutes: 120, months: c.ms, passes: []steamPass{{service: "steam", status: c.status}}}).split(); got != c.want {
 			t.Errorf("%s: splits %v", name, got)
@@ -181,7 +194,7 @@ func TestPlaySplit(t *testing.T) {
 	}{
 		"play waits":                    {steamPass{hours: 2}, 120, true, months("2024-02", 60, "2024-11", 60)},
 		"play was skipped":              {steamPass{hours: 1}, 60, false, months("2024-02", 60, "2024-11", 120)},
-		"nothing left before the break": {steamPass{}, 100, false, months("2024-02", 5, "2024-11", 100)},
+		"nothing left before the break": {steamPass{}, 1200, false, months("2024-02", 60, "2024-11", 1200)},
 		"finished before it was played": {steamPass{finished: "2024-01"}, 120, false, months("2024-02", 60, "2024-11", 60)},
 		"finished before it started":    {steamPass{started: "2024-10", finished: "2024-08"}, 120, false, months("2024-02", 60, "2024-11", 60)},
 		"started after it was played":   {steamPass{started: "2025-02"}, 120, false, months("2024-02", 60, "2024-11", 60)},
@@ -199,10 +212,12 @@ func TestPlaySplit(t *testing.T) {
 			t.Errorf("last played %s: %+v", last, s)
 		}
 	}
-	// The longest break is the one.
-	s, _ := steamGame{minutes: 180, months: months("2022-01", 60, "2022-09", 60, "2023-09", 60), passes: []steamPass{{service: "steam", status: "done"}}}.split()
-	if s.New.From != "2023-09" || s.Yours.To != "2022-09" {
-		t.Errorf("split at %+v", s)
+	// The longest break is the one, the first of two as long.
+	for last, want := range map[string]fuzzy.Date{"2023-09": "2023-09", "2023-05": "2022-09"} {
+		s, _ := steamGame{minutes: 180, months: months("2022-01", 60, "2022-09", 60, last, 60), passes: []steamPass{{service: "steam", status: "done"}}}.split()
+		if s.New.From != want {
+			t.Errorf("last played in %s, split at %+v", last, s)
+		}
 	}
 }
 
@@ -346,6 +361,19 @@ func TestSteamHealthThenSync(t *testing.T) {
 		c.plays(minutes, ago)
 	}
 
+	typed := func(c *playClock) (n int) {
+		check(t, c.s.DB.QueryRowContext(c.ctx, `SELECT count(hours_typed_at) FROM passes WHERE entry_id = ?`, c.entry).Scan(&n))
+		return n
+	}
+
+	for hours, want := range map[float64]int{9: 0, 10: 0, 11: 2} {
+		c, _ := logged(hours)
+		split(c)
+		if got := typed(c); got != want {
+			t.Errorf("%v hours split: %d are the user's, want %d", hours, got, want)
+		}
+	}
+
 	c, _ := logged(11)
 	split(c)
 	sync(c, 60, 2*time.Hour)
@@ -379,6 +407,34 @@ func TestSteamHealthThenSync(t *testing.T) {
 	before := c.logged(c.entry)
 	if err := c.s.UndoChanges(c.ctx, c.u, c.entry, from, to); err == nil || c.logged(c.entry) != before {
 		t.Errorf("undid the split of hours that grew: %v, %s", err, c.logged(c.entry))
+	}
+}
+
+func TestSteamHealthOrder(t *testing.T) {
+	t.Parallel()
+	c, e := healthFor(t, map[string][]playedMonth{"Fog Lamp": months("2024-02", 90), "Ridge Runner": months("2024-02", 120), "Tin Harbour": months("2024-02", 120)})
+	for _, title := range []string{"Ridge Runner", "Tin Harbour"} {
+		id := must[[]Pass](t)(c.s.Passes(c.ctx, c.u, e[title]))[0].ID
+		c.edit(id, func(in *PassInput) { in.Hours = 9 })
+	}
+	if got := c.found(false); got != "fill 1 playtime:Ridge Runner,Tin Harbour,Fog Lamp, steam_dates:Fog Lamp,Ridge Runner,Tin Harbour, split:" {
+		t.Errorf("found %s", got)
+	}
+}
+
+// A game on Steam twice, such as a remaster given with it, is played in
+// the months of both.
+func TestSteamHealthTwoApps(t *testing.T) {
+	t.Parallel()
+	c := newPlayClock(t, 0)
+	id := must[int64](t)(c.s.AddEntry(c.ctx, c.u, NewEntry{Type: "game", Title: "Fog Lamp", ExternalIDs: map[string]any{"steam": "11", "igdb": 500}}))
+	must[int64](t)(c.s.AddPass(c.ctx, c.u, id, PassInput{Status: "done"}))
+	check(t, c.s.SaveSteamGames(c.ctx, c.u, []SteamOwned{{AppID: 11, Name: "Fog Lamp", Minutes: 100}, {AppID: 12, Name: "Fog Lamp Remastered", Minutes: 50}}, c.now))
+	must[sql.Result](t)(c.s.DB.ExecContext(c.ctx, `UPDATE steam_games SET igdb_id = 500 WHERE app_id = 12`))
+	check(t, c.s.SaveSteamYear(c.ctx, c.u, steamA, 2024, []SteamMonth{{AppID: 11, Month: "2024-02", Minutes: 70}, {AppID: 12, Month: "2024-02", Minutes: 50}, {AppID: 11, Month: "2024-03", Minutes: 30}}, c.now))
+	g := must[steamGame](t)(c.s.steamGameOf(c.ctx, c.u, id))
+	if want := months("2024-02", 120, "2024-03", 30); g.minutes != 150 || !slices.Equal(g.months, want) {
+		t.Errorf("%d minutes, in %v; want %v", g.minutes, g.months, want)
 	}
 }
 

@@ -257,14 +257,14 @@ func (g steamGame) split() (PlaySplit, bool) {
 	if s.NewFirst {
 		s.Yours.From, s.Yours.To, s.New.From, s.New.To = af, at2, bf, bt
 	}
-	if p.started != "" && !lacks(p.started, s.Yours.From) {
+	if !lacks(p.started, s.Yours.From) {
 		s.Yours.From = p.started
 	}
 	switch {
-	case p.finished == "" || lacks(p.finished, s.Yours.To):
+	case lacks(p.finished, s.Yours.To):
 	case s.NewFirst || p.finished.Before(af):
 		s.Yours.To = p.finished
-	default:
+	case !lacks(p.finished, s.New.To):
 		s.New.To = p.finished
 	}
 	if yours <= 0 || s.Yours.To.Before(s.Yours.From) || s.New.To.Before(s.New.From) {
