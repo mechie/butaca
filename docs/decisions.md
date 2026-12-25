@@ -633,6 +633,8 @@ listened (`docs/research/antennapod.md` has the format).
   says so only when every month since is known (`PlayRecord.Complete`) and
   the game was out by then; else it's "Undated": until a year's Replay is
   out, what was played that year before syncs began is in there too.
+  It goes with days or months: a game with neither has no history, only the
+  hours of its playthroughs.
 - **Skipped play is left out** of days, months and total.
 - **A day is the one the game was last played on**; syncs over 36 hours
   apart make one pale block of all the days between, which takes in any

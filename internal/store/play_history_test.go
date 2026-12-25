@@ -79,6 +79,8 @@ func TestPlayedMonths(t *testing.T) {
 			stretches: []PlayStretch{seenPlay(300, "2026-12-30 00:00", "2027-01-02 00:00")}, want: []string{"2026-12 100/3", "2027-01 200/0"}},
 		"across New Year, all since it was read": {replay: []SteamMonth{replay("2026-12", 100, 3)}, read: read("2026-12-29 00:00"),
 			stretches: []PlayStretch{seenPlay(300, "2026-12-30 00:00", "2027-01-02 00:00")}, want: []string{"2026-12 100/3", "2027-01 300/0"}},
+		"across New Year, Replay never read whole": {replay: []SteamMonth{replay("2026-12", 100, 3)},
+			stretches: []PlayStretch{seenPlay(300, "2026-12-30 00:00", "2027-01-02 00:00")}, want: []string{"2026-12 100/3", "2027-01 200/0"}},
 		"not in a Replay that was read": {read: settled, stretches: []PlayStretch{seenPlay(30, "2026-05-01 00:00", "2026-05-01 06:00")},
 			want: []string{"2026-05 30/0"}},
 		"in it, but not that month": {replay: []SteamMonth{replay("2026-02", 90, 2)}, read: settled,
@@ -188,8 +190,9 @@ func TestPlayRecordComplete(t *testing.T) {
 
 func TestPlayRecordKnows(t *testing.T) {
 	t.Parallel()
-	for from, want := range map[string]string{"2025-01-01 00:00": "2023 2025 2026", "2025-01-01 00:01": "2023 2026", "": "2023"} {
-		rec := PlayRecord{ReplayRead: map[int]time.Time{2023: utc("2024-02-01 00:00")}}
+	// 2024's Replay was read before the year was over.
+	for from, want := range map[string]string{"2024-12-01 00:00": "2023 2024 2025 2026", "2024-12-01 00:01": "2023 2025 2026", "2025-01-01 00:01": "2023 2026", "": "2023"} {
+		rec := PlayRecord{ReplayRead: map[int]time.Time{2023: utc("2024-02-01 00:00"), 2024: utc("2024-12-18 00:00")}}
 		if from != "" {
 			rec.RecordedFrom = utc(from)
 		}

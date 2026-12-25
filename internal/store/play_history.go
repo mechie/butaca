@@ -243,7 +243,8 @@ func mergeMonths(replay []SteamMonth, stretches []PlayStretch, read map[int]time
 	for _, p := range across {
 		first, last, left := monthOf(p.Since.In(loc)), monthOf(p.At().In(loc)), p.Minutes
 		for _, start := range told {
-			if start.Before(last) && !start.Before(first) && p.Since.Before(read[start.Year()]) {
+			r, whole := read[start.Year()]
+			if start.Before(last) && !start.Before(first) && (!whole || p.Since.Before(r)) {
 				part := min(left, months[start].spare)
 				take(p, start, part)
 				left -= part
@@ -274,28 +275,24 @@ func yearSettled(year int, read time.Time, loc *time.Location) bool {
 
 // Complete says whether every month since Steam's first Replay is known
 // up to now, so that what the months leave of the total was played before.
-// A Replay comes out in mid December, without the year's last days: until
-// it's read again once the year has settled, only syncs know those.
 func (rec PlayRecord) Complete(now time.Time) bool {
 	for y := FirstSteamYear; y <= now.Year(); y++ {
-		read, ok := rec.ReplayRead[y]
-		from := time.January
-		if ok {
-			from = time.December
-		}
-		if !yearSettled(y, read, now.Location()) && !rec.recordedSince(time.Date(y, from, 1, 0, 0, 0, 0, now.Location())) {
+		if !rec.Knows(y, now.Location()) {
 			return false
 		}
 	}
 	return true
 }
 
-func (rec PlayRecord) recordedSince(t time.Time) bool {
-	return !rec.RecordedFrom.IsZero() && !rec.RecordedFrom.After(t)
-}
-
-// Knows says whether play in a year would be on record.
+// Knows says whether any play in a year would be on record. A Replay
+// comes out in mid December, without the year's last days: until it's read
+// again once the year has settled, only syncs know those.
 func (rec PlayRecord) Knows(year int, loc *time.Location) bool {
-	_, ok := rec.ReplayRead[year]
-	return ok || rec.recordedSince(time.Date(year, time.January, 1, 0, 0, 0, 0, loc))
+	read, ok := rec.ReplayRead[year]
+	from := time.January
+	if ok {
+		from = time.December
+	}
+	return yearSettled(year, read, loc) ||
+		!rec.RecordedFrom.IsZero() && !rec.RecordedFrom.After(time.Date(year, from, 1, 0, 0, 0, 0, loc))
 }
