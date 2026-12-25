@@ -266,12 +266,51 @@ func TestPerfectGames(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("%+v, %v", got, err)
 	}
+	day := func(entry int64) fuzzy.Date {
+		t.Helper()
+		got, err := s.PerfectGames(ctx, u, east)
+		i := slices.IndexFunc(got, func(g PerfectGame) bool { return g.EntryID == entry })
+		if err != nil || i < 0 {
+			t.Fatalf("%+v, %v", got, err)
+		}
+		return got[i].Day
+	}
+	// Any of them without a date may be the last.
+	for name, unlocks := range map[string][]SteamUnlock{
+		"undated":  {{"A", unlockDay}, {"B", unlockDay}, {"C", time.Time{}}},
+		"not read": {{"A", unlockDay}, {"B", unlockDay}},
+	} {
+		check(t, s.SaveSteamUnlocks(ctx, u, 1, "", unlocks))
+		if got := day(full); got != "" {
+			t.Errorf("one %s: %q", name, got)
+		}
+	}
 	// Marked, its finish says when.
 	addDone(t, s, u, full, "2026-02-01", "100%")
 	got, _ = s.PerfectGames(ctx, u, east)
 	if i := slices.IndexFunc(got, func(g PerfectGame) bool { return g.EntryID == full }); got[i].Day != "2026-02-01" {
 		t.Errorf("marked %+v", got[i])
 	}
+}
+
+// A game added by hand and again from the catalog has its achievements
+// once, in the first.
+func TestSteamAppTwice(t *testing.T) {
+	t.Parallel()
+	s, _, u := steamed(t)
+	ctx := t.Context()
+	first := addGame(t, s, u, "By hand", map[string]any{"steam": "1"})
+	second := addGame(t, s, u, "From the catalog", map[string]any{"steam": "1", "igdb": 55})
+	owner := func(want int64) {
+		t.Helper()
+		got, err := s.UnlocksByGame(ctx, u, Period{})
+		if err != nil || len(got) != 1 || got[0].EntryID != want || got[0].N != 3 {
+			t.Errorf("%+v, %v, want entry %d's", got, err, want)
+		}
+	}
+	owner(first)
+	check(t, s.TrashEntry(ctx, u, first))
+	owner(second)
 }
 
 func TestUnmarkedGames(t *testing.T) {

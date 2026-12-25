@@ -392,7 +392,7 @@ type PerfectGame struct {
 	EntryID          int64
 	Title, CoverPath string
 	Achievements     int        // Steam's, when all are unlocked; else 0
-	Day              fuzzy.Date // the finish of the first pass marked 100%, else the last unlock's day; "": unknown
+	Day              fuzzy.Date // the finish of the first pass marked 100%, else the last unlock's day; "": unknown, as when an unlock has no date
 }
 
 // PerfectGames lists the games the user took to 100%, those with fewest
@@ -410,7 +410,8 @@ func (s *Store) PerfectGames(ctx context.Context, userID int64, loc *time.Locati
 		return g, err
 	}, `SELECT e.id, `+shownTitle(ctx, "w")+` AS title, coalesce(w.cover_path, ''), coalesce(b.achievements, 0) AS n,
 			coalesce((SELECT min(p.finished) FROM passes p WHERE p.entry_id = e.id AND p.deleted_at IS NULL AND p.completion = '100%'), ''),
-			coalesce((SELECT max(u.unlocked_at) FROM steam_unlocks u WHERE u.user_id = ?1 AND u.app_id = b.app_id), '')
+			coalesce((SELECT max(u.unlocked_at) FROM steam_unlocks u WHERE u.user_id = ?1 AND u.app_id = b.app_id
+				HAVING count(u.unlocked_at) >= b.achievements), '')
 		FROM library_entries e JOIN works w ON w.id = e.work_id
 		LEFT JOIN `+bestApps+` b ON b.entry_id = e.id AND b.complete
 		WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND `+medalSQL("e.id", "w.type")+`

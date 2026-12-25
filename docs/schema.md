@@ -108,7 +108,7 @@ rows and plays name the list line they came from, and a recommendation is
   no `genre_names` row, and how many works have each: what to map next.
 - `v_steam_games(user_id, entry_id, app_id, minutes, last_played,
   unlocked, achievements)`: a live game entry's Steam apps, the one its
-  work names and those of its IGDB game that no other entry names: usually
+  work names (the first entry's, if several do) and those of its IGDB game that no other entry names: usually
   one, two for someone who owns two editions.
 - `v_steam_progress(user_id, entry_id, app_id, unlocked, achievements,
   complete)`: those with achievements.
@@ -453,7 +453,8 @@ read an export (JSON or the CSV zip, up to 64 MB) back into L's library. Built i
   `collections.synced_at`. Provider works come without `metadata`, so
   the refresh chore fetches them, covers included.
 - **Settings fill gaps**: L's `locale`, `theme` and `steam_id` are set
-  only where NULL; the login and display name stay L's.
+  only where NULL; the login and display name stay L's. Another Steam
+  account's achievements stay behind: L's next sync reads L's own.
 - **Saved views**: a tag or person filter (`tag`, `recommender`,
   `companion`, opaque IDs) that decodes with this server's key to a row in
   the export is rewritten to the new row; otherwise it's dropped and
