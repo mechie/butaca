@@ -9,7 +9,7 @@
 </nav>
 {{if eq $d.Filter "played" "unplayed" "ignored"}}
 <nav class="strip" aria-label="{{t "steam.filter"}}">
-  {{range $d.SteamFilters}}{{template "tab" dict "URL" (printf "/inbox?show=%s" .) "Label" (t (printf "steam.filter.%s" .)) "Current" (eq . $d.Filter) "N" (index $d.Steam.Summary.Counts .) "Counted" true}}{{end}}
+  {{range $d.SteamFilters}}{{$n := index $d.Steam.Summary.Counts .}}{{if eq . "played"}}{{$n = index $c .}}{{end}}{{template "tab" dict "URL" (printf "/inbox?show=%s" .) "Label" (t (printf "steam.filter.%s" .)) "Current" (eq . $d.Filter) "N" $n "Counted" true}}{{end}}
 </nav>
 {{end}}
 {{end}}

@@ -156,10 +156,12 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 			again = append(again, o)
 		}
 	}
+	played := st.Summary.Counts[store.SteamPlayed] + len(offers)
 	counts := map[string]int{
-		inboxSeasons: len(out) + len(series),
-		inboxComing:  len(coming) + len(seriesComing),
-		"steam":      st.Summary.Counts[store.SteamPlayed] + len(offers),
+		inboxSeasons:      len(out) + len(series),
+		inboxComing:       len(coming) + len(seriesComing),
+		"steam":           played,
+		store.SteamPlayed: played,
 	}
 	// Each tab shows its own; All shows the start of each section.
 	all := map[string]int{"Out": len(out), "Series": len(series), "Again": len(again), "Steam": counts["steam"] - len(again), "Coming": len(coming) + len(seriesComing)}
@@ -176,7 +178,11 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 		out, series, again, unlogged = nil, nil, nil, nil
 	default:
 		out, series, coming, seriesComing = nil, nil, nil, nil
-		if filter != store.SteamPlayed || query != "" {
+		if query != "" {
+			again = nil
+			unlogged = slices.DeleteFunc(unlogged, func(o playOffer) bool { return !nameHolds(o.Title, query) })
+		}
+		if filter != store.SteamPlayed {
 			again, unlogged = nil, nil
 		}
 	}

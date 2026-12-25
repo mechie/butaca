@@ -107,6 +107,9 @@ func TestPlayOfUnloggedGame(t *testing.T) {
 		contains(t, path, page, "<h2>From Steam</h2>", "11h · in your library", `action="/inbox/steam/10/track"`)
 		lacks(t, path, page, "Played again")
 	}
+	contains(t, "Steam's own tabs", a.get("/inbox?show=played"), `<a aria-current="page" href="/inbox?show=played">Played <span class="n">1</span></a>`)
+	contains(t, "searched", a.get("/inbox?show=played&q=orbit"), "11h · in your library")
+	lacks(t, "searched for another", a.get("/inbox?show=played&q=moss"), "11h · in your library")
 	contains(t, "page", a.get(a.entry), playWaits, "Played 11h on Steam")
 	lacks(t, "another tab", a.get("/inbox?show=unplayed"), "11h")
 	a.post(a.entry+"/play", form("to", "skip"))

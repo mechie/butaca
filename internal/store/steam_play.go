@@ -27,7 +27,7 @@ const (
 const (
 	PlayAdd       = "add"      // no question: it goes to the offer's Pass
 	PlayChoose    = "choose"   // several in progress
-	PlayMark      = "mark"     // one in progress, on no service
+	PlayMark      = "mark"     // one in progress, on no service or started since
 	PlayPaused    = "paused"   // one paused
 	PlayElsewhere = "other"    // one in progress, on another service
 	PlayFinished  = "finished" // none open; Pass is the last one on Steam, if any
@@ -62,6 +62,12 @@ func (p steamPass) overBy(at time.Time) bool {
 	return p.finished != "" && p.finished.Before(playDay(at))
 }
 
+// startedAfter says whether the playthrough started on a day after that of
+// at, in any time zone.
+func (p steamPass) startedAfter(at time.Time) bool {
+	return fuzzy.DayOf(at.UTC().Add(14 * time.Hour)).Before(p.started)
+}
+
 // openAt says whether the playthrough was in progress at a moment, even
 // if it was logged a little later.
 func (p steamPass) openAt(at time.Time) bool {
@@ -74,11 +80,13 @@ func (p steamPass) openAt(at time.Time) bool {
 }
 
 // playGoesTo decides where play last seen at goes, given the entry's live
-// playthroughs, latest first.
+// playthroughs, latest first. Those started since only count when there's
+// no other it could go to.
 func playGoesTo(passes []steamPass, at time.Time) (string, *steamPass) {
+	earlier := slices.ContainsFunc(passes, func(p steamPass) bool { return p.maybeSteam() && !p.startedAfter(at) })
 	only := func(keep func(steamPass) bool) (n int, first *steamPass) {
 		for i := range passes {
-			if keep(passes[i]) {
+			if keep(passes[i]) && !(earlier && passes[i].startedAfter(at)) {
 				if n++; first == nil {
 					first = &passes[i]
 				}
@@ -92,6 +100,8 @@ func playGoesTo(passes []steamPass, at time.Time) (string, *steamPass) {
 		func(p steamPass) bool { return p.onSteam() && now(p) },
 	} {
 		switch n, p := only(open); {
+		case n == 1 && p.startedAfter(at):
+			return PlayMark, p
 		case n == 1:
 			return PlayAdd, p
 		case n > 1:
@@ -280,14 +290,14 @@ func (p steamPass) untyped(x stretch) int64 {
 }
 
 // steamsHours says whether hours given for one of the entry's
-// playthroughs are the total its last sync saw, as the log sheet offers:
+// playthroughs, on Steam or no service, are the total its last sync saw, as the log sheet offers:
 // play since then isn't in them.
-func (s *Store) steamsHours(ctx context.Context, q querier, userID, entryID int64, given float64) (bool, error) {
-	if given == 0 {
+func (s *Store) steamsHours(ctx context.Context, q querier, userID, entryID int64, in PassInput) (bool, error) {
+	if in.Hours == 0 || in.Service != "" && in.Service != ServiceSteam {
 		return false, nil
 	}
 	totals, err := s.steamTotals(ctx, q, userID)
-	return given == exactHours(totals[entryID]), err
+	return in.Hours == exactHours(totals[entryID]), err
 }
 
 // settlePlay adds the play that waits on an entry wherever it's clear

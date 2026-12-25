@@ -600,7 +600,7 @@ listened (`docs/research/antennapod.md` has the format).
 - **New play goes to the Steam playthrough that was open when the game was
   last played**, paused or finished since or not (`playGoesTo`,
   `internal/store/steam_play.go`). Wherever that isn't one playthrough,
-  it waits for the user, in the inbox's "Played again" and on the game's
+  or it started since, it waits for the user, in the inbox's "Played again" and on the game's
   page. Offers are worked out from the playthroughs as they are, so none
   goes stale.
 - **Typed hours include the play up to that moment**; play after it adds on
@@ -609,7 +609,7 @@ listened (`docs/research/antennapod.md` has the format).
   sync saw. A game's only Steam playthrough with no hours gets Steam's whole
   total, less what was skipped.
 - **An answer and its hours are one change to undo**, from the toast or the
-  history. Undoing hours the sync added counts that play as included, or
+  history (Skip changes no playthrough, so only from the toast). Undoing hours the sync added counts that play as included, or
   the next sync would add it again; undoing typed hours doesn't.
 - **Hours are kept to the minute** (two decimals), so that many small
   additions don't drift. `FuzzSteamPlay` checks no minute is lost or

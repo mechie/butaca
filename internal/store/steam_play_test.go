@@ -451,6 +451,53 @@ func TestPlayTypedHours(t *testing.T) {
 	d.want("added to it anyway", "", map[int64]int64{q: 400})
 }
 
+// Play from before the only playthrough open now started isn't its own.
+func TestPlayFromBeforeItStarted(t *testing.T) {
+	t.Parallel()
+	c := newPlayClock(t, 6000)
+	old := c.log(PassInput{Status: "done", Service: ServiceSteam, Hours: 5, Finished: "2034-12"})
+	start := func(days int) PassInput {
+		return PassInput{Status: "in_progress", Service: ServiceSteam, Started: fuzzy.DayOf(c.now.AddDate(0, 0, days))}
+	}
+	p := c.log(start(3))
+	c.plays(45, time.Hour)
+	c.want("before it", "finished 45", map[int64]int64{old: 300, p: 0})
+	if o, _, _ := c.s.SteamPlayOffer(c.ctx, c.u, c.entry); o.Pass.ID != old {
+		t.Errorf("offers to add it to %d, want %d", o.Pass.ID, old)
+	}
+
+	c = newPlayClock(t, 6000)
+	in := start(3)
+	in.Hours = 2
+	p = c.log(in)
+	c.plays(45, time.Hour)
+	c.want("before the only one", "mark 45", map[int64]int64{p: 120})
+	check(t, c.s.AddSteamPlay(c.ctx, c.u, c.entry, p, false))
+	c.want("added", "", map[int64]int64{p: 165})
+}
+
+// Steam's total given for another store's playthrough is as typed: put on
+// Steam later, play from before then isn't added again.
+func TestPlayTotalOnAnotherService(t *testing.T) {
+	t.Parallel()
+	for name, log := range map[string]func(c *playClock, in PassInput) int64{
+		"logged": func(c *playClock, in PassInput) int64 { return c.log(in) },
+		"edited": func(c *playClock, in PassInput) int64 {
+			id := c.log(PassInput{Status: in.Status, Service: in.Service, Hours: 1})
+			c.edit(id, func(p *PassInput) { p.Hours = in.Hours })
+			return id
+		},
+	} {
+		c := newPlayClock(t, 6000)
+		c.plays(45, 3*time.Hour)
+		c.want(name, "none 45", nil)
+		p := log(c, PassInput{Status: "in_progress", Service: "gog", Hours: 100.75})
+		c.want(name+" on GOG", "other 45", map[int64]int64{p: 6045})
+		c.edit(p, func(in *PassInput) { in.Service = ServiceSteam })
+		c.want(name+", then on Steam", "", map[int64]int64{p: 6045})
+	}
+}
+
 // Hours typed in the middle of a stretch: at most the time since is new.
 func TestPlayTypedMidway(t *testing.T) {
 	t.Parallel()
@@ -540,6 +587,11 @@ func TestSteamPassOpenAt(t *testing.T) {
 		t.Errorf("play days %s, %s", a, b)
 	}
 	before, after := at.Add(-time.Hour), at.Add(2*time.Hour)
+	for started, want := range map[fuzzy.Date]bool{"": false, "2035-03-10": false, "2035-03-11": false, "2035-03-12": true, "2035": false, "2035-04": true} {
+		if got := (steamPass{started: started}).startedAfter(at); got != want {
+			t.Errorf("started %q: after %v", started, got)
+		}
+	}
 	for name, tc := range map[string]struct {
 		p          steamPass
 		open, over bool

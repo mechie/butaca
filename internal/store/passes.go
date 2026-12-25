@@ -164,7 +164,7 @@ func (s *Store) AddPass(ctx context.Context, userID, entryID int64, in PassInput
 	}
 	var id int64
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		steams, err := s.steamsHours(ctx, tx, userID, entryID, in.Hours)
+		steams, err := s.steamsHours(ctx, tx, userID, entryID, in)
 		if err != nil {
 			return err
 		}
@@ -235,7 +235,7 @@ func (s *Store) UpdatePass(ctx context.Context, userID, id int64, in PassInput) 
 			return err
 		}
 		typed := had.Float64 != in.Hours
-		steams, err := s.steamsHours(ctx, tx, userID, entryID, in.Hours)
+		steams, err := s.steamsHours(ctx, tx, userID, entryID, in)
 		if err != nil {
 			return err
 		}
