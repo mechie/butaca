@@ -79,6 +79,8 @@ func TestPlayOfferPages(t *testing.T) {
 	} {
 		a := newPlayedApp(t, tc.passes...)
 		inbox, page := a.get("/inbox"), a.get(a.entry)
+		contains(t, tc.name+", searched", a.get("/inbox?show=played&q=orbit"), "<h2>Played again</h2>", "&#43;40min since")
+		lacks(t, tc.name+", searched for another", a.get("/inbox?show=played&q=moss"), "Played again")
 		contains(t, tc.name, inbox, "<h2>Played again</h2>", "&#43;40min since", tc.meta, `<a href="/inbox?show=played">Steam <span class="n">1</span></a>`)
 		contains(t, tc.name, page, playWaits, "Played 40min more on Steam")
 		button := regexp.MustCompile(`(?s)<button[^>]*name="(?:to|resume)"[^>]*>([^<]*)</button>`)

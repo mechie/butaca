@@ -179,8 +179,8 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 	default:
 		out, series, coming, seriesComing = nil, nil, nil, nil
 		if query != "" {
-			again = nil
-			unlogged = slices.DeleteFunc(unlogged, func(o playOffer) bool { return !nameHolds(o.Title, query) })
+			other := func(o playOffer) bool { return !nameHolds(o.Title, query) }
+			again, unlogged = slices.DeleteFunc(again, other), slices.DeleteFunc(unlogged, other)
 		}
 		if filter != store.SteamPlayed {
 			again, unlogged = nil, nil
