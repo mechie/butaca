@@ -1,12 +1,15 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/fuzzy"
+	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -85,6 +88,63 @@ func TestInboxNewSeasons(t *testing.T) {
 	c.post("/inbox/"+c.id(lamps)+"/backlog", form("show", "all"))
 	contains(t, "backlog", c.get("/backlog"), "The Lamplighters")
 	contains(t, "empty inbox", c.get("/inbox"), "Nothing new.")
+}
+
+// New and Upcoming each count seasons and series entries together, and All
+// previews three rows of Upcoming.
+func TestInboxCountsSeasonsAndSeries(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	d := dbtest.Migrated(t)
+	st := &store.Store{DB: d}
+	fatal := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	u, err := (&store.Shared{DB: d}).EnsureUser(ctx, alex, "")
+	fatal(err)
+	for i, released := range []fuzzy.Date{"2025-09", "", ""} {
+		i++
+		show, err := st.AddFromCatalog(ctx, u.ID, store.CatalogWork{Type: "show", Title: fmt.Sprint("Show ", i), Source: "tmdb", ExternalIDs: map[string]any{"tmdb": i},
+			Seasons: []store.CatalogSeason{
+				{Number: 1, Title: "Season", ReleaseDate: "2024-05", ExternalIDs: map[string]any{"tmdb": i * 10}},
+				{Number: 2, Title: "Season", ReleaseDate: released, ExternalIDs: map[string]any{"tmdb": i*10 + 1}},
+			}}, false)
+		fatal(err)
+		e, err := st.Entry(ctx, u.ID, show.EntryID)
+		fatal(err)
+		_, err = st.AddPass(ctx, u.ID, show.EntryID, store.PassInput{SeasonID: e.Seasons[0].ID, Status: "done", Finished: "2025-06"})
+		fatal(err)
+
+		first, series := fmt.Sprint(i*100), fmt.Sprint("Series ", i)
+		book, err := st.AddFromCatalog(ctx, u.ID, store.CatalogWork{Type: "book", Title: series, Source: "hardcover",
+			ExternalIDs: map[string]any{"hardcover": i * 100, "hardcover_series": i}}, false)
+		fatal(err)
+		_, err = st.AddPass(ctx, u.ID, book.EntryID, store.PassInput{Status: "done", Finished: "2025-01"})
+		fatal(err)
+		_, err = (&store.Shared{DB: d}).ApplySeries(ctx, "hardcover", fmt.Sprint(i), &provider.Series{Name: series, Members: []provider.SeriesMember{
+			{Number: "1", Candidate: provider.Candidate{Source: "hardcover", ID: first, Type: "book", Title: series, ReleaseDate: "2023-01-01"}},
+			{Number: "2", Candidate: provider.Candidate{Source: "hardcover", ID: first + "1", Type: "book", Title: series + ", again", ReleaseDate: released}},
+		}})
+		fatal(err)
+	}
+	c := newApp(t, d)
+	for path, rows := range map[string]int{"/inbox": 2 + inboxPreview, "/inbox?show=seasons": 2, "/inbox?show=coming": 4} {
+		page := c.get(path)
+		if n := strings.Count(page, `<li class="row`); n != rows {
+			t.Errorf("%s: %d rows, want %d", path, n, rows)
+		}
+		for tab, n := range map[string]int{"seasons": 2, "coming": 4} {
+			if !regexp.MustCompile(fmt.Sprintf(`href="/inbox\?show=%s"[^>]*>[^<]*<span[^>]*>%d<`, tab, n)).MatchString(page) {
+				t.Errorf("%s: the %s tab doesn't count %d", path, tab, n)
+			}
+		}
+		if all := strings.Contains(page, `<a href="/inbox?show=coming">See all 4 ›</a>`); all != (path == "/inbox") {
+			t.Errorf("%s: See all 4 offered: %v", path, all)
+		}
+	}
 }
 
 func TestHead(t *testing.T) {
