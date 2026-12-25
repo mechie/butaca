@@ -89,15 +89,20 @@ func TestStatsSteamYear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	other, err := st.AddEntry(ctx, u.ID, store.NewEntry{Type: "game", Title: "Copper Canyon Line", ExternalIDs: map[string]any{"steam": "2"}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	const account = "76561190000000001"
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	_, err = st.AddPass(ctx, u.ID, e, store.PassInput{Status: "done", Started: "2023-02", Finished: "2023-03"})
+	_, otherErr := st.AddPass(ctx, u.ID, other, store.PassInput{Status: "done", Finished: "2023"})
 	for _, err := range []error{
-		err, st.SetSteamID(ctx, u.ID, account),
-		st.SaveSteamGames(ctx, u.ID, []store.SteamOwned{{AppID: 1, Name: "Orbit Gardener", Minutes: 600}}, at),
+		err, otherErr, st.SetSteamID(ctx, u.ID, account),
+		st.SaveSteamGames(ctx, u.ID, []store.SteamOwned{{AppID: 1, Name: "Orbit Gardener", Minutes: 600}, {AppID: 2, Name: "Copper Canyon Line", Minutes: 60}}, at),
 		st.SaveSteamYear(ctx, u.ID, account, 2025, []store.SteamMonth{{AppID: 1, Month: "2025-04", Minutes: 120}}, at),
 		st.SaveSteamYear(ctx, u.ID, account, 2024, []store.SteamMonth{{AppID: 1, Month: "2024-04", Minutes: 29}}, at),
-		st.SaveSteamYear(ctx, u.ID, account, 2022, []store.SteamMonth{{AppID: 1, Month: "2022-04", Minutes: 15}, {AppID: 1, Month: "2022-05", Minutes: 15}}, at),
+		st.SaveSteamYear(ctx, u.ID, account, 2022, []store.SteamMonth{{AppID: 1, Month: "2022-04", Minutes: 15}, {AppID: 2, Month: "2022-05", Minutes: 15}}, at),
 	} {
 		if err != nil {
 			t.Fatal(err)
@@ -105,7 +110,7 @@ func TestStatsSteamYear(t *testing.T) {
 	}
 	c := newApp(t, d)
 	page := c.get("/stats/2025")
-	contains(t, "2025", page, `<section id="played">`, "Orbit Gardener", "2h", "Logged games")
+	contains(t, "2025", page, `<section id="played">`, "Orbit Gardener", "2h", "Logged games", "Most played")
 	lacks(t, "2025", page, `id="by-type"`, "/stats/2025/wrapped", "Nothing logged")
 	if w := c.req(http.MethodGet, "/stats/2025/wrapped", nil); w.Code != http.StatusNotFound {
 		t.Errorf("Wrapped: %d", w.Code)
@@ -113,7 +118,9 @@ func TestStatsSteamYear(t *testing.T) {
 	contains(t, "2024", c.get("/stats/2024"), "Nothing logged")
 	ever := c.get("/stats/all")
 	contains(t, "all time", ever, "Every game", `<a href="/stats/2025">2025</a><a href="/stats/2023">2023</a><a href="/stats/2022">2022</a>`)
-	contains(t, "2022", c.get("/stats/2022"), `<section id="played">`)
+	few := c.get("/stats/2022")
+	contains(t, "half an hour of two games", few, `<section id="played">`)
+	lacks(t, "half an hour of two games", few, "Most played")
 }
 
 func TestHoursViewSums(t *testing.T) {
