@@ -671,11 +671,15 @@ func (im *importer) users(rows []row) error {
 	if len(rows) > 1 {
 		return im.invalid("users", 2, errors.New("more than one user"))
 	}
+	var steamID any // unknown without a row
 	for _, r := range rows {
-		if err := im.tx.QueryRowContext(im.ctx, `SELECT steam_id IS NOT NULL AND steam_id IS NOT ? FROM users WHERE id = ?`,
-			r.vals["steam_id"], im.user).Scan(&im.otherSteam); err != nil {
-			return err
-		}
+		steamID = r.vals["steam_id"]
+	}
+	if err := im.tx.QueryRowContext(im.ctx, `SELECT steam_id IS NOT NULL AND steam_id IS NOT ? FROM users WHERE id = ?`,
+		steamID, im.user).Scan(&im.otherSteam); err != nil {
+		return err
+	}
+	for _, r := range rows {
 		for _, col := range userSettings {
 			v := r.vals[col]
 			if v == nil {

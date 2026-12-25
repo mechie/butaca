@@ -436,6 +436,7 @@ func TestImportOtherSteam(t *testing.T) {
 		t.Fatal(err)
 	}
 	cleared := exportBytes(t, src, 1, false)
+	unnamed := editExport(t, same, func(d map[string]any) { delete(tablesOf(d), "users") })
 	const all, none = "1 4 2 2 | 2", "1 0 0 0 | 0"
 	for name, c := range map[string]struct {
 		export  []byte
@@ -446,6 +447,7 @@ func TestImportOtherSteam(t *testing.T) {
 		"another":                  {same, "76561197960287931", none},
 		"one, from a cleared one":  {cleared, "76561197960287931", none},
 		"none, from a cleared one": {cleared, nil, all},
+		"one, from no user":        {unnamed, "76561197960287930", none},
 	} {
 		dst := dbtest.Migrated(t)
 		user := newUser(t, dst, "alex@example.com")
