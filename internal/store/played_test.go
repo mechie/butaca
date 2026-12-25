@@ -414,6 +414,10 @@ func TestPlayed(t *testing.T) {
 	if ever.Minutes() != 1800+645+600+60 || ever.Games[1].EntryID != orbit || ever.Games[1].Minutes != 645 || ever.Of != 5 || ever.Passes != 5 || ever.Timed != 3 || !ever.Fillable {
 		t.Errorf("ever %+v", ever)
 	}
+	// Orbit Gardener's, and the other app's 900 and the 10 seen since.
+	if want := (map[int]int{2025: 270 + 910}); !reflect.DeepEqual(ever.OnSteam, want) {
+		t.Errorf("on Steam %v, want %v", ever.OnSteam, want)
+	}
 
 	// Seen in a year, with no playthrough, it counts, its time not known.
 	comet := add("Paper Comet", nil)
