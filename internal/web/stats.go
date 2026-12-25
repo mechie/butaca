@@ -418,6 +418,10 @@ func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "stats_year", "stats", "stats.title", d)
 }
 
+// Logged is whether anything was logged for the year. Without, Steam may
+// still know of hours played in it.
+func (d statsYearData) Logged() bool { return d.Total > 0 || d.Games.Plays > 0 }
+
 // offersWrapped is whether the year in review offers Wrapped: for a
 // past year, and for this one from December 1.
 func offersWrapped(year int, now time.Time) bool {

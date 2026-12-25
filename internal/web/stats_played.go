@@ -19,6 +19,7 @@ const (
 // store. URL is the library's games, of the year if there is one.
 type hoursView struct {
 	URL           string
+	Year          int // 0: ever
 	Minutes       int
 	Games, Of     int // games with time known, and all
 	Passes, Timed int
@@ -55,7 +56,7 @@ func addTo[T any](list []T, same func(T) bool, next T, add func(*T)) []T {
 }
 
 func newHoursView(p store.Played, year int) hoursView {
-	v := hoursView{URL: "/library?type=game", Minutes: p.Minutes(), Games: len(p.Games), Of: p.Of, Passes: p.Passes, Timed: p.Timed}
+	v := hoursView{URL: "/library?type=game", Year: year, Minutes: p.Minutes(), Games: len(p.Games), Of: p.Of, Passes: p.Passes, Timed: p.Timed}
 	if p.Fillable {
 		v.Rest = "/health?show=" + store.HealthPlaytime
 	}

@@ -4,7 +4,9 @@ import (
 	"net/http"
 	"reflect"
 	"testing"
+	"time"
 
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -71,6 +73,43 @@ func TestStatsHours(t *testing.T) {
 	contains(t, "all time", c.get("/stats/all"), "<strong>121h</strong>", "<span>No platform</span>", "from 3 of 4 games", "Lantern Market")
 	other := c.as("robin@example.com")
 	lacks(t, "another user's", other.req(http.MethodGet, "/stats/all", nil).Body.String(), `id="played"`)
+}
+
+// A year with nothing logged but hours on Steam shows them, and has no
+// Wrapped.
+func TestStatsSteamYear(t *testing.T) {
+	t.Parallel()
+	ctx, d := t.Context(), dbtest.Migrated(t)
+	st := &store.Store{DB: d}
+	u, err := (&store.Shared{DB: d}).EnsureUser(ctx, alex, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := st.AddEntry(ctx, u.ID, store.NewEntry{Type: "game", Title: "Orbit Gardener", ExternalIDs: map[string]any{"steam": "1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const account = "76561190000000001"
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	_, err = st.AddPass(ctx, u.ID, e, store.PassInput{Status: "done", Started: "2023-02", Finished: "2023-03"})
+	for _, err := range []error{
+		err, st.SetSteamID(ctx, u.ID, account),
+		st.SaveSteamGames(ctx, u.ID, []store.SteamOwned{{AppID: 1, Name: "Orbit Gardener", Minutes: 600}}, at),
+		st.SaveSteamYear(ctx, u.ID, account, 2025, []store.SteamMonth{{AppID: 1, Month: "2025-04", Minutes: 120}}, at),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := newApp(t, d)
+	page := c.get("/stats/2025")
+	contains(t, "2025", page, `<section id="played">`, "Orbit Gardener", "2h", "Logged games")
+	lacks(t, "2025", page, `id="by-type"`, "/stats/2025/wrapped", "Nothing logged")
+	if w := c.req(http.MethodGet, "/stats/2025/wrapped", nil); w.Code != http.StatusNotFound {
+		t.Errorf("Wrapped: %d", w.Code)
+	}
+	contains(t, "2024", c.get("/stats/2024"), "Nothing logged")
+	contains(t, "all time", c.get("/stats/all"), "Every game")
 }
 
 func TestHoursViewSums(t *testing.T) {

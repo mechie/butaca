@@ -680,6 +680,8 @@ Stats and Wrapped count the time on a year's games the same way
   playthrough began and ended in it.
 - **A break is only told when it's known**: every Replay of it was read, and
   playthroughs count for all the months they may have been played in.
+- **A year with only Steam's hours has a page in Stats, and no Wrapped**: its
+  cards tell what was logged.
 - **All time is the playthroughs' hours**, and what Steam's total has beyond
   them.
 

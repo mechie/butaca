@@ -3,11 +3,12 @@
 <div class="stats">
 {{template "stats_switch" $d.Switch}}
 
-{{if or $d.Total $d.Games.Plays}}
+{{if or $d.Logged $d.Hours.Any}}
 {{- $label := tn "stats.headline" $d.Total}}{{if $d.SoFar}}{{$label = tn "stats.year_so_far" $d.Total}}{{end}}
-{{- $wrapped := ""}}{{if $d.Wrapped}}{{$wrapped = printf "/stats/%d/wrapped" $y}}{{end}}
+{{- $wrapped := ""}}{{if and $d.Wrapped $d.Logged}}{{$wrapped = printf "/stats/%d/wrapped" $y}}{{end}}
 {{template "stat_headline" (dict "N" $d.Total "Label" $label "Change" $d.TotalDelta "Abs" $d.DeltaAbs "Year" $d.ChangeYear "Art" true "Wrapped" $wrapped "WrappedLabel" (t "wrapped.offer" $y))}}
 
+{{if $d.ByType}}
 <section id="by-type">
   <div class="section-head">
     <h2>{{t "stats.by_type"}}</h2>
@@ -20,6 +21,7 @@
     {{- end}}
   </ul>
 </section>
+{{end}}
 
 {{$m := $d.MonthCounts}}
 {{if or $m.Dated $m.Undated}}

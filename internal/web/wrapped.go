@@ -95,7 +95,7 @@ type wrappedFacts struct {
 // its count, without the cards about what was finished.
 func (s *server) wrappedFacts(r *http.Request, year int) (wrappedFacts, bool, error) {
 	d, err := s.yearReview(r, year)
-	if err != nil || !d.Wrapped || d.Total == 0 && d.Games.Plays == 0 {
+	if err != nil || !d.Wrapped || !d.Logged() {
 		return wrappedFacts{}, false, err
 	}
 	ctx, u := r.Context(), userID(r)

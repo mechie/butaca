@@ -1147,6 +1147,7 @@ var ca = map[string]string{
 	"stats.played_from":                "segons %[1]d de %[2]d videojocs",
 	"stats.hours_played":               "Hores de joc",
 	"stats.every_game":                 "Tots els videojocs",
+	"stats.logged_games":               "Jocs apuntats",
 	"stats.no_platform":                "Sense plataforma",
 	"stats.no_store":                   "Sense botiga",
 	"stats.hours_on":                   "Hores en %[1]d de %[2]d partides",

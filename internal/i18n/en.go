@@ -680,6 +680,7 @@ var en = map[string]string{
 	"stats.played_from":                "from %[1]d of %[2]d games",
 	"stats.hours_played":               "Hours played",
 	"stats.every_game":                 "Every game",
+	"stats.logged_games":               "Logged games",
 	"stats.no_platform":                "No platform",
 	"stats.no_store":                   "No store",
 	"stats.hours_on":                   "Hours on %[1]d of %[2]d playthroughs",

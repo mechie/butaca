@@ -607,7 +607,7 @@ hoursView. */}}
 <section id="played">
   <div class="section-head">
     <h2>{{t "stats.hours_played"}}</h2>
-    <a href="{{.URL}}">{{t "stats.every_game"}} ›</a>
+    <a href="{{.URL}}">{{if .Year}}{{t "stats.logged_games"}}{{else}}{{t "stats.every_game"}}{{end}} ›</a>
   </div>
   {{- with .Platforms}}{{$max := (index . 0).Minutes}}
   <ul class="bars">
