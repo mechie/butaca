@@ -233,6 +233,7 @@ func TestSteamInbox(t *testing.T) {
 		contains(t, "refused, "+x.status+" "+x.completion, sheet, x.has)
 		lacks(t, "refused, "+x.status+" "+x.completion, sheet, x.lacks)
 	}
+	lacks(t, "given up", c.get(entry+"/log?status=dropped&date=2026-10-20&steam=10"), "achievements unlocked", `value="100%" checked`)
 	// Not past the finish, nor from a game that isn't this entry's.
 	lacks(t, "finished before the first achievement", c.get(entry+"/log?status=done&date=2026-06-13&steam=10"), "Inferred from")
 	contains(t, "finished on the day of the first achievement", c.get(entry+"/log?status=done&date=2026-06-14&steam=10"), "Inferred from")
@@ -259,6 +260,9 @@ func TestSteamInbox(t *testing.T) {
 		t.Errorf("backlog went to %q", to)
 	}
 	contains(t, "backlog", c.get("/backlog"), "Paper Harbor")
+	if to := c.post("/inbox/steam/30/track", form("then", "start")); strings.Contains(to, "steam=") {
+		t.Errorf("a game with no achievements unlocked, tracked to %q", to)
+	}
 
 	// Ignore and bring back.
 	if to := c.post("/inbox/steam/20/ignore", form("ignore", "1", "show", "played")); to != "/inbox?show=played" {
@@ -278,7 +282,7 @@ func TestSteamInbox(t *testing.T) {
 	done := c.get(to)
 	contains(t, "finish sheet", done, `name="finished_y" value="2026"`, `name="finished_d" value="18"`)
 	lacks(t, "finish sheet", done, `name="finished_today" value="1" data-today="2026-10-24" checked`,
-		"Inferred from" /* one of its achievements has no date */, "achievements unlocked")
+		"Inferred from" /* one of its achievements has no date */, "achievements unlocked", `value="100%" checked`)
 
 	if w := c.req(http.MethodPost, "/inbox/steam/20/track", form("then", "nonsense")); w.Code != http.StatusNotFound {
 		t.Errorf("bad then: %d", w.Code)
