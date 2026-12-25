@@ -129,7 +129,7 @@
 {{if not $d.Show}}{{template "health_head" dict "Check" "playtime" "Data" $d}}{{end}}
 {{if and $d.Fill (not $d.Dismissed) (not $d.Grow.From)}}
 <form class="card health-fill" method="post" action="/health/hours">
-  {{with $d.Show}}<input type="hidden" name="show" value="{{.}}">{{end}}
+  {{with $d.Show}}<input type="hidden" name="show" value="{{.}}"><input type="hidden" name="n" value="{{$d.Grow.Shown}}">{{end}}
   <span><strong>{{tn "health.fill" $d.Fill}}</strong>{{if not $d.Show}}<a href="/health?show=playtime">{{t "health.fill_see"}}</a>{{end}}</span>
   <button class="small primary">{{t "health.fill_all"}}</button>
 </form>

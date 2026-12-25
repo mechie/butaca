@@ -41,6 +41,8 @@ func TestHealthSteam(t *testing.T) {
 		`href="/health?show=playtime"`, `action="` + entry + `/steam-dates"`, `href="` + entry + `/split"`} {
 		contains(t, "health", page, want)
 	}
+	contains(t, "filling in keeps the list as long", c.get("/health?show=playtime&n=60"), `action="/health/hours">
+  <input type="hidden" name="show" value="playtime"><input type="hidden" name="n" value="60">`)
 	if one := c.get("/health?show=split"); strings.Contains(one, "no hours logged") || !strings.Contains(one, "then Oct 2024") {
 		t.Error("one check shows another's games")
 	}
@@ -54,7 +56,7 @@ func TestHealthSteam(t *testing.T) {
 		t.Errorf("%d bars for two months played", n)
 	}
 
-	contains(t, "filled in", c.post("/health/hours", form("show", "split")), "/health?show=split")
+	contains(t, "filled in", c.post("/health/hours", form("show", "split", "n", "60")), "/health?n=60&show=split")
 	if w := c.req(http.MethodPost, "/health/hours", nil); toastOf(t, w) != "" {
 		t.Errorf("nothing to fill in: %s", toastOf(t, w))
 	}
