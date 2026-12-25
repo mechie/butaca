@@ -492,6 +492,25 @@ func TestPlayFromBeforeItStarted(t *testing.T) {
 	c.want("before the only one", "mark 45", map[int64]int64{p: 120})
 	check(t, c.s.AddSteamPlay(c.ctx, c.u, c.entry, p, false))
 	c.want("added", "", map[int64]int64{p: 165})
+
+	// With no hours, Steam's total isn't its own while that play waits.
+	c = newPlayClock(t, 6000)
+	p = c.log(start(3))
+	c.plays(45, time.Hour)
+	c.want("before the only one, with no hours", "mark 45", map[int64]int64{p: 0})
+	c.plays(0, 7*time.Hour)
+	c.want("at the next sync", "mark 45", map[int64]int64{p: 0})
+	c.now = c.now.AddDate(0, 0, 4)
+	c.plays(60, time.Hour)
+	c.want("played since", "mark 45", map[int64]int64{p: 60})
+	check(t, c.s.AddSteamPlay(c.ctx, c.u, c.entry, p, false))
+	c.want("and added", "", map[int64]int64{p: 105})
+
+	c = newPlayClock(t, 6000)
+	p = c.log(start(3))
+	c.plays(45, time.Hour)
+	check(t, c.s.AddSteamPlay(c.ctx, c.u, c.entry, p, false))
+	c.want("added to one with no hours", "", map[int64]int64{p: 6045})
 }
 
 // Steam's total given for another store's playthrough is as typed: put on

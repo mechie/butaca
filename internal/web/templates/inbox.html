@@ -15,6 +15,7 @@
 {{end}}
 {{$steamTab := eq $d.Filter "played" "unplayed" "ignored"}}
 {{if or $d.Again $d.Unlogged $d.Out $d.Coming $d.Games $d.Series $d.SeriesComing (and $steamTab (or (index $d.Steam.Summary.Counts $d.Filter) $d.Query))}}
+{{if $steamTab}}<div id="inbox-again">{{end}}
 {{with $d.Again}}
 <section>
   <div class="section-head"><h2>{{t "inbox.again"}}</h2>{{template "inbox_more" dict "N" (index $all "Again") "Shown" (len .) "URL" "/inbox?show=played"}}</div>
@@ -23,6 +24,7 @@
   </ul>
 </section>
 {{end}}
+{{if $steamTab}}</div>{{end}}
 {{with $d.Out}}
 <section>
   <div class="section-head"><h2>{{t "inbox.new_seasons"}}</h2>{{template "inbox_more" dict "N" (index $all "Out") "Shown" (len .) "URL" "/inbox?show=seasons"}}</div>
@@ -55,7 +57,7 @@
 {{if $steamTab}}
 <section>
   <div class="section-head"><h2>{{if eq $d.Filter "played"}}{{t "inbox.steam"}}{{else}}{{t (printf "steam.filter.%s" $d.Filter)}}{{end}}</h2></div>
-  {{template "list_search" dict "Action" "/inbox" "Show" $d.Filter "Q" $d.Query "Label" (t "steam.search") "Live" "steam-list"}}
+  {{template "list_search" dict "Action" "/inbox" "Show" $d.Filter "Q" $d.Query "Label" (t "steam.search") "Live" "inbox-again steam-list"}}
   <div id="steam-list">
   {{with $d.Unlogged}}<ul class="rows">
     {{range .}}{{template "play_row" dict "Offer" . "Show" $d.Filter}}{{end}}

@@ -229,6 +229,12 @@ func getsTotal(p steamPass, passes []steamPass) bool {
 	return n == 1 && p.hours == 0 && !p.repeat && p.hoursAt.IsZero() && !p.stretches
 }
 
+// startedAfterAny says whether some of the play was before the playthrough:
+// Steam's total isn't all its own.
+func (p steamPass) startedAfterAny(play []stretch) bool {
+	return slices.ContainsFunc(play, func(x stretch) bool { return p.startedAfter(x.at) })
+}
+
 // markStretch records what became of a stretch, and how many minutes of it
 // were added to the playthrough's hours.
 func markStretch(ctx context.Context, tx *sql.Tx, id int64, state string, added, entryID, passID int64) error {
@@ -248,11 +254,20 @@ func (s *Store) takeStretches(ctx context.Context, tx *sql.Tx, userID, entryID i
 		h = addMinutes(h, added[i])
 	}
 	if getsTotal(*p, passes) {
+		left, err := openPlay(ctx, tx, userID, entryID)
+		if err != nil {
+			return err
+		}
+		left = slices.DeleteFunc(left, func(x stretch) bool {
+			return slices.ContainsFunc(all, func(y stretch) bool { return y.id == x.id })
+		})
 		totals, err := s.steamTotals(ctx, tx, userID)
 		if err != nil {
 			return err
 		}
-		h = max(h, exactHours(totals[entryID]))
+		if !p.startedAfterAny(left) {
+			h = max(h, exactHours(totals[entryID]))
+		}
 	}
 	p.hours, p.service, p.stretches = h, ServiceSteam, true
 	if _, err := tx.ExecContext(ctx, `UPDATE passes SET hours = ?1, service = '`+ServiceSteam+`', platform = coalesce(nullif(platform, ''), '`+SteamPlatform+`'),
@@ -317,16 +332,18 @@ func (s *Store) settlePlay(ctx context.Context, tx *sql.Tx, userID, entryID int6
 			open = open[1:]
 			continue
 		}
-		take := open[:1]
+		take, rest := open[:1], open[1:]
 		if getsTotal(*p, passes) {
-			// Steam's total has all of it, what couldn't be placed too.
-			if take, err = openPlay(ctx, tx, userID, entryID); err != nil {
+			all, err := openPlay(ctx, tx, userID, entryID)
+			if err != nil {
 				return settled, err
 			}
-			open = nil
-		} else {
-			open = open[1:]
+			// Steam's total has all of it, what couldn't be placed too.
+			if !p.startedAfterAny(all) {
+				take, rest = all, nil
+			}
 		}
+		open = rest
 		if err := s.takeStretches(ctx, tx, userID, entryID, p, passes, take, p.untyped); err != nil {
 			return settled, err
 		}
@@ -479,6 +496,9 @@ func (s *Store) SettleSteamPlay(ctx context.Context, userID int64) (int, error) 
 			waiting, err := openPlay(ctx, tx, userID, entryID)
 			if err != nil {
 				return err
+			}
+			if passes[i].startedAfterAny(waiting) {
+				continue
 			}
 			if err := s.takeStretches(ctx, tx, userID, entryID, &passes[i], passes, waiting, allNew); err != nil {
 				return err
