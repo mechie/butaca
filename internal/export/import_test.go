@@ -443,7 +443,7 @@ func TestImportKeepsSettings(t *testing.T) {
 func TestImportOtherSteam(t *testing.T) {
 	t.Parallel()
 	src, ids := importSource(t)
-	if _, err := src.ExecContext(t.Context(), `UPDATE steam_games SET achievements = 4, unlocked = 2, unlocks_for = 2, counted = 90 WHERE app_id = 620`); err != nil {
+	if _, err := src.ExecContext(t.Context(), `UPDATE steam_games SET achievements = 4, unlocked = 2, unlocks_for = 2, counted = 90, unrecorded_at = '2026-03-01T18:00:00Z' WHERE app_id = 620`); err != nil {
 		t.Fatal(err)
 	}
 	same := exportBytes(t, src, 1, false)
@@ -453,7 +453,7 @@ func TestImportOtherSteam(t *testing.T) {
 	}
 	cleared := exportBytes(t, src, 1, false)
 	unnamed := editExport(t, same, func(d map[string]any) { delete(tablesOf(d), "users") })
-	const all, none = "1 4 2 2 90 90 | 2", "1 0 0 0 0 0 | 0"
+	const all, none = "1 4 2 2 90 90 1 | 2", "1 0 0 0 0 0 0 | 0"
 	for name, c := range map[string]struct {
 		export  []byte
 		steamID any
@@ -472,7 +472,7 @@ func TestImportOtherSteam(t *testing.T) {
 		}
 		importBytes(t, dst, user, c.export, ids)
 		var got string
-		if err := dst.QueryRowContext(t.Context(), `SELECT (SELECT count(*) || ' ' || achievements || ' ' || unlocked || ' ' || coalesce(unlocks_for, 0) || ' ' || minutes || ' ' || coalesce(counted, 0)
+		if err := dst.QueryRowContext(t.Context(), `SELECT (SELECT count(*) || ' ' || achievements || ' ' || unlocked || ' ' || coalesce(unlocks_for, 0) || ' ' || minutes || ' ' || coalesce(counted, 0) || ' ' || (unrecorded_at IS NOT NULL)
 			FROM steam_games WHERE app_id = 620) || ' | ' || (SELECT count(*) FROM steam_unlocks)`).Scan(&got); err != nil || got != c.want {
 			t.Errorf("into %s: %q, want %q (%v)", name, got, c.want, err)
 		}

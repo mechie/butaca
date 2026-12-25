@@ -632,7 +632,8 @@ listened (`docs/research/antennapod.md` has the format).
   Play seen across the start of a month gives Replay's month its share first.
   Sessions are only shown where the minutes are Replay's.
 - **"Before 2022" is Steam's total less the months**, from an hour up. It
-  says so only when every month since is known (`PlayRecord.Complete`) and
+  says so only when every month since is known (`PlayRecord.Complete`),
+  which a game that turned up with old play isn't until then, and
   the game was out by then; else it's "Undated": until a year's Replay is
   out, what was played that year before syncs began is in there too.
   It goes with days or months: a game with neither has no history, only the

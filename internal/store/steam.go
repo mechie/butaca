@@ -62,7 +62,7 @@ func (s *Store) SetSteamID(ctx context.Context, userID int64, steamID string) er
 		const another = ` WHERE user_id = ?1 AND ?2 <> '' AND ?2 IS NOT (SELECT steam_id FROM users WHERE id = ?1)`
 		for _, q := range []string{
 			`DELETE FROM steam_unlocks` + another,
-			`UPDATE steam_games SET minutes = 0, last_played = NULL, counted = NULL, counted_at = NULL, achievements = 0, unlocked = 0, unlocks_for = NULL, undated_at = NULL` + another,
+			`UPDATE steam_games SET minutes = 0, last_played = NULL, counted = NULL, counted_at = NULL, unrecorded_at = NULL, achievements = 0, unlocked = 0, unlocks_for = NULL, undated_at = NULL` + another,
 		} {
 			if _, err := tx.ExecContext(ctx, q, userID, steamID); err != nil {
 				return err
@@ -92,12 +92,13 @@ func (s *Store) SaveSteamGames(ctx context.Context, userID int64, games []SteamO
 		if err != nil {
 			return err
 		}
-		stmt, err := tx.PrepareContext(ctx, `INSERT INTO steam_games (user_id, app_id, name, minutes, counted, counted_at, last_played, synced_at)
-			VALUES (?1, ?2, coalesce(nullif(?3, ''), 'Steam app ' || ?2), ?4, ?7, iif(?7 IS NULL, NULL, ?6), ?5, ?6)
+		stmt, err := tx.PrepareContext(ctx, `INSERT INTO steam_games (user_id, app_id, name, minutes, counted, counted_at, last_played, synced_at, unrecorded_at)
+			VALUES (?1, ?2, coalesce(nullif(?3, ''), 'Steam app ' || ?2), ?4, ?7, iif(?7 IS NULL, NULL, ?6), ?5, ?6, iif(?8, ?6, NULL))
 			ON CONFLICT (user_id, app_id) DO UPDATE SET name = coalesce(nullif(?3, ''), name), minutes = max(minutes, excluded.minutes),
 				counted = coalesce(max(counted, excluded.counted), counted, excluded.counted),
 				counted_at = iif(excluded.counted >= coalesce(counted, 0), excluded.counted_at, counted_at),
-				last_played = coalesce(excluded.last_played, CASE WHEN last_played >= '2003' THEN last_played END), synced_at = excluded.synced_at`)
+				last_played = coalesce(excluded.last_played, CASE WHEN last_played >= '2003' THEN last_played END), synced_at = excluded.synced_at,
+				unrecorded_at = coalesce(excluded.unrecorded_at, unrecorded_at)`)
 		if err != nil {
 			return err
 		}
@@ -141,9 +142,10 @@ func (s *Store) SaveSteamGames(ctx context.Context, userID int64, games []SteamO
 					return err
 				}
 			}
+			old := !last.IsZero() && minutes == 0 && g.Minutes > seen[g.AppID].counted.Int64
 			// 0 minutes of a game that was played is a bad answer: nothing to count from.
 			counted := sql.NullInt64{Int64: g.Minutes, Valid: g.Minutes > 0 || g.LastPlayed.IsZero()}
-			if _, err := stmt.ExecContext(ctx, userID, g.AppID, g.Name, g.Minutes, ts(g.LastPlayed), ts(at), counted); err != nil {
+			if _, err := stmt.ExecContext(ctx, userID, g.AppID, g.Name, g.Minutes, ts(g.LastPlayed), ts(at), counted, old); err != nil {
 				return err
 			}
 		}
