@@ -210,6 +210,7 @@ func TestPCReleaseDate(t *testing.T) {
 	}{
 		{"a console first", `{"first_release_date":1600000000,"release_dates":[{"date":1600000000,"date_format":0,"platform":130},{"date":1814313600,"date_format":4,"platform":6,"status":6}]}`, "2027", 2},
 		{"no date on PC", `{"first_release_date":1600000000,"release_dates":[{"date":1600000000,"platform":130},{"date_format":7,"platform":6}]}`, "", 0},
+		{"one region undated", `{"release_dates":[{"date":1700000000,"platform":6},{"date_format":7,"platform":6}]}`, "2023-11-14", 0},
 		{"no releases", `{"first_release_date":1600000000}`, "", 0},
 		{"early access, then in full", `{"first_release_date":1700000000,"release_dates":[{"date":1600000000,"platform":6,"status":3},{"date":1700000000,"platform":6,"status":6}]}`, "2023-11-14", 0},
 		{"early access, after a console", `{"first_release_date":1600000000,"release_dates":[{"date":1814313600,"platform":6,"status":6},{"date":1700000000,"platform":6,"status":3},{"date":1600000000,"platform":130}]}`, "2023-11-14", 0},
