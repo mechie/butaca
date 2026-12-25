@@ -142,7 +142,7 @@ func TestJobThatKillsTheProcessGivesUp(t *testing.T) {
 		t.Errorf("ran %d times, still running: %v", runs, ran)
 	}
 	st, ok, err := q.Latest(ctx, "deadly", "x")
-	if err != nil || !ok || st.Pending || !st.Failed || st.LastError == "" {
+	if err != nil || !ok || st.Pending || !st.Failed || st.LastError == "" || !st.Succeeded.IsZero() {
 		t.Errorf("state %+v, %v, %v", st, ok, err)
 	}
 }
@@ -292,7 +292,7 @@ func TestEnqueueNowWhileRunning(t *testing.T) {
 	if fmt.Sprint(got) != "[0 1 2 3]" {
 		t.Errorf("runs: %v", got)
 	}
-	if st, _, err := q.Latest(ctx, "walk", "x"); err != nil || st.Pending || st.Failed {
+	if st, _, err := q.Latest(ctx, "walk", "x"); err != nil || st.Pending || st.Failed || st.Succeeded.IsZero() {
 		t.Errorf("latest: %+v %v", st, err)
 	}
 }
