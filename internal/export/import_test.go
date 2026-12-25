@@ -422,6 +422,30 @@ func TestImportKeepsSettings(t *testing.T) {
 	}
 }
 
+// Achievements are a Steam account's: another's stay behind, its games
+// don't.
+func TestImportOtherSteam(t *testing.T) {
+	t.Parallel()
+	src, ids := importSource(t)
+	if _, err := src.ExecContext(t.Context(), `UPDATE steam_games SET achievements = 4, unlocked = 2, unlocks_for = 2 WHERE app_id = 620`); err != nil {
+		t.Fatal(err)
+	}
+	export := exportBytes(t, src, 1, false)
+	for steamID, want := range map[string]string{"76561197960287930": "1 4 2 2 | 2", "76561197960287931": "1 0 0 0 | 0"} {
+		dst := dbtest.Migrated(t)
+		user := newUser(t, dst, "alex@example.com")
+		if _, err := dst.ExecContext(t.Context(), `UPDATE users SET steam_id = ? WHERE id = ?`, steamID, user); err != nil {
+			t.Fatal(err)
+		}
+		importBytes(t, dst, user, export, ids)
+		var got string
+		if err := dst.QueryRowContext(t.Context(), `SELECT (SELECT count(*) || ' ' || achievements || ' ' || unlocked || ' ' || coalesce(unlocks_for, 0)
+			FROM steam_games WHERE app_id = 620) || ' | ' || (SELECT count(*) FROM steam_unlocks)`).Scan(&got); err != nil || got != want {
+			t.Errorf("into %s: %q, want %q (%v)", steamID, got, want, err)
+		}
+	}
+}
+
 func TestReadZipLimits(t *testing.T) {
 	t.Parallel()
 	if _, err := readBytes(make([]byte, MaxSize+1)); err == nil {
