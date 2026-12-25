@@ -53,6 +53,10 @@ var userSettings = []string{"locale", "theme", "steam_id"}
 // read for, which SetSteamID clears for another.
 var steamAccount = []string{"minutes", "last_played", "counted", "counted_at", "achievements", "unlocked", "unlocks_for", "undated_at"}
 
+// playtimeSchema is the first schema whose exports say how much of a Steam
+// game's play is recorded.
+const playtimeSchema = 40
+
 // viewFilters are the saved views' query parameters that name rows, and
 // the table of each.
 var viewFilters = map[string]string{"tag": "tags", "recommender": "people", "companion": "people"}
@@ -356,6 +360,12 @@ func (im *importer) table(t string) error {
 		}
 		if skip {
 			return nil
+		}
+		if t == "steam_games" && im.data.Header.SchemaVersion < playtimeSchema {
+			// As the migration has it for the games already there.
+			if n, _ := vals["minutes"].(int64); n > 0 || vals["last_played"] == nil {
+				vals["counted"], vals["counted_at"] = n, vals["synced_at"]
+			}
 		}
 		if im.otherSteam && t == "steam_games" {
 			for _, c := range steamAccount {

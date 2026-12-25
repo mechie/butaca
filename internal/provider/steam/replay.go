@@ -76,9 +76,6 @@ func (a *API) Replay(ctx context.Context, steamID string, year int) (*Year, erro
 	out := &Year{Played: time.Duration(resp.Response.Stats.Playtime.Total.Seconds) * time.Second}
 	var sum int64
 	for _, m := range resp.Response.Stats.Playtime.Months {
-		for _, g := range m.Games {
-			sum += g.Stats.Seconds
-		}
 		at := time.Unix(m.Month, 0).UTC()
 		if at.Year() != year {
 			continue
@@ -88,6 +85,7 @@ func (a *API) Replay(ctx context.Context, steamID string, year int) (*Year, erro
 			if g.AppID <= 0 || g.Stats.Seconds <= 0 {
 				continue
 			}
+			sum += g.Stats.Seconds
 			out.Months = append(out.Months, MonthPlay{AppID: g.AppID, Month: month, Played: time.Duration(g.Stats.Seconds) * time.Second,
 				Sessions: max(g.Stats.Sessions, 0), Windows: max(g.Stats.Windows, 0), MacOS: max(g.Stats.MacOS, 0),
 				Linux: max(g.Stats.Linux, 0), Deck: max(g.Stats.Deck, 0)})

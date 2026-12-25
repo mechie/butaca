@@ -471,6 +471,52 @@ func TestImportOtherSteam(t *testing.T) {
 	}
 }
 
+// An export from before play was recorded: what was played by then isn't
+// new to the next sync, but a total of 0 of a game that was played is a
+// bad answer.
+func TestImportBeforePlaytime(t *testing.T) {
+	t.Parallel()
+	src, ids := importSource(t)
+	if _, err := src.ExecContext(t.Context(), `UPDATE steam_games SET synced_at = '2026-03-01T18:00:00Z';
+		INSERT INTO steam_games (user_id, app_id, name, minutes, last_played, synced_at) VALUES
+			(1, 621, 'Dated', 60, '2026-02-01T00:00:00Z', '2026-03-01T18:00:00Z'), (1, 622, 'Bad answer', 0, '2026-02-01T00:00:00Z', '2026-03-01T18:00:00Z'),
+			(1, 623, 'Never played', 0, NULL, '2026-03-01T18:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	export := func(schema int, columns bool) []byte {
+		return editExport(t, exportBytes(t, src, 1, false), func(d map[string]any) {
+			d["schema_version"] = schema
+			for _, r := range tablesOf(d)["steam_games"].([]any) {
+				if !columns {
+					delete(r.(map[string]any), "counted")
+					delete(r.(map[string]any), "counted_at")
+				}
+			}
+		})
+	}
+	for name, c := range map[string]struct {
+		export  []byte
+		steamID string
+		want    string
+	}{
+		"before":                    {export(39, false), "76561197960287930", "620 90 2026-03-01T18:00:00Z, 621 60 2026-03-01T18:00:00Z, 622 - -, 623 0 2026-03-01T18:00:00Z"},
+		"before, another account's": {export(39, false), "76561197960287931", "620 - -, 621 - -, 622 - -, 623 - -"},
+		"since, not counted yet":    {export(40, true), "76561197960287930", "620 - -, 621 - -, 622 - -, 623 - -"},
+		"since, without them":       {export(40, false), "76561197960287930", "620 - -, 621 - -, 622 - -, 623 - -"},
+	} {
+		dst := dbtest.Migrated(t)
+		user := newUser(t, dst, "alex@example.com")
+		if _, err := dst.ExecContext(t.Context(), `UPDATE users SET steam_id = ? WHERE id = ?`, c.steamID, user); err != nil {
+			t.Fatal(err)
+		}
+		importBytes(t, dst, user, c.export, ids)
+		var got string
+		if err := dst.QueryRowContext(t.Context(), `SELECT group_concat(app_id || ' ' || coalesce(counted, '-') || ' ' || coalesce(counted_at, '-'), ', ' ORDER BY app_id) FROM steam_games`).Scan(&got); err != nil || got != c.want {
+			t.Errorf("%s: %q, want %q (%v)", name, got, c.want, err)
+		}
+	}
+}
+
 func TestReadZipLimits(t *testing.T) {
 	t.Parallel()
 	if _, err := readBytes(make([]byte, MaxSize+1)); err == nil {

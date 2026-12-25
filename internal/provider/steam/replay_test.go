@@ -46,6 +46,14 @@ func TestReplayShort(t *testing.T) {
 	}
 }
 
+// Play it can't say the game or month of doesn't make up for what's missing.
+func TestReplayUnusable(t *testing.T) {
+	a, _ := serve(t, map[string]any{replayPath: "replay_unusable.json"})
+	if got, err := a.Replay(t.Context(), steamID, 2025); err != nil || got.Whole || len(got.Months) != 1 {
+		t.Errorf("got %+v, %v", got, err)
+	}
+}
+
 func TestReplayNone(t *testing.T) {
 	a, asked := serve(t, map[string]any{replayPath: "private.json"})
 	if _, err := a.Replay(t.Context(), steamID, 2025); !errors.Is(err, ErrNoReplay) {
