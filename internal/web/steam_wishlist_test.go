@@ -143,6 +143,15 @@ func TestSteamWishlistHidden(t *testing.T) {
 	runJobs(t, r)
 	lacks(t, "visible", c.get("/settings"), problem)
 
+	// An account that owns nothing has synced all the same.
+	c, _, r, owned = newSteamClient(t, true)
+	owned.none = true
+	c.post("/settings/steam", form("steam_id", "76561190000000001"))
+	c.post("/settings/steam/wishlist", form("wishlist", "1"))
+	contains(t, "nothing owned, before", c.get("/settings"), "Not synced yet")
+	runJobs(t, r)
+	contains(t, "nothing owned", c.get("/settings"), problem, "Last synced")
+
 	off, _, _, _ := newSteamClient(t, false)
 	if w := off.req(http.MethodPost, "/settings/steam/wishlist", form("wishlist", "1")); w.Code != http.StatusNotFound {
 		t.Errorf("without a Steam key: %d", w.Code)

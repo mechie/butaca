@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -11,18 +12,16 @@ import (
 // fakeWishlist answers the Steam sync for an account that owns nothing
 // and wishes for three invented games: one long out, one out today and one
 // known only by its quarter.
-func fakeWishlist(t *testing.T) *httptest.Server {
+func fakeWishlist(t *testing.T, nextYear int) *httptest.Server {
 	t.Helper()
-	today := time.Now().UTC()
-	day := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC).Unix()
-	quarter := time.Date(today.Year()+1, time.June, 30, 0, 0, 0, 0, time.UTC).Unix()
+	quarter := time.Date(nextYear, time.June, 30, 0, 0, 0, 0, time.UTC).Unix()
 	answers := map[string]string{
 		"/IPlayerService/GetOwnedGames/v1/": `{"response":{"game_count":0,"games":[]}}`,
 		"/IWishlistService/GetWishlist/v1/": `{"response":{"items":[{"appid":201,"date_added":1714737600},{"appid":202,"date_added":1714737600},{"appid":203,"date_added":1714737600}]}}`,
-		"/IStoreBrowseService/GetItems/v1/": fmt.Sprintf(`{"response":{"store_items":[
+		"/IStoreBrowseService/GetItems/v1/": `{"response":{"store_items":[
 			{"appid":201,"name":"Saltpan Express","release":{"steam_release_date":1650000000}},
 			{"appid":202,"name":"Tin Observatory","release":{"steam_release_date":%d}},
-			{"appid":203,"name":"Moth Hotel","release":{"steam_release_date":%d,"is_coming_soon":true,"coming_soon_display":"date_quarter"}}]}}`, day, quarter),
+			{"appid":203,"name":"Moth Hotel","release":{"steam_release_date":%d,"is_coming_soon":true,"coming_soon_display":"date_quarter"}}]}}`,
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		answer, ok := answers[r.URL.Path]
@@ -31,6 +30,10 @@ func fakeWishlist(t *testing.T) *httptest.Server {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(answer, "%d") {
+			// Out the day it's asked about, whenever that is.
+			answer = fmt.Sprintf(answer, time.Now().Unix(), quarter)
+		}
 		w.Write([]byte(answer))
 	}))
 	t.Cleanup(srv.Close)
@@ -40,7 +43,8 @@ func fakeWishlist(t *testing.T) *httptest.Server {
 // Turned on in Settings, the wishlist reaches the inbox: skipped and
 // undone, put on the backlog, or started when it's out.
 func TestSteamWishlist(t *testing.T) {
-	steam := fakeWishlist(t)
+	nextYear := time.Now().UTC().Year() + 1
+	steam := fakeWishlist(t, nextYear)
 	s := start(t, withEnv("STEAM_API_KEY=e2e-steam-key", "BUTACA_STEAM_API_BASE="+steam.URL))
 	s.open("/settings")
 	s.setToLoad(`input[name=steam_id]`, steamID)
@@ -50,7 +54,7 @@ func TestSteamWishlist(t *testing.T) {
 	row := func(app int) string { return "li:has(" + track(app) + ")" }
 	s.reloadUntil("the wishlist to reach the inbox", "/inbox", func() bool { return s.count(track(201)) > 0 })
 	s.wantContains(row(201), "Saltpan Express")
-	s.wantContains(row(203), fmt.Sprintf("Q2 %d", time.Now().UTC().Year()+1))
+	s.wantContains(row(203), fmt.Sprintf("Q2 %d", nextYear))
 	if s.count(row(202)+` button[value=start]`) != 1 || s.count(row(203)+` button[value=start]`) != 0 {
 		t.Error("only what's out can be started")
 	}

@@ -179,7 +179,7 @@ func TestSteamInbox(t *testing.T) {
 		t.Errorf("another user's game: %v", err)
 	}
 
-	waiting := func() int { return must[Waiting](t)(s.Waiting(ctx, u, "2026-10-02")).Inbox }
+	waiting := func() int { return must[Waiting](t)(s.Waiting(ctx, u, "2026-10-02", time.UTC)).Inbox }
 	if n := waiting(); n != 1 {
 		t.Errorf("inbox count %d, want the one untracked game played", n)
 	}

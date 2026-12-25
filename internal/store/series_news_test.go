@@ -54,7 +54,7 @@ func TestNewInSeries(t *testing.T) {
 	if _, items := must2c(t)(s.Collection(ctx, u, res.CollectionID)); items[2].CoverPath != "between.jpg" {
 		t.Errorf("collection item cover %+v", items[2])
 	}
-	if w := must[Waiting](t)(s.Waiting(ctx, u, today)); w.Inbox != 1 {
+	if w := must[Waiting](t)(s.Waiting(ctx, u, today, time.UTC)); w.Inbox != 1 {
 		t.Errorf("waiting %+v", w)
 	}
 	if ns := news(other); len(ns) != 0 {
@@ -228,7 +228,7 @@ func TestWaitingCountsSeriesWithEntriesOut(t *testing.T) {
 	if ns := must[[]SeriesNews](t)(s.NewInSeries(ctx, u, today)); len(ns) != 2 {
 		t.Fatalf("news %+v", ns)
 	}
-	if w := must[Waiting](t)(s.Waiting(ctx, u, today)); w.Inbox != 1 {
+	if w := must[Waiting](t)(s.Waiting(ctx, u, today, time.UTC)); w.Inbox != 1 {
 		t.Errorf("inbox count %d, want 1 (an announced entry doesn't count)", w.Inbox)
 	}
 }

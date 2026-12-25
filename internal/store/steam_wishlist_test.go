@@ -60,7 +60,7 @@ func (w wisher) wish(at time.Time, games map[int64]WishDetails) {
 // want checks what the inbox holds on a day: "out: A, B; coming: C".
 func (w wisher) want(today fuzzy.Date, want string) {
 	w.Helper()
-	l, err := w.s.SteamWishlist(w.ctx, w.u, today)
+	l, err := w.s.SteamWishlist(w.ctx, w.u, today, time.UTC)
 	w.ok(err)
 	var got []string
 	for _, p := range []struct {
@@ -78,11 +78,38 @@ func (w wisher) want(today fuzzy.Date, want string) {
 	if g := strings.Join(got, "; "); g != want {
 		w.Errorf("on %s: %q, want %q", today, g, want)
 	}
-	n, err := w.s.Waiting(w.ctx, w.u, today)
+	n, err := w.s.Waiting(w.ctx, w.u, today, time.UTC)
 	w.ok(err)
 	if n.Inbox != len(l.Out)+len(l.Offered) {
 		w.Errorf("on %s: the inbox counts %d, want %d", today, n.Inbox, len(l.Out)+len(l.Offered))
 	}
+}
+
+// West of UTC a sync late in the day is still that day's.
+func TestWishlistSeenLocally(t *testing.T) {
+	t.Parallel()
+	w := newWisher(t)
+	west := time.FixedZone("west", -8*3600)
+	w.wish(time.Date(2026, 12, 11, 0, 30, 0, 0, time.UTC), map[int64]WishDetails{1: {Name: "Kelp", Release: "2026-12-10"}})
+	must[int64](w.T)(w.s.AddEntry(w.ctx, w.u, NewEntry{Type: "game", Title: "Kelp", Backlog: true, ExternalIDs: map[string]any{"steam": "1"}}))
+	for loc, want := range map[*time.Location]int{west: 1, time.UTC: 0} {
+		l, err := w.s.SteamWishlist(w.ctx, w.u, "2026-12-10", loc)
+		w.ok(err)
+		if n := must[Waiting](w.T)(w.s.Waiting(w.ctx, w.u, "2026-12-10", loc)).Inbox; len(l.Out) != want || n != want {
+			w.Errorf("%s: out %v and %d counted, want %d", loc, l.Out, n, want)
+		}
+	}
+}
+
+// A game Steam says is out isn't kept waiting for a date it was
+// announced for; one it was out by stays.
+func TestWishOutBeforeItsDate(t *testing.T) {
+	t.Parallel()
+	w := newWisher(t)
+	w.wish(wishDay, map[int64]WishDetails{1: {Name: "Kelp", Release: "2027", Quarter: 2}, 2: {Name: "Moss", Release: "2026-12-12"}})
+	w.want("2026-12-13", "out: Moss; coming: Kelp")
+	w.wish(wishDay.AddDate(0, 0, 3), map[int64]WishDetails{1: {Out: true}, 2: {Out: true}})
+	w.want("2026-12-13", "out: Moss; offered: Kelp")
 }
 
 func TestWishlistDays(t *testing.T) {
@@ -230,7 +257,7 @@ func TestSteamWish(t *testing.T) {
 	t.Parallel()
 	w := newWisher(t)
 	w.wish(wishDay, map[int64]WishDetails{1: {Name: "Kelp", CoverURL: "x"}, 2: {Name: "Moth", CoverURL: "x"}, 3: {}})
-	if l, err := w.s.SteamWishlist(w.ctx, w.u, "2026-12-10"); err != nil || l.Listed != 3 {
+	if l, err := w.s.SteamWishlist(w.ctx, w.u, "2026-12-10", time.UTC); err != nil || l.Listed != 3 {
 		t.Errorf("%d listed, %v", l.Listed, err)
 	}
 	if g, err := w.s.SteamWish(w.ctx, w.u, 1); err != nil || g.Name != "Kelp" || !g.Added.Equal(wishDay.AddDate(0, 0, -1)) {

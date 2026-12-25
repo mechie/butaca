@@ -56,7 +56,7 @@ func TestWishlistSync(t *testing.T) {
 	}
 	list := func() store.Wishlist {
 		t.Helper()
-		l, err := s.Store.SteamWishlist(ctx, u, fuzzy.DayOf(now))
+		l, err := s.Store.SteamWishlist(ctx, u, fuzzy.DayOf(now), time.UTC)
 		fatal(err)
 		return l
 	}
@@ -146,7 +146,18 @@ func TestWishlistSync(t *testing.T) {
 	if apps, err := s.Store.SteamWishesToAsk(ctx, u, "76561190000000001", now); err != nil || !slices.Contains(apps, 104) || slices.Contains(apps, 106) || !slices.Contains(apps, 107) {
 		t.Errorf("left to ask about: %v, %v", apps, err)
 	}
-	fs.itemsErr = nil
+	// So is what it said before failing.
+	fi.err, fs.itemsErr = errors.New("down"), nil
+	fs.wishes = append(fs.wishes, steam.Wish{AppID: 108})
+	fi.known[108] = igdb.SteamGame{ID: 7108, Name: "Half Known", Release: "2023"}
+	sync()
+	if got := wishNames(list().Offered); !slices.Contains(got, "Half Known") {
+		t.Errorf("IGDB down halfway: offered %v", got)
+	}
+	if apps, err := s.Store.SteamWishesToAsk(ctx, u, "76561190000000001", now); err != nil || !slices.Contains(apps, 108) || !slices.Contains(apps, 104) {
+		t.Errorf("IGDB down halfway, left to ask about: %v, %v", apps, err)
+	}
+	fi.err = nil
 
 	// Out in the end, with no date.
 	delete(fi.known, 103)

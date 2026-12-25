@@ -39,6 +39,7 @@ func (fakeGames) SteamGames(_ context.Context, apps []int64) (map[int64]igdb.Ste
 type fakeOwned struct {
 	calls   int
 	undated bool // Steam doesn't say when games were last played
+	none    bool // the account owns nothing
 	wishes  []steam.StoreItem
 }
 
@@ -48,6 +49,9 @@ func (f *fakeOwned) Replay(context.Context, string, int) (*steam.Year, error) {
 
 func (f *fakeOwned) OwnedGames(context.Context, string) ([]steam.Game, error) {
 	f.calls++
+	if f.none {
+		return nil, nil
+	}
 	last := time.Date(2026, 10, 20, 21, 0, 0, 0, time.UTC)
 	if f.undated {
 		return []steam.Game{{AppID: 10, Name: "Lantern Drift", Minutes: 754}, {AppID: 30, Name: "Paper Harbor"}}, nil

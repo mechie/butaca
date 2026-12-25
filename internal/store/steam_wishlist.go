@@ -28,9 +28,9 @@ type WishlistGame struct {
 	Cover   string
 	EntryID int64 // the library entry tracking it; 0: untracked
 
-	seen       fuzzy.Date // the day a sync first listed it
-	listed     bool       // still on the wishlist
-	unreleased bool       // Steam says it isn't out, and no date is known
+	seen       time.Time // when a sync first listed it
+	listed     bool      // still on the wishlist
+	unreleased bool      // Steam says it isn't out, and no date is known
 	skipped    bool
 }
 
@@ -159,6 +159,15 @@ func (s *Store) SetSteamWishDetails(ctx context.Context, userID int64, steamID s
 		for _, app := range apps {
 			d := found[app]
 			dated := d.Release != "" || d.Unreleased
+			if d.Out {
+				// It came out before the day it was announced for.
+				var g WishlistGame
+				if err := tx.QueryRowContext(ctx, `SELECT coalesce(release, ''), coalesce(quarter, 0) FROM steam_wishlist
+					WHERE user_id = ? AND steam_id = ? AND app_id = ?`, userID, steamID, app).Scan(&g.Release, &g.Quarter); err != nil {
+					return notFound(err)
+				}
+				dated = !g.out(fuzzy.DayOf(at.UTC()))
+			}
 			if _, err := tx.ExecContext(ctx, `UPDATE steam_wishlist SET asked_at = coalesce(?4, asked_at),
 				name = coalesce(?5, name), igdb_id = coalesce(?6, igdb_id), cover_url = coalesce(?7, cover_url),
 				release = CASE WHEN ?8 THEN ?9 ELSE release END, quarter = CASE WHEN ?8 THEN ?10 ELSE quarter END,
@@ -203,7 +212,7 @@ func (s *Store) SetSteamWishCover(ctx context.Context, userID int64, steamID str
 }
 
 const wishlistCols = `w.app_id, w.name, coalesce(w.wished_at, ''), coalesce(w.release, ''), coalesce(w.quarter, 0), coalesce(w.igdb_id, 0), coalesce(w.cover_path, ''),
-	substr(w.seen_at, 1, 10), w.unreleased, w.skipped_at IS NOT NULL,
+	w.seen_at, w.unreleased, w.skipped_at IS NOT NULL,
 	w.synced_at = l.synced_at
 	FROM steam_wishlist w JOIN users u ON u.id = w.user_id AND u.steam_id = w.steam_id
 	JOIN (SELECT user_id, steam_id, max(synced_at) AS synced_at FROM steam_wishlist GROUP BY user_id, steam_id) l
@@ -211,11 +220,12 @@ const wishlistCols = `w.app_id, w.name, coalesce(w.wished_at, ''), coalesce(w.re
 
 func scanWishlistGame(r scanner) (WishlistGame, error) {
 	var g WishlistGame
-	var added string
-	err := r.Scan(&g.AppID, &g.Name, &added, &g.Release, &g.Quarter, &g.IGDBID, &g.Cover, &g.seen, &g.unreleased, &g.skipped, &g.listed)
+	var added, seen string
+	err := r.Scan(&g.AppID, &g.Name, &added, &g.Release, &g.Quarter, &g.IGDBID, &g.Cover, &seen, &g.unreleased, &g.skipped, &g.listed)
 	if added != "" {
 		g.Added, _ = time.Parse(tsLayout, added)
 	}
+	g.seen, _ = time.Parse(tsLayout, seen)
 	return g, err
 }
 
@@ -239,11 +249,11 @@ func (s *Store) SkipSteamWish(ctx context.Context, userID, appID int64, skip boo
 			AND (o.app_id = w.app_id OR o.igdb_id = w.igdb_id))`, userID, appID, skip))
 }
 
-// SteamWishlist sorts the user's Steam wishlist for the inbox on a day;
-// it's empty while reading it is off. A game they own is left out, and
+// SteamWishlist sorts the user's Steam wishlist for the inbox on a day
+// in loc; it's empty while reading it is off. A game they own is left out, and
 // so is one in their library, unless it's waiting on their backlog when
 // it comes out: that's news even once it's bought or off the wishlist.
-func (s *Store) SteamWishlist(ctx context.Context, userID int64, today fuzzy.Date) (Wishlist, error) {
+func (s *Store) SteamWishlist(ctx context.Context, userID int64, today fuzzy.Date, loc *time.Location) (Wishlist, error) {
 	var l Wishlist
 	games, err := queryList(ctx, s.q(ctx), scanWishlistGame, `SELECT `+wishlistCols+`
 		WHERE w.user_id = ? AND u.steam_wishlist = 1 ORDER BY w.wished_at DESC NULLS LAST, w.name COLLATE NOCASE, w.app_id`, userID)
@@ -290,7 +300,7 @@ func (s *Store) SteamWishlist(ctx context.Context, userID int64, today fuzzy.Dat
 			continue
 		}
 		out := g.out(today)
-		news := out && g.Release != "" && g.lastDay() >= g.seen
+		news := out && g.Release != "" && g.lastDay() >= fuzzy.DayOf(g.seen.In(loc))
 		g.EntryID = links.entry(g.AppID, g.IGDBID)
 		if g.EntryID != 0 {
 			e, ok := waiting[g.EntryID]

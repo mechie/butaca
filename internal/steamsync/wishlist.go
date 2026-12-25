@@ -56,11 +56,11 @@ func (s *Syncer) wishDetails(ctx context.Context, apps []int64) (found map[int64
 	found = make(map[int64]store.WishDetails, len(apps))
 	if s.IGDB != nil {
 		games, err := s.IGDB.SteamGames(provider.Fresh(ctx), apps)
-		if err != nil {
-			return nil, apps, err
-		}
 		for app, g := range games {
 			found[app] = store.WishDetails{Name: g.Name, IGDBID: g.ID, Release: g.Release, Quarter: g.Quarter, CoverURL: g.CoverURL}
+		}
+		if err != nil {
+			return found, slices.Clone(apps), err
 		}
 	}
 	var rest []int64

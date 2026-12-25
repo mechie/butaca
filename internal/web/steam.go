@@ -44,11 +44,15 @@ func (s *server) steamSettings(ctx context.Context, r *http.Request) (steamSetti
 	if st.WantsWishlist, err = s.store.SteamWishlistOn(ctx, u); err != nil {
 		return st, err
 	}
-	if st.Wishlist, err = s.store.SteamWishlist(ctx, u, fuzzy.DayOf(s.today(r))); err != nil {
+	if st.Wishlist, err = s.store.SteamWishlist(ctx, u, fuzzy.DayOf(s.today(r)), s.today(r).Location()); err != nil {
 		return st, err
 	}
 	if s.Steam != nil && st.SteamID != "" {
 		st.Status, err = s.Steam.Status(ctx, u)
+		if st.LastSync == "" {
+			// The account owns no games.
+			st.LastSync = s.localDay(r, st.Status.Synced)
+		}
 	}
 	return st, err
 }
