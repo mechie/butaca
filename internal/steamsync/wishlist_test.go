@@ -26,6 +26,9 @@ func (f *fakeSteam) StoreItems(_ context.Context, apps []int64) ([]steam.StoreIt
 			out = append(out, it)
 		}
 	}
+	if len(f.itemsAsked) <= f.itemsBefore {
+		return out, nil
+	}
 	return out, f.itemsErr
 }
 
@@ -145,7 +148,7 @@ func TestWishlistSync(t *testing.T) {
 	if got := wishNames(list().Offered); !slices.Contains(got, "Fern Relay") || !slices.Contains(got, "Undated Fern") {
 		t.Errorf("the store down, IGDB's game: offered %v", got)
 	}
-	if apps, err := s.Store.SteamWishesToAsk(ctx, u, "76561190000000001", now); err != nil || !slices.Contains(apps, 104) || slices.Contains(apps, 106) || !slices.Contains(apps, 107) {
+	if apps, err := s.Store.SteamWishesToAsk(ctx, u, "76561190000000001", now); err != nil || !slices.Contains(apps, 104) || !slices.Contains(apps, 106) || !slices.Contains(apps, 107) {
 		t.Errorf("left to ask about: %v, %v", apps, err)
 	}
 	if last := fs.itemsAsked[len(fs.itemsAsked)-1]; !slices.Contains(last, 107) || slices.Contains(last, 101) {
@@ -206,6 +209,10 @@ func TestWishDetailsBatches(t *testing.T) {
 	}
 	if len(fs.itemsAsked) != 2 || len(fs.itemsAsked[0]) != steam.MaxStoreApps || len(fs.itemsAsked[1]) != 1 {
 		t.Errorf("%d calls", len(fs.itemsAsked))
+	}
+	fs.itemsAsked, fs.itemsBefore, fs.itemsErr = nil, 1, errors.New("down")
+	if _, left, err := s.wishDetails(t.Context(), apps); err == nil || !slices.Equal(left, apps[steam.MaxStoreApps:]) {
+		t.Errorf("the second call failing: left %v, %v", left, err)
 	}
 }
 

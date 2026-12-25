@@ -217,15 +217,15 @@ func (s *Syncer) match(ctx context.Context, userID int64, now time.Time) (int, e
 		matches[app] = store.SteamMatch{Game: g.ID, CoverURL: g.CoverURL}
 	}
 	bare := slices.DeleteFunc(slices.Clone(apps), func(app int64) bool { return matches[app].CoverURL != "" })
-	items, err := s.storeItems(ctx, bare)
+	items, unasked, err := s.storeItems(ctx, bare)
 	if err != nil {
 		s.Log.Warn("steam sync: covers from Steam's store failed", "user", userID, "err", err)
 	}
 	for _, app := range bare {
 		m := matches[app]
-		m.CoverUnknown = err != nil
+		m.CoverUnknown = slices.Contains(unasked, app)
 		if i := slices.IndexFunc(items, func(it steam.StoreItem) bool { return it.AppID == app }); i >= 0 {
-			m.CoverURL, m.CoverUnknown = items[i].Cover, false
+			m.CoverURL = items[i].Cover
 		}
 		matches[app] = m
 	}

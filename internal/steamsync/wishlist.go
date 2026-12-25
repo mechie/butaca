@@ -70,7 +70,7 @@ func (s *Syncer) wishDetails(ctx context.Context, apps []int64) (found map[int64
 			rest = append(rest, app)
 		}
 	}
-	items, err := s.storeItems(ctx, rest)
+	items, left, err := s.storeItems(ctx, rest)
 	for _, it := range items {
 		d := found[it.AppID]
 		d.Name, d.CoverURL = cmp.Or(d.Name, it.Name), cmp.Or(d.CoverURL, it.Cover)
@@ -80,26 +80,21 @@ func (s *Syncer) wishDetails(ctx context.Context, apps []int64) (found map[int64
 		}
 		found[it.AppID] = d
 	}
-	if err != nil {
-		left = slices.DeleteFunc(rest, func(app int64) bool {
-			return found[app].Name != "" && (found[app].Release != "" || found[app].Unreleased || found[app].Out)
-		})
-	}
 	return found, left, err
 }
 
 // storeItems asks Steam's store about any number of games. With an error,
-// it returns what it had by then.
-func (s *Syncer) storeItems(ctx context.Context, apps []int64) ([]steam.StoreItem, error) {
-	var all []steam.StoreItem
-	for some := range slices.Chunk(apps, steam.MaxStoreApps) {
-		items, err := s.Steam.StoreItems(ctx, some)
+// it returns what it had by then, and the apps still to ask about.
+func (s *Syncer) storeItems(ctx context.Context, apps []int64) (all []steam.StoreItem, left []int64, err error) {
+	for len(apps) > 0 {
+		n := min(len(apps), steam.MaxStoreApps)
+		items, err := s.Steam.StoreItems(ctx, apps[:n])
 		if err != nil {
-			return all, err
+			return all, apps, err
 		}
-		all = append(all, items...)
+		all, apps = append(all, items...), apps[n:]
 	}
-	return all, nil
+	return all, nil, nil
 }
 
 func (s *Syncer) queueWishCovers(ctx context.Context, userID int64, steamID string) error {

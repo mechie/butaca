@@ -121,7 +121,7 @@ func TestImportAntennaPod(t *testing.T) {
 	// Meanwhile the user paused Harbor Talk, and The Lighthouse Case's
 	// dates went empty.
 	harbor := must[[]Pass](t)(s.Passes(ctx, u, backlog))[0]
-	check(t, s.SetPassStatus(ctx, u, harbor.ID, "paused"))
+	check(t, s.SetPassStatus(ctx, u, harbor.ID, "paused", ""))
 	check(t, exec(s, `UPDATE passes SET started = NULL, finished = NULL WHERE source_ref = 'antennapod:https://feeds.example.com/lighthouse.rss'`))
 
 	// A newer backup: Harbor Talk and Night Signals heard in 2027, Members

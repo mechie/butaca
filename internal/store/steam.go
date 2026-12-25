@@ -166,15 +166,15 @@ func (s *Store) SteamToMatch(ctx context.Context, userID int64, recheck time.Tim
 type SteamMatch struct {
 	Game         int64
 	CoverURL     string
-	CoverUnknown bool // Steam couldn't be asked, so it's asked again next sync
+	CoverUnknown bool // Steam couldn't be asked; with no cover known, it's asked again next sync
 }
 
 // SetSteamMatches records IGDB's answer for apps: found maps an app to
 // its game; apps missing from it have none. A cover already downloaded
-// stays.
+// stays, and so does the URL of one that couldn't be asked about.
 func (s *Store) SetSteamMatches(ctx context.Context, userID int64, apps []int64, found map[int64]SteamMatch, at time.Time) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		stmt, err := tx.PrepareContext(ctx, `UPDATE steam_games SET igdb_id = ?, cover_url = ?, matched_at = ? WHERE user_id = ? AND app_id = ?`)
+		stmt, err := tx.PrepareContext(ctx, `UPDATE steam_games SET igdb_id = ?, cover_url = coalesce(?, nullif(cover_url, '')), matched_at = ? WHERE user_id = ? AND app_id = ?`)
 		if err != nil {
 			return err
 		}

@@ -33,7 +33,7 @@ func TestStillPlaying(t *testing.T) {
 	pass := regexp.MustCompile(`/passes/` + idRE + `/still`).FindString(body)
 	c.post(pass, form("back", page))
 	lacks(t, "still playing", c.get(page), note)
-	contains(t, "its history", c.get(page+"/history"), "Still playing")
+	contains(t, "its history", c.get(page+"/history"), "Still on it")
 	lacks(t, "stats", c.get("/stats/all"), "last played 3 Aug 2026")
 
 	c.post(strings.TrimSuffix(pass, "/still")+"/status", form("status", "paused", "back", page))

@@ -1104,7 +1104,7 @@ var en = map[string]string{
 	"history.flag.passes.ongoing.on":                "Ongoing",
 	"history.flag.passes.ongoing.off":               "No longer ongoing",
 	"history.field.passes.started":                  "Started",
-	"history.field.passes.still_on":                 "Still playing",
+	"history.field.passes.still_on":                 "Still on it",
 	"history.field.passes.finished":                 "Finished",
 	"history.field.passes.score":                    "Score",
 	"history.field.passes.notes":                    "Notes",

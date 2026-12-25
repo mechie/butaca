@@ -848,7 +848,7 @@ var ca = map[string]string{
 	"history.flag.passes.ongoing.on":                "En emissió",
 	"history.flag.passes.ongoing.off":               "Ja no en emissió",
 	"history.field.passes.started":                  "Començat",
-	"history.field.passes.still_on":                 "Encara hi jugues",
+	"history.field.passes.still_on":                 "Encara hi ets",
 	"history.field.passes.finished":                 "Acabat",
 	"history.field.passes.score":                    "Puntuació",
 	"history.field.passes.notes":                    "Notes",

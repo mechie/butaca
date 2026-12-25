@@ -35,6 +35,7 @@ type fakeSteam struct {
 	wishCalls         int
 	items             []steam.StoreItem
 	itemsAsked        [][]int64
+	itemsBefore       int // calls itemsErr spares
 }
 
 func (f *fakeSteam) OwnedGames(_ context.Context, id string) ([]steam.Game, error) {
@@ -262,7 +263,7 @@ func TestSyncFailures(t *testing.T) {
 // Covers IGDB lacks come from Steam's store, asked again until it answers.
 func TestCoversFromSteam(t *testing.T) {
 	t.Parallel()
-	s, fs, fi, r, u := setup(t)
+	s, fs, fi, _, u := setup(t)
 	ctx := t.Context()
 	fi.known[10] = igdb.SteamGame{ID: 7010}
 	fs.items = []steam.StoreItem{{AppID: 10, Cover: imageBase + "good.jpg"}, {AppID: 20, Cover: imageBase + "other.jpg"}}
@@ -272,11 +273,8 @@ func TestCoversFromSteam(t *testing.T) {
 	}
 	sync := func() []store.SteamCover {
 		t.Helper()
-		if err := s.SyncNow(ctx, u); err != nil {
+		if err := s.sync(ctx, []byte(`{"user_id":1}`)); err != nil {
 			t.Fatal(err)
-		}
-		if ran, err := r.RunOne(ctx); err != nil || !ran {
-			t.Fatal(ran, err)
 		}
 		todo, err := s.Store.SteamCoversToFetch(ctx, u)
 		if err != nil {
@@ -297,5 +295,39 @@ func TestCoversFromSteam(t *testing.T) {
 	sync()
 	if len(fs.itemsAsked) != 2 || !slices.Equal(fs.itemsAsked[1], []int64{10, 20}) {
 		t.Errorf("store asked about %v", fs.itemsAsked)
+	}
+
+	// A month on, the store is down for the one IGDB doesn't know.
+	now := time.Now().Add(2 * recheck)
+	s.Now = func() time.Time { return now }
+	fs.itemsErr = errors.New("down")
+	sync()
+	if len(fs.itemsAsked) != 3 || !slices.Equal(fs.itemsAsked[2], []int64{20}) {
+		t.Errorf("a month on, store asked about %v", fs.itemsAsked)
+	}
+	if g, err := s.Store.SteamGame(ctx, u, 20); err != nil || g.CoverURL != imageBase+"other.jpg" {
+		t.Errorf("a month on, with the store down: %+v, %v", g, err)
+	}
+}
+
+// A call that fails leaves what an earlier one answered.
+func TestCoversFromSteamBatches(t *testing.T) {
+	t.Parallel()
+	s, fs, _, _, u := setup(t)
+	ctx := t.Context()
+	owned := make([]store.SteamOwned, steam.MaxStoreApps+1)
+	for i := range owned {
+		owned[i] = store.SteamOwned{AppID: int64(1000 + i), Name: "Lantern Drift"}
+	}
+	now := time.Now()
+	if err := s.Store.SaveSteamGames(ctx, u, owned, now); err != nil {
+		t.Fatal(err)
+	}
+	fs.itemsBefore, fs.itemsErr = 1, errors.New("down")
+	if _, err := s.match(ctx, u, now); err != nil {
+		t.Fatal(err)
+	}
+	if apps, err := s.Store.SteamToMatch(ctx, u, now.Add(-recheck)); err != nil || !slices.Equal(apps, []int64{1000 + steam.MaxStoreApps}) {
+		t.Errorf("left to ask about: %v, %v", apps, err)
 	}
 }

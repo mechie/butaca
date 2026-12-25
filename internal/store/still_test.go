@@ -24,18 +24,19 @@ func TestStillPlaying(t *testing.T) {
 		note    bool
 		stalled bool
 	}{
-		"two months":              {in(nothing), "2035-05-02", true, true},
-		"not yet":                 {in(nothing), "2035-05-01", false, false},
-		"no service":              {in(func(p *PassInput) { p.Service = "" }), "2035-05-02", true, true},
-		"on GOG":                  {in(func(p *PassInput) { p.Service = "gog" }), "2035-05-02", false, false},
-		"on a Switch":             {in(func(p *PassInput) { p.Service, p.Platform = "", "Switch" }), "2035-05-02", false, false},
-		"on a Steam Deck":         {in(func(p *PassInput) { p.Service, p.Platform = "", "Steam Deck" }), "2035-05-02", true, true},
-		"started since, long ago": {in(func(p *PassInput) { p.Started = "2035-03-10" }), "2035-06-02", false, false},
-		"started since":           {in(func(p *PassInput) { p.Started = "2035-03-10" }), "2035-05-02", false, false},
-		"ongoing":                 {in(func(p *PassInput) { p.Ongoing = true }), "2035-05-02", false, false},
-		"paused":                  {in(func(p *PassInput) { p.Status = "paused" }), "2035-05-02", false, false},
-		"paused years ago":        {in(func(p *PassInput) { p.Status, p.Started = "paused", "2033" }), "2037-01-01", false, true},
-		"started years before":    {in(func(p *PassInput) { p.Started = "2033" }), "2035-04-01", false, false},
+		"two months":                         {in(nothing), "2035-05-02", true, true},
+		"not yet":                            {in(nothing), "2035-05-01", false, false},
+		"two months to a day February lacks": {in(nothing), "2035-04-30", false, false},
+		"no service":                         {in(func(p *PassInput) { p.Service = "" }), "2035-05-02", true, true},
+		"on GOG":                             {in(func(p *PassInput) { p.Service = "gog" }), "2035-05-02", false, false},
+		"on a Switch":                        {in(func(p *PassInput) { p.Service, p.Platform = "", "Switch" }), "2035-05-02", false, false},
+		"on a Steam Deck":                    {in(func(p *PassInput) { p.Service, p.Platform = "", "Steam Deck" }), "2035-05-02", true, true},
+		"started since, long ago":            {in(func(p *PassInput) { p.Started = "2035-03-10" }), "2035-06-02", false, false},
+		"started since":                      {in(func(p *PassInput) { p.Started = "2035-03-10" }), "2035-05-02", false, false},
+		"ongoing":                            {in(func(p *PassInput) { p.Ongoing = true }), "2035-05-02", false, false},
+		"paused":                             {in(func(p *PassInput) { p.Status = "paused" }), "2035-05-02", false, false},
+		"paused years ago":                   {in(func(p *PassInput) { p.Status, p.Started = "paused", "2033" }), "2037-01-01", false, true},
+		"started years before":               {in(func(p *PassInput) { p.Started = "2033" }), "2035-04-01", false, false},
 	} {
 		c := newPlayClock(t, 6000)
 		id := c.log(tc.pass)
@@ -65,6 +66,12 @@ func TestStillPlaying(t *testing.T) {
 		if all := must[[]StalledPass](t)(c.s.Stalled(c.ctx, c.u, now("2036-12-31"))); len(all) != 0 {
 			t.Errorf("stalled the year after: %+v", all)
 		}
+		if asks("2037-01-01") {
+			t.Error("asks again years on, without more play")
+		}
+		if all := must[[]StalledPass](t)(c.s.Stalled(c.ctx, c.u, now("2037-01-01"))); len(all) != 1 || all[0].LastDay() != "2035-03-01" {
+			t.Errorf("stalled years on: %+v", all)
+		}
 		must[int64](t)(execRows(c, `UPDATE passes SET still_on = '2035-03-01' WHERE id = ?`, id))
 		if asks("2036-05-02") {
 			t.Error("asks again, told so on the day it was last played")
@@ -89,17 +96,36 @@ func TestStillPlaying(t *testing.T) {
 		if !asks("2035-08-02") {
 			t.Error("undone, and still doesn't ask")
 		}
-		check(t, c.s.SetPassStatus(c.ctx, c.u, id, "paused"))
+		check(t, c.s.SetPassStatus(c.ctx, c.u, id, "paused", ""))
 		if err := c.s.StillOnPass(c.ctx, c.u, id, "2035-05-02"); err == nil {
 			t.Error("still on a paused one")
 		}
-		check(t, c.s.SetPassStatus(c.ctx, c.u, id, "in_progress"))
+		check(t, c.s.SetPassStatus(c.ctx, c.u, id, "in_progress", ""))
 		if day := must[Pass](t)(c.s.Pass(c.ctx, c.u, id)); day.Status != "in_progress" {
 			t.Error("not resumed")
 		}
 		must[int64](t)(execRows(c, `UPDATE steam_games SET last_played = '2020-01-01T00:00:00Z'`))
 		if asks("2035-08-02") {
 			t.Error("asks about one just resumed")
+		}
+		on := func() (day string) {
+			t.Helper()
+			check(t, c.s.DB.QueryRowContext(c.ctx, `SELECT still_on FROM passes WHERE id = ?`, id).Scan(&day))
+			return day
+		}
+		check(t, c.s.SetPassStatus(c.ctx, c.u, id, "in_progress", "2035-08-01"))
+		if day := on(); day == "2035-08-01" {
+			t.Error("still on it for being in progress already")
+		}
+		check(t, c.s.SetPassStatus(c.ctx, c.u, id, "paused", "2035-08-01"))
+		check(t, c.s.SetPassStatus(c.ctx, c.u, id, "in_progress", "2035-08-02"))
+		if day := on(); day != "2035-08-02" {
+			t.Errorf("resumed on %s", day)
+		}
+		check(t, c.s.SetPassStatus(c.ctx, c.u, id, "paused", "2035-08-03"))
+		check(t, c.s.UpdatePass(c.ctx, c.u, id, in(func(p *PassInput) { p.Today = "2035-08-04" })))
+		if day := on(); day != "2035-08-04" {
+			t.Errorf("resumed from its form on %s", day)
 		}
 	}
 }

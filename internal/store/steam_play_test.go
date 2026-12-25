@@ -86,7 +86,7 @@ func (c *playClock) log(in PassInput) int64 {
 
 func (c *playClock) status(id int64, status string) {
 	c.t.Helper()
-	check(c.t, c.onClock(func() error { return c.s.SetPassStatus(c.ctx, c.u, id, status) }))
+	check(c.t, c.onClock(func() error { return c.s.SetPassStatus(c.ctx, c.u, id, status, "") }))
 	c.now = c.now.Add(time.Hour)
 }
 
@@ -969,7 +969,7 @@ func runPlayModel(t *testing.T, prog []byte) {
 			tap(fmt.Sprintf("edit %d %+v", id, in), func() error { return c.s.UpdatePass(c.ctx, c.u, id, in) })
 		case 6:
 			id, status := pass(true), pickOf(p, Statuses)
-			tap(fmt.Sprintf("set %d %s", id, status), func() error { return c.s.SetPassStatus(c.ctx, c.u, id, status) })
+			tap(fmt.Sprintf("set %d %s", id, status), func() error { return c.s.SetPassStatus(c.ctx, c.u, id, status, "") })
 		case 7:
 			if id := pass(true); p.pick(2) == 0 {
 				tap(fmt.Sprintf("trash %d", id), func() error { return c.s.TrashPass(c.ctx, c.u, id) })

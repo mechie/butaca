@@ -283,6 +283,7 @@ type StalledPass struct {
 	// it's stalled.
 	LastPlayed time.Time
 	Medal      bool
+	unplayed   bool // for stalledMonths, and the user hasn't said since that it's still going
 }
 
 // LastDay is the day of LastPlayed.
@@ -327,6 +328,9 @@ func (s *Store) Stalled(ctx context.Context, userID int64, now time.Time) ([]Sta
 		return nil, err
 	}
 	since := now.AddDate(0, -stalledMonths, 0)
+	if since.Day() != now.Day() { // that month is shorter: its last day
+		since = since.AddDate(0, 0, -since.Day())
+	}
 	var out []StalledPass
 	for _, x := range rows {
 		at := played[x.EntryID].In(now.Location())
@@ -334,12 +338,12 @@ func (s *Store) Stalled(ctx context.Context, userID int64, now time.Time) ([]Sta
 			at = time.Time{}
 		}
 		untouched := x.LastYear > 0 && max(x.LastYear, at.Year(), x.still.Year()) <= now.Year()-StalledYears
-		unplayed := x.Status == "in_progress" && !at.IsZero() && at.Before(since) &&
+		x.unplayed = x.Status == "in_progress" && !at.IsZero() && at.Before(since) &&
 			x.started < fuzzy.DayOf(since) && fuzzy.DayOf(at) > x.still
-		if !untouched && !unplayed {
+		if !untouched && !x.unplayed {
 			continue
 		}
-		if unplayed || at.Year() >= x.LastYear {
+		if x.unplayed || at.Year() >= x.LastYear {
 			x.LastYear, x.LastPlayed = max(x.LastYear, at.Year()), at
 		}
 		out = append(out, x.StalledPass)
@@ -359,7 +363,7 @@ func (s *Store) StillPlaying(ctx context.Context, userID, entryID int64, now tim
 		return StalledPass{}, false, err
 	}
 	for _, x := range all {
-		if x.EntryID == entryID && x.Status == "in_progress" && !x.LastPlayed.IsZero() {
+		if x.EntryID == entryID && x.unplayed {
 			return x, true, nil
 		}
 	}
