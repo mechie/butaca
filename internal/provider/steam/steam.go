@@ -40,15 +40,18 @@ var ErrNoAchievements = errors.New("steam: the game has no achievements")
 type API struct {
 	Client *provider.Client
 	Icons  *provider.Client // the image host's
-	Key    string
-	Base   string
+	// Replays is Replay's own: undocumented, it may fail for good, which
+	// would park Client for the rest.
+	Replays *provider.Client
+	Key     string
+	Base    string
 	// IconBase is where icons are served from.
 	IconBase string
 }
 
 // New returns a client for the Steam Web API.
-func New(c, icons *provider.Client, key string) *API {
-	return &API{Client: c, Icons: icons, Key: key, Base: "https://api.steampowered.com", IconBase: "https://steamcdn-a.akamaihd.net"}
+func New(c, icons, replays *provider.Client, key string) *API {
+	return &API{Client: c, Icons: icons, Replays: replays, Key: key, Base: "https://api.steampowered.com", IconBase: "https://steamcdn-a.akamaihd.net"}
 }
 
 // Game is one owned game.

@@ -379,11 +379,12 @@ Checked 2026-10-27 ([terms](https://steamcommunity.com/dev/apiterms),
 
 - Limit: 100,000 calls/day per key. No rate headers (only `X-eresult`);
   responses say `Cache-Control: no-cache`. Butaca: 1 req/s, one in flight,
-  and a sync is one call per user per day (plus "Sync now"), one per 100
+  and a sync is one call per user every 6 hours (plus "Sync now"), one per 100
   played games for their achievement counts, and one per game whose count
   changed (again weekly, with a second call for one in a library, while
   Steam won't give its dates). Each game in a library is described again
-  monthly (one call).
+  monthly (one call). Each year's Replay is one call, weekly until it
+  settles.
 - `GET https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?key=…&steamid=<SteamID64>&include_appinfo=1&include_played_free_games=1&skip_unvetted_apps=false`
   returns `{"response": {"game_count": N, "games": [...]}}`, every owned
   game in one call (no paging): `appid`, `name` (with `include_appinfo`),
@@ -393,6 +394,18 @@ Checked 2026-10-27 ([terms](https://steamcommunity.com/dev/apiterms),
   0 if never, 86400 if played but Steam doesn't know when), `img_icon_url`.
   Without `skip_unvetted_apps=false` some owned games are left out. DLC isn't listed (games only). `appids_filter` narrows
   the result to given apps.
+- Replay, checked 2026-12-24:
+  `ISaleFeatureService/GetUserYearInReview/v1/?key=…&steamid=…&year=…`,
+  undocumented, 2022 on: `stats.playtime_stats.months[]`, each with
+  `rtime_month` and per game (`appid[]`) seconds played and sessions, by
+  platform too. The months add up to the year. `{"response": {}}` when
+  there's none or the account doesn't share it (Replay has its own privacy
+  setting). It comes out in December, before the year ends, so a year is read
+  again until a month after it. Never send `force_regenerate`.
+  It has its own client (`steam-replay`, 1 req/s, its reads a minute apart),
+  so its failures never park the sync's.
+- Playtime can lag, miss offline play or drop to 0 in a bad answer (reported),
+  so only growth above the highest total seen counts.
 - Achievements, checked 2026-12-22:
   - `IPlayerService/GetTopAchievementsForGames/v1/?key=…&steamid=…&language=english&max_achievements=…&appids[0]=…`,
     undocumented, up to 100 apps a call: `total_achievements`, and

@@ -1,0 +1,12 @@
+{"response": {"stats": {"account_id": 1, "year": 2025, "playtime_stats": {
+  "total_stats": {"total_playtime_seconds": 9100, "total_sessions": 6},
+  "months": [
+    {"rtime_month": 1735689600, "stats": {"total_playtime_seconds": 5500}, "appid": [
+      {"appid": 999001, "stats": {"total_playtime_seconds": 5400, "total_sessions": 4, "windows_sessions": 1, "macos_sessions": 0, "linux_sessions": 2, "deck_sessions": 1}},
+      {"appid": 999002, "stats": {"total_playtime_seconds": 100, "total_sessions": 1, "windows_sessions": 0, "macos_sessions": 1}},
+      {"appid": 999003, "stats": {"total_playtime_seconds": 0, "total_sessions": 1}},
+      {"appid": 0, "stats": {"total_playtime_seconds": 60, "total_sessions": 1}}
+    ]},
+    {"rtime_month": 1764547200, "appid": [{"appid": 999001, "stats": {"total_playtime_seconds": 3600, "total_sessions": -1}}]},
+    {"rtime_month": 1767225600, "appid": [{"appid": 999001, "stats": {"total_playtime_seconds": 3600, "total_sessions": 1}}]}
+  ]}, "privacy_state": 1}}}

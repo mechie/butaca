@@ -1,0 +1,9 @@
+{"response": {"stats": {"account_id": 1, "year": 2025, "playtime_stats": {
+  "total_stats": {"total_playtime_seconds": 9000, "total_sessions": 6},
+  "months": [
+    {"rtime_month": 1735689600, "appid": [
+      {"appid": 999001, "stats": {"total_playtime_seconds": 5400, "total_sessions": 4}},
+      {"appid": 0, "stats": {"total_playtime_seconds": 3600, "total_sessions": 1}}
+    ]},
+    {"rtime_month": 1767225600, "appid": [{"appid": 999001, "stats": {"total_playtime_seconds": 3600, "total_sessions": 1}}]}
+  ]}}}}

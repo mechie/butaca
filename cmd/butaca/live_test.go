@@ -285,7 +285,7 @@ func TestLiveIGDBSteam(t *testing.T) {
 	t.Logf("620 is IGDB %d, cover %s", g.ID, g.CoverURL)
 }
 
-// TestLiveSteam reads a public profile's library, as the daily sync does.
+// TestLiveSteam reads a public profile's library, as the sync does.
 func TestLiveSteam(t *testing.T) {
 	cfg, _ := liveSetup(t)
 	id := os.Getenv("BUTACA_LIVE_STEAM_ID")
@@ -294,7 +294,8 @@ func TestLiveSteam(t *testing.T) {
 	}
 	log := slog.New(slog.DiscardHandler)
 	api := steam.New(provider.NewClient("steam", userAgentWith(cfg.Contact), steam.Limits, nil, log),
-		provider.NewClient("steam-icons", userAgent(), steam.IconLimits, nil, log), cfg.SteamKey)
+		provider.NewClient("steam-icons", userAgent(), steam.IconLimits, nil, log),
+		provider.NewClient("steam-replay", userAgentWith(cfg.Contact), steam.Limits, nil, log), cfg.SteamKey)
 	ctx := t.Context()
 	games, err := api.OwnedGames(ctx, id)
 	if err != nil {
@@ -329,6 +330,37 @@ func TestLiveSteam(t *testing.T) {
 	}
 }
 
+// TestLiveSteamReplay reads last year's play by month. Logs are public:
+// it prints no games or playtimes.
+func TestLiveSteamReplay(t *testing.T) {
+	cfg, _ := liveSetup(t)
+	id := os.Getenv("BUTACA_LIVE_STEAM_ID")
+	if cfg.SteamKey == "" || id == "" {
+		t.Skip("needs STEAM_API_KEY and BUTACA_LIVE_STEAM_ID")
+	}
+	log := slog.New(slog.DiscardHandler)
+	api := steam.New(provider.NewClient("steam", userAgentWith(cfg.Contact), steam.Limits, nil, log),
+		provider.NewClient("steam-icons", userAgent(), steam.IconLimits, nil, log),
+		provider.NewClient("steam-replay", userAgentWith(cfg.Contact), steam.Limits, nil, log), cfg.SteamKey)
+	// The last whole year whose Replay is surely out.
+	y, err := api.Replay(t.Context(), id, time.Now().UTC().Year()-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sum time.Duration
+	sessions := 0
+	for _, m := range y.Months {
+		sum += m.Played
+		sessions += m.Sessions
+	}
+	if len(y.Months) == 0 || sessions == 0 {
+		t.Fatal("no months or no sessions: has the answer changed?")
+	}
+	if sum != y.Played || !y.Whole {
+		t.Error("the months don't add up to the year")
+	}
+}
+
 // TestLiveSteamAchievements reads what a game's achievements are and one
 // of their icons: Portal 2 (620).
 func TestLiveSteamAchievements(t *testing.T) {
@@ -338,7 +370,8 @@ func TestLiveSteamAchievements(t *testing.T) {
 	}
 	log := slog.New(slog.DiscardHandler)
 	api := steam.New(provider.NewClient("steam", userAgentWith(cfg.Contact), steam.Limits, nil, log),
-		provider.NewClient("steam-icons", userAgent(), steam.IconLimits, nil, log), cfg.SteamKey)
+		provider.NewClient("steam-icons", userAgent(), steam.IconLimits, nil, log),
+		provider.NewClient("steam-replay", userAgentWith(cfg.Contact), steam.Limits, nil, log), cfg.SteamKey)
 	list, err := api.Achievements(t.Context(), 620)
 	if err != nil || len(list) < 51 {
 		t.Fatalf("%d achievements, %v", len(list), err)
