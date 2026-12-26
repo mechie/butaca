@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -212,6 +213,12 @@ func TestLibraryOwned(t *testing.T) {
 	page := r.get("/library?type=game&owned=gog&owned=nintendo")
 	contains(t, "on either", page, ">Both</a>", ">Cartridge</a>", "Owned on: GOG or Nintendo eShop", `name="owned" value="gog" checked>`, `name="owned" value="epic">`,
 		`name="query" value="owned=gog&amp;owned=nintendo&amp;type=game"`)
+	const none = `name="owned" value="none"`
+	if bare := newClient(t); strings.Contains(bare.get("/library"), none) {
+		t.Error("nothing is owned, and the filter is there")
+	} else {
+		contains(t, "nothing owned, by it", bare.get("/library?owned=none"), none+" checked>")
+	}
 	if strings.Contains(page, ">Nowhere</a>") {
 		t.Error("one owned nowhere is listed")
 	}
@@ -277,7 +284,7 @@ func TestHealthNoStore(t *testing.T) {
 	if strings.Contains(page, "Elsewhere") {
 		t.Error("one on another store counts as none")
 	}
-	contains(t, "the check alone", r.get("/health?show=no_store"), `href="/passes/`+r.id(unnamed)+`/edit?`, `/edit?back=%2fhealth%3fshow%3dno_store"`)
+	contains(t, "the check alone", r.get("/health?show=no_store"), `href="/passes/`+r.id(unnamed)+`/edit?`, `/edit?back=%2fhealth%3fshow%3dno_store%26n%3d50"`)
 
 	fill := func(id int64, on string) *httptest.ResponseRecorder {
 		return r.req(http.MethodPost, "/passes/"+r.id(id)+"/service", form("service", on, "show", "no_store"))
@@ -353,6 +360,24 @@ func TestAssistantSetOwned(t *testing.T) {
 		t.Errorf("started %+v, %v", ps, err)
 	}
 
+	// A playthrough's console, said by the user, stays theirs.
+	played := game("Fog Lamp")
+	play := func(platform string) {
+		t.Helper()
+		if _, err := rig.st.AddPass(ctx, rig.u.ID, played, store.PassInput{Status: "done", Service: "physical", Platform: platform}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	play("PS5")
+	said := `{"store":"physical","platform":"PS5","entry_ids":["` + key(played) + `"]`
+	rig.ok("set_owned", said+`,"dry_run":true}`, "would keep the console of Fog Lamp (entry "+key(played)+") as PS5")
+	rig.ok("set_owned", said+`}`, "Marked 1 game", "Platform: PS5")
+	rig.ok("set_owned", said+`}`, "already owned")
+	play("A PS4")
+	if o, err := rig.st.OwnedOn(ctx, rig.u.ID, played); err != nil || len(o) != 1 || o[0].Platform != "PS5" {
+		t.Errorf("after one on another console: %+v, %v", o, err)
+	}
+
 	// The first in the library, by its id with another by title; and as
 	// many as may be.
 	rig.ok("set_owned", `{"store":"gog","titles":["Tidebound"],"entry_ids":["`+key(keep)+`"]}`, "Marked 2 games as owned on GOG")
@@ -377,5 +402,47 @@ func TestAssistantSetOwned(t *testing.T) {
 		if _, err := rig.call("set_owned", args); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%.60s: %v, want %q", args, err, want)
 		}
+	}
+}
+
+// A toast's Undo leaves what another request changed while its own change
+// was being saved.
+func TestUndoToastAlone(t *testing.T) {
+	t.Parallel()
+	rig := newAssistantRig(t)
+	ctx, u, s := t.Context(), rig.u.ID, rig.a.s
+	id, err := rig.st.AddEntry(ctx, u, store.NewEntry{Type: "game", Title: "Lantern Keep"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequestWithContext(context.WithValue(ctx, reqKey{}, &reqContext{user: rig.u, printer: i18n.For("en")}), http.MethodPost, "/", nil)
+	other := make(chan error, 1)
+	toast, err := s.undoToast(r, id, "toast.owned", func(ctx context.Context) error {
+		saved := make(chan struct{})
+		go func() {
+			other <- rig.st.SetBacklog(t.Context(), u, id, true)
+			close(saved)
+		}()
+		select {
+		case <-saved:
+		case <-time.After(300 * time.Millisecond): // it waits for this one
+		}
+		return rig.st.SetOwned(ctx, u, id, store.OwnedEdit{Add: []string{"gog"}})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-other; err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.st.UndoChanges(ctx, u, id, toast.From, toast.To); err != nil {
+		t.Fatal(err)
+	}
+	e, err := rig.st.Entry(ctx, u, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o, err := rig.st.OwnedOn(ctx, u, id); err != nil || len(o) != 0 || !e.InBacklog {
+		t.Errorf("undone: owned %+v, on the backlog %v, %v", o, e.InBacklog, err)
 	}
 }

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strconv"
@@ -92,8 +93,8 @@ func (s *server) playAdd(w http.ResponseWriter, r *http.Request) {
 		if f.Get("others_won") == "1" {
 			winners = append(winners, typed...)
 		}
-		err = s.withUndo(w, r, id, "toast.played", func() error {
-			_, err := s.store.AddPlay(r.Context(), userID(r), id, store.PlayInput{
+		err = s.withUndo(w, r, id, "toast.played", func(ctx context.Context) error {
+			_, err := s.store.AddPlay(ctx, userID(r), id, store.PlayInput{
 				Date: date, Outcome: f.Get("outcome"), Played: f.Get("played") == "1", IWon: f.Get("won") == "1",
 				MyScore: myScore, Others: append(slices.Clone(f["player"]), typed...),
 				Winners: winners, Notes: f.Get("notes"),

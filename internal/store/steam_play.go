@@ -291,7 +291,7 @@ func (s *Store) takeStretches(ctx context.Context, tx *sql.Tx, userID, entryID i
 			return err
 		}
 	}
-	return nil
+	return playedOn(ctx, tx, entryID, ServiceSteam)
 }
 
 // allNew counts every stretch: the user said to add it.

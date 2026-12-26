@@ -61,7 +61,7 @@
           {{range .Data.People}}<option value="{{pid .ID}}"{{if eq (pid .ID) $comp}} selected{{end}}>{{.Name}}</option>{{end}}
         </select></label>
       </div>
-      {{if $d.Owned}}
+      {{if or $d.Owned (index $f "owned")}}
       <fieldset class="chips" data-types="{{forTypes "owned"}}"{{if not (fits "owned" $types)}} hidden{{end}}>
         <legend class="label">{{t "owned.title"}}</legend>
         {{$on := index $f "owned"}}

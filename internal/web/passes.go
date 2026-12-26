@@ -315,7 +315,7 @@ func (s *server) logPass(w http.ResponseWriter, r *http.Request, start bool) {
 	in, err := s.passInput(r.PostForm)
 	var t toast
 	if err == nil {
-		t, err = s.undoToast(r, id, "", func() error {
+		t, err = s.undoToast(r, id, "", func(ctx context.Context) error {
 			if _, err := s.store.AddPass(ctx, u, id, in); err != nil || strings.TrimSpace(r.PostForm.Get("recommender")) == "" {
 				return err
 			}
@@ -587,7 +587,7 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 		if in.KeepCompanions = !p.Form.Has("with") || p.Form.Get("with") == now.Get("with"); in.KeepCompanions {
 			in.Companions = ps.Input().Companions
 		}
-		t, err = s.undoToast(r.WithContext(ctx), ps.EntryID, "toast.done", func() error { return s.store.UpdatePass(ctx, u, ps.ID, in) })
+		t, err = s.undoToast(r.WithContext(ctx), ps.EntryID, "toast.done", func(ctx context.Context) error { return s.store.UpdatePass(ctx, u, ps.ID, in) })
 		return err
 	})
 	if err != nil {

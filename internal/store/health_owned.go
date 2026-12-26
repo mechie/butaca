@@ -52,7 +52,7 @@ var platformKinds = map[string]*regexp.Regexp{
 // storeKinds are the platformKinds each store sells for. Those not here
 // sell for any.
 var storeKinds = map[string][]string{
-	ServiceSteam: {"computer"}, "gog": {"computer"}, "epic": {"computer"}, "itch": {"computer"}, "battlenet": {"computer"},
+	ServiceSteam: {"computer"}, "gog": {"computer"}, "epic": {"computer"}, "itch": {"computer", "android"}, "battlenet": {"computer"},
 	"ea": {"computer"}, "ubisoft": {"computer"}, "humble": {"computer"}, "amazon": {"computer"},
 	"xbox": {"xbox", "computer"}, "playstation": {"playstation"}, "nintendo": {"nintendo"},
 	"googleplay": {"android"}, "appstore": {"ios", "mac"},
@@ -206,6 +206,9 @@ func (s *Store) FillStore(ctx context.Context, userID, passID int64, service str
 
 func (s *Store) setPassStore(ctx context.Context, tx *sql.Tx, userID int64, p StorelessPass, service string) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE passes SET service = ?, updated_at = `+nowSQL+` WHERE id = ?`, service, p.PassID); err != nil {
+		return err
+	}
+	if err := playedOn(ctx, tx, p.EntryID, service); err != nil {
 		return err
 	}
 	return s.playthroughChanged(ctx, tx, userID, p.EntryID)

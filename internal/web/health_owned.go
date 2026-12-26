@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/mechie/butaca/internal/store"
@@ -19,8 +20,8 @@ func (s *server) healthStore(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	err = s.withUndo(w, r, ps.EntryID, "toast.store_filled", func() error {
-		return s.store.FillStore(r.Context(), userID(r), id, r.PostForm.Get("service"))
+	err = s.withUndo(w, r, ps.EntryID, "toast.store_filled", func(ctx context.Context) error {
+		return s.store.FillStore(ctx, userID(r), id, r.PostForm.Get("service"))
 	})
 	if s.goneFromHealth(w, r, ps.EntryID, err) {
 		return

@@ -473,8 +473,8 @@ func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
 		if !slices.Contains(store.WorkTypes, typ) {
 			typ = ""
 		}
-		err = s.withUndo(w, r, id, "toast.moved", func() error {
-			return s.store.MoveBacklog(r.Context(), userID(r), id, typ, r.PostFormValue("move"))
+		err = s.withUndo(w, r, id, "toast.moved", func(ctx context.Context) error {
+			return s.store.MoveBacklog(ctx, userID(r), id, typ, r.PostFormValue("move"))
 		})
 	}
 	if err != nil {
@@ -528,14 +528,14 @@ func (s *server) entryRemoveSeason(w http.ResponseWriter, r *http.Request) {
 // entryStill records "still on it this year" as an activity row, and
 // says when the year already counted.
 func (s *server) entryStill(w http.ResponseWriter, r *http.Request) {
-	ctx, u := r.Context(), userID(r)
+	u := userID(r)
 	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
 	}
 	year := s.today(r).Year()
-	t, err := s.undoToast(r, id, "toast.still", func() error {
+	t, err := s.undoToast(r, id, "toast.still", func(ctx context.Context) error {
 		return s.store.AddActivity(ctx, u, id, fuzzy.Date(strconv.Itoa(year)), "", true)
 	})
 	if err != nil {
@@ -665,7 +665,7 @@ func (s *server) entryUntag(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	t, err := s.undoToast(r, id, "toast.untagged", func() error { return s.store.RemoveTag(ctx, u, id, tag) })
+	t, err := s.undoToast(r, id, "toast.untagged", func(ctx context.Context) error { return s.store.RemoveTag(ctx, u, id, tag) })
 	if err != nil {
 		s.fail(w, r, err)
 		return

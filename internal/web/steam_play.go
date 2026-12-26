@@ -123,19 +123,19 @@ func (s *server) playAnswer(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	ctx, u := r.Context(), userID(r)
-	msg, answer := "toast.play_added", func(pass int64, resume bool) func() error {
-		return func() error { return s.store.AddSteamPlay(ctx, u, id, pass, resume) }
+	u := userID(r)
+	msg, answer := "toast.play_added", func(pass int64, resume bool) func(ctx context.Context) error {
+		return func(ctx context.Context) error { return s.store.AddSteamPlay(ctx, u, id, pass, resume) }
 	}
-	var do func() error
+	var do func(ctx context.Context) error
 	if pass := s.formID(r.PostForm, "resume"); pass != 0 {
 		do = answer(pass, true)
 	} else if pass := s.formID(r.PostForm, "to"); pass != 0 {
 		do = answer(pass, false)
 	} else if to := r.PostForm.Get("to"); to == "new" {
-		msg, do = "toast.play_new", func() error { return s.newPlaythrough(ctx, r, id) }
+		msg, do = "toast.play_new", func(ctx context.Context) error { return s.newPlaythrough(ctx, r, id) }
 	} else if to == "skip" {
-		msg, do = "toast.play_skipped", func() error { return s.store.SkipSteamPlay(ctx, u, id) }
+		msg, do = "toast.play_skipped", func(ctx context.Context) error { return s.store.SkipSteamPlay(ctx, u, id) }
 	} else {
 		s.notFound(w, r)
 		return

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"slices"
@@ -87,8 +88,8 @@ func (s *server) entryOwned(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	t, err := s.undoToast(r, id, "toast.owned", func() error {
-		return s.store.SetOwned(r.Context(), userID(r), id, ownedEdit(r.PostForm))
+	t, err := s.undoToast(r, id, "toast.owned", func(ctx context.Context) error {
+		return s.store.SetOwned(ctx, userID(r), id, ownedEdit(r.PostForm))
 	})
 	if err != nil {
 		s.entryFormError(w, r, id, "owned", err)

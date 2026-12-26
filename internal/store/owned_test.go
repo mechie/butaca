@@ -264,7 +264,7 @@ func TestMayBeOn(t *testing.T) {
 		{"physical", "PC", true}, {"physical", "Switch", true}, {"other", "Vita", true},
 		{"xbox", "X360", true}, {"xbox", "XONE", true}, {"xbox", "Series X|S", true}, {"playstation", "PSX", true}, {"appstore", "MacBook", true},
 		{"gog", "MacBook", true}, {"nintendo", "WiiU", true}, {"nintendo", "NDS", true}, {"nintendo", "NGC", true},
-		{"steam", "SteamDeck", true}, {"steam", "Deck", true}, {"nintendo", "2DS", true}, {"nintendo", "GBC", true},
+		{"itch", "Android", true}, {"gog", "Android", false}, {"steam", "SteamDeck", true}, {"steam", "Deck", true}, {"nintendo", "2DS", true}, {"nintendo", "GBC", true},
 		{"steam", "Tabletop cabinet", false}, {"nintendo", "Tabletop cabinet", false}, {"physical", "Tabletop cabinet", true},
 	} {
 		if got := mayBeOn(Owned{Service: x.service}, x.platform); got != x.want {
@@ -405,6 +405,36 @@ func TestFillStoreTakesPlay(t *testing.T) {
 	c.want("on no store", "mark 45", map[int64]int64{p: 300})
 	check(t, c.onClock(func() error { return c.s.FillStore(c.ctx, c.u, p, ServiceSteam) }))
 	c.want("on Steam", "", map[int64]int64{p: 345})
+}
+
+// Whatever puts a playthrough on a store takes back that the game isn't
+// owned there.
+func TestFillsTakeBackNotOwned(t *testing.T) {
+	t.Parallel()
+	for name, fill := range map[string]func(c *playClock, p int64) error{
+		"one store":  func(c *playClock, p int64) error { return c.s.FillStore(c.ctx, c.u, p, ServiceSteam) },
+		"all stores": func(c *playClock, _ int64) error { _, err := c.s.FillStores(c.ctx, c.u); return err },
+		"hours":      func(c *playClock, _ int64) error { _, err := c.s.FillSteamHours(c.ctx, c.u); return err },
+		"play": func(c *playClock, p int64) error {
+			c.plays(45, time.Hour)
+			return c.s.AddSteamPlay(c.ctx, c.u, c.entry, p, false)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := newPlayClock(t, 6000)
+			p := c.log(PassInput{Status: "paused"})
+			if _, err := c.s.DB.ExecContext(c.ctx, `INSERT INTO entry_owned (entry_id, service, state) VALUES (?, 'steam', 'not_owned')`, c.entry); err != nil {
+				t.Fatal(err)
+			}
+			check(t, c.onClock(func() error { return fill(c, p) }))
+			var left int
+			check(t, c.s.DB.QueryRowContext(c.ctx, `SELECT count(*) FROM entry_owned`).Scan(&left))
+			if ps := must[Pass](t)(c.s.Pass(c.ctx, c.u, p)); left != 0 || ps.Service != ServiceSteam {
+				t.Errorf("on %q, and %d rows say it isn't owned", ps.Service, left)
+			}
+		})
+	}
 }
 
 func TestStoreKinds(t *testing.T) {

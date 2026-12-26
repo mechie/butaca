@@ -54,7 +54,7 @@ func (t *toolset) setOwned(ctx context.Context, raw json.RawMessage) (string, er
 	name := serviceName(t.p, args.Store)
 	games = slices.DeleteFunc(games, func(e store.Entry) bool {
 		i := slices.IndexFunc(have[e.ID], func(o store.Owned) bool { return o.Service == args.Store })
-		if i < 0 || edit.Platform != nil && have[e.ID][i].Platform != *edit.Platform {
+		if i < 0 || edit.Platform != nil && !have[e.ID][i].Says(*edit.Platform) {
 			return false
 		}
 		fmt.Fprintf(&b, "already owned on %s: %s\n", name, e.Work.Shown())
@@ -63,6 +63,10 @@ func (t *toolset) setOwned(ctx context.Context, raw json.RawMessage) (string, er
 	if args.DryRun || len(games) == 0 {
 		for _, e := range games {
 			i := slices.IndexFunc(have[e.ID], func(o store.Owned) bool { return o.Service == args.Store && o.Platform != "" })
+			if i >= 0 && have[e.ID][i].Platform == *edit.Platform {
+				fmt.Fprintf(&b, "would keep the console of %s (entry %s) as %s\n", e.Work.Shown(), t.a.s.IDs.Encode(e.ID), *edit.Platform)
+				continue
+			}
 			if i >= 0 {
 				fmt.Fprintf(&b, "would change the console of %s (entry %s) from %s to %s\n", e.Work.Shown(), t.a.s.IDs.Encode(e.ID), have[e.ID][i].Platform, *edit.Platform)
 				continue

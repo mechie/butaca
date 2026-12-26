@@ -21,13 +21,24 @@ const ServicePhysical = "physical"
 // Owned is a service the user has a game on, and what says so.
 type Owned struct {
 	Service  string
-	Platform string // a physical copy's console, "" if not said
+	Platform string // a physical copy's console, "" if not known
+	Said     bool   // the user said Platform; else a playthrough does
 	// Platforms are all the consoles there are physical copies for, those
 	// of playthroughs too.
 	Platforms []string
 	Synced    bool // the store says so, and only it can say otherwise
 	Played    bool // a playthrough is on it
 	ByHand    bool // the user said so
+}
+
+// Says says whether the user has said the console is this one, "" to say
+// none: a playthrough's isn't theirs to clear, and one they name stays
+// when a later playthrough is on another.
+func (o Owned) Says(console string) bool {
+	if console == "" {
+		return !o.Said
+	}
+	return o.Said && o.Platform == console
 }
 
 // Stores names the services of what's owned.
@@ -77,7 +88,7 @@ func (s *Store) OwnedOf(ctx context.Context, userID int64, entries []int64) (map
 		}
 		switch x.via {
 		case "hand": // first of an entry's rows
-			o.ByHand, o.Platform = true, x.platform
+			o.ByHand, o.Platform, o.Said = true, x.platform, x.platform != ""
 		case "pass":
 			o.Played = true
 			if o.Platform == "" {
@@ -167,15 +178,7 @@ func (s *Store) SetOwned(ctx context.Context, userID, entryID int64, edit OwnedE
 		if have, err = s.OwnedOn(ctx, userID, entryID); err != nil {
 			return err
 		}
-		if o, ok := of(ServicePhysical); ok && o.Platform != console {
-			if console == "" {
-				// A playthrough's console stays: only one said here goes.
-				var said bool
-				if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM entry_owned WHERE entry_id = ? AND service = ? AND platform IS NOT NULL)`,
-					entryID, ServicePhysical).Scan(&said); err != nil || !said {
-					return err
-				}
-			}
+		if o, ok := of(ServicePhysical); ok && !o.Says(console) {
 			return sayOwned(ctx, tx, entryID, ServicePhysical, "owned", console)
 		}
 		return nil

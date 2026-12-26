@@ -489,6 +489,9 @@ func (s *Store) FillSteamHours(ctx context.Context, userID int64) (Changed, erro
 				updated_at = `+nowSQL+` WHERE id = ?`, exactHours(g.minutes), g.fillable().id); err != nil {
 				return err
 			}
+			if err := playedOn(ctx, tx, g.id, ServiceSteam); err != nil {
+				return err
+			}
 		}
 		c.Entries, c.From = len(fill), before+1
 		c.To, err = lastChange(ctx, tx)

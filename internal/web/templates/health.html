@@ -190,7 +190,7 @@
 </form>
 {{end}}
 <ul class="rows health">
-  {{$back := "/health"}}{{if $d.Show}}{{$back = "/health?show=no_store"}}{{end}}
+  {{$back := "/health"}}{{if $d.Show}}{{$back = printf "/health?show=no_store&n=%d" $d.Grow.Shown}}{{end}}
   {{range $p := .}}{{$id := printf "health-no-store-%s" (pid .PassID)}}{{$one := .Only}}
   <li class="row">
     {{template "thumb" dict "Cover" .Cover "Type" "game" "Title" .Title}}

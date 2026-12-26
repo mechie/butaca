@@ -234,21 +234,21 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 // inboxBacklog puts a show with new seasons on the backlog, which takes
 // it out of the inbox.
 func (s *server) inboxBacklog(w http.ResponseWriter, r *http.Request) {
-	s.inboxChange(w, r, "toast.backlogged", func(u, id int64) error {
-		return s.store.SetBacklog(r.Context(), u, id, true)
+	s.inboxChange(w, r, "toast.backlogged", func(ctx context.Context, u, id int64) error {
+		return s.store.SetBacklog(ctx, u, id, true)
 	})
 }
 
 // inboxSkip hides a show's new seasons until newer ones come.
 func (s *server) inboxSkip(w http.ResponseWriter, r *http.Request) {
-	s.inboxChange(w, r, "toast.skipped", func(u, id int64) error {
-		return s.store.SkipNews(r.Context(), u, id)
+	s.inboxChange(w, r, "toast.skipped", func(ctx context.Context, u, id int64) error {
+		return s.store.SkipNews(ctx, u, id)
 	})
 }
 
-func (s *server) inboxChange(w http.ResponseWriter, r *http.Request, msg string, change func(u, id int64) error) {
+func (s *server) inboxChange(w http.ResponseWriter, r *http.Request, msg string, change func(ctx context.Context, u, id int64) error) {
 	if _, ok := s.act(w, r, func(_ context.Context, u, id int64) error {
-		return s.withUndo(w, r, id, msg, func() error { return change(u, id) })
+		return s.withUndo(w, r, id, msg, func(ctx context.Context) error { return change(ctx, u, id) })
 	}); ok {
 		seeOther(w, r, inboxURL(inboxFilter(r.PostForm.Get("show"))))
 	}

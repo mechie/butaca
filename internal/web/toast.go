@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/base64"
 	"net/http"
 	"net/url"
@@ -78,7 +79,7 @@ func (s *server) takeToast(w http.ResponseWriter, r *http.Request) *toast {
 
 // withUndo runs change, which changes entry, and leaves a toast (msg,
 // with the entry's title) whose Undo reverses it.
-func (s *server) withUndo(w http.ResponseWriter, r *http.Request, entry int64, msg string, change func() error) error {
+func (s *server) withUndo(w http.ResponseWriter, r *http.Request, entry int64, msg string, change func(ctx context.Context) error) error {
 	t, err := s.undoToast(r, entry, msg, change)
 	if err == nil {
 		s.setToast(w, t)
@@ -88,29 +89,34 @@ func (s *server) withUndo(w http.ResponseWriter, r *http.Request, entry int64, m
 
 // undoToast runs change, which changes entry, and returns the toast
 // withUndo would leave, for the caller to add to. Its Entry is 0 when
-// change changed nothing.
-func (s *server) undoToast(r *http.Request, entry int64, msg string, change func() error) (toast, error) {
-	ctx, u := r.Context(), userID(r)
-	before, err := s.store.LastChange(ctx, u, entry)
-	if err != nil {
-		return toast{}, err
-	}
-	if err := change(); err != nil {
-		return toast{}, err
-	}
-	after, err := s.store.LastChange(ctx, u, entry)
-	if err != nil {
-		return toast{}, err
-	}
-	e, err := s.store.Entry(ctx, u, entry)
-	if err != nil {
-		return toast{}, err
-	}
-	t := toast{Msg: msg, Title: e.Work.Shown()}
-	if after > before {
-		t.Entry, t.From, t.To = entry, before+1, after
-	}
-	return t, nil
+// change changed nothing. It's one transaction, which change joins through
+// its ctx: another request's change meanwhile isn't this toast's to undo.
+func (s *server) undoToast(r *http.Request, entry int64, msg string, change func(ctx context.Context) error) (toast, error) {
+	var t toast
+	u := userID(r)
+	err := s.shared.Together(r.Context(), func(ctx context.Context) error {
+		before, err := s.store.LastChange(ctx, u, entry)
+		if err != nil {
+			return err
+		}
+		if err := change(ctx); err != nil {
+			return err
+		}
+		after, err := s.store.LastChange(ctx, u, entry)
+		if err != nil {
+			return err
+		}
+		e, err := s.store.Entry(ctx, u, entry)
+		if err != nil {
+			return err
+		}
+		t = toast{Msg: msg, Title: e.Work.Shown()}
+		if after > before {
+			t.Entry, t.From, t.To = entry, before+1, after
+		}
+		return nil
+	})
+	return t, err
 }
 
 // andList joins names as a sentence would: "Alex", "Alex and Sam",
