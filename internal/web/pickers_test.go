@@ -125,6 +125,14 @@ func TestLibraryNone(t *testing.T) {
 		page := c.get("/library?" + tc.query)
 		contains(t, tc.query, page, tc.has, tc.field, `aria-label="Remove filter: `+tc.chip+`"`, `<details class="more-filters" open>`)
 		lacks(t, tc.query, page, "Tin Harbor")
+		if name, value, _ := strings.Cut(tc.query, "="); value == "none" && name != "service" {
+			_, sel, _ := strings.Cut(page, `<select name="`+name+`">`)
+			sel, _, _ = strings.Cut(sel, "</select>")
+			contains(t, name+"'s own select", sel, `<option value="none" selected>`)
+			if n := strings.Count(page, `<option value="none" selected>`); n != 1 {
+				t.Errorf("%s: None picked in %d selects", tc.query, n)
+			}
+		}
 		lacks(t, tc.query+" for a type without it", c.get("/library?type="+tc.other+"&"+tc.query), "Remove filter: "+tc.chip)
 		if loc := c.post("/views", form("name", "view "+tc.query, "query", tc.query)); loc != "/library?"+tc.query {
 			t.Errorf("%s saved as %s", tc.query, loc)
@@ -142,6 +150,9 @@ func TestLibraryNone(t *testing.T) {
 	typed := c.get("/library?platform=none")
 	contains(t, "typed none", typed, "Pale Orchard", "Moss Circuit")
 	lacks(t, "typed none", typed, "<option>None</option>")
+	// A view saved for the typed one finds the same, and the sheet keeps it.
+	old := c.get("/library?platform=None")
+	contains(t, "typed None", old, "Pale Orchard", "Moss Circuit", `aria-label="Remove filter: No platform"`, `<option value="none" selected>None</option>`)
 
 	// Any and None are one choice each.
 	for query, value := range map[string]string{"": "", "?service=none": "none"} {

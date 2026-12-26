@@ -90,6 +90,12 @@ func (s *server) libraryFilter(q url.Values) store.Filter {
 		Sort:         sort,
 		Desc:         desc,
 	}
+	// Typed, "none" is what None finds, however it's written.
+	for _, v := range []*string{&f.Format, &f.Platform, &f.City} {
+		if strings.EqualFold(*v, store.None) {
+			*v = store.None
+		}
+	}
 	fits := func(param string) bool { return filterFits(param, f.Types) }
 	if !fits("finished") {
 		f.FinishedFrom, f.FinishedTo = 0, 0
@@ -250,7 +256,7 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	// Typed, "none" is what None finds: one choice for both.
+	// One choice for None and a typed "none" (libraryFilter).
 	typed := func(vals []string) []string {
 		return slices.DeleteFunc(vals, func(v string) bool { return strings.EqualFold(v, store.None) })
 	}
