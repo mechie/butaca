@@ -114,6 +114,17 @@ func (x Row) SeasonProgress() bool {
 	return x.SeasonsTotal > 0 && (x.SeasonsDone > 0 || !x.WholeShow)
 }
 
+// None, as a Filter's Format, Service, Platform, Completion or City, asks
+// for the entries with a pass that lacks one, of the types that have it.
+// Typed in one of those that are free text, it says the same.
+const None = "none"
+
+// noText is a condition on a free text field of a pass: empty (an import
+// can leave a blank), or None.
+func noText(field string) string {
+	return "coalesce(nullif(" + field + ", ''), '" + None + "') = '" + None + "' COLLATE NOCASE"
+}
+
 // Filter narrows the library. Zero values don't filter.
 type Filter struct {
 	Types        []string
@@ -122,6 +133,7 @@ type Filter struct {
 	YearTo       int
 	FinishedFrom int // a pass finished in
 	FinishedTo   int
+	NoFinish     bool // a pass finished or given up on with no date
 	ScoreMin     int
 	ScoreMax     int
 	Scores       ScoreFilter
@@ -130,6 +142,7 @@ type Filter struct {
 	Platform     string
 	City         string // live events
 	HoursMin     float64
+	NoHours      bool   // games finished or given up on with no hours
 	Completion   string // games
 	TagID        int64
 	Recommender  int64    // person
@@ -250,6 +263,10 @@ func libraryWhere(userID int64, f Filter) (string, []any) {
 		add(hasPass("p.finished_year BETWEEN ? AND ?"),
 			yearOr(f.FinishedFrom, 0), yearOr(f.FinishedTo, 9999))
 	}
+	if f.NoFinish {
+		// Board games have plays; a pass one has shows nowhere.
+		add("l.type <> 'board_game' AND " + hasPass("p.status IN ('done', 'dropped') AND p.finished IS NULL"))
+	}
 	if f.ScoreMin != 0 {
 		add("l.score >= ?", f.ScoreMin)
 	}
@@ -266,24 +283,38 @@ func libraryWhere(userID int64, f Filter) (string, []any) {
 			OR l.type = 'board_game' AND EXISTS (SELECT 1 FROM library_entries e JOIN plays pl ON pl.entry_id = e.id AND pl.deleted_at IS NULL
 				WHERE e.id = l.entry_id AND e.score IS NULL AND e.score_declined = 0))`)
 	}
-	if f.Format != "" {
+	if f.Format == None {
+		add("l.type NOT IN ('game', 'board_game') AND " + hasPass(noText("p.format")))
+	} else if f.Format != "" {
 		add(hasPass("p.format = ? COLLATE NOCASE"), f.Format)
 	}
-	if f.Service != "" {
+	if f.Service == None {
+		add("l.type = 'game' AND " + hasPass("p.service IS NULL"))
+	} else if f.Service != "" {
 		add(hasPass("p.service = ?"), f.Service)
 	}
-	if f.Platform != "" {
+	if f.Platform == None {
+		add("l.type = 'game' AND " + hasPass(noText("p.platform")))
+	} else if f.Platform != "" {
 		add(hasPass("p.platform = ? COLLATE NOCASE"), f.Platform)
 	}
 	if f.HoursMin > 0 {
 		add(hasPass("p.hours >= ?"), f.HoursMin)
 	}
+	if f.NoHours {
+		add("l.type = 'game' AND " + hasPass("p.status IN ('done', 'dropped') AND p.hours IS NULL"))
+	}
 	if f.Completion == "100%" {
 		add(medalSQL("l.entry_id", "l.type"))
+	} else if f.Completion == None {
+		// A game with the medal is as complete as it gets, marked or not.
+		add("l.type = 'game' AND NOT " + medalSQL("l.entry_id", "l.type") + " AND " + hasPass("p.status = 'done' AND p.completion IS NULL"))
 	} else if slices.Contains(Completions, f.Completion) {
 		add(hasPass("p.completion = ?"), f.Completion)
 	}
-	if f.City != "" {
+	if f.City == None {
+		add("l.type = 'live_event' AND " + hasPass(noText("p.details ->> 'city'")))
+	} else if f.City != "" {
 		add(hasPass("p.details ->> 'city' = ? COLLATE NOCASE"), f.City)
 	}
 	if f.TagID != 0 {

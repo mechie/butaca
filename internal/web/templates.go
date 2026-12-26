@@ -51,6 +51,7 @@ var sharedFuncs = template.FuncMap{
 	"inList":   func(v string, list []string) bool { return slices.Contains(list, v) },
 	"forTypes": forTypes,
 	"fits":     filterFits,
+	"typed":    typedText,
 	"pct":      pct,
 	"scale":    scale,
 	"fixed":    fixed,

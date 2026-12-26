@@ -38,6 +38,29 @@ func TestService(t *testing.T) {
 	}
 }
 
+// None, next to Any, finds the games with no service.
+func TestServiceNone(t *testing.T) {
+	s := start(t, seeded)
+	s.open("/library?type=game&service=none")
+	want := s.count(`main li a[href^="/entries/"]`)
+	if want == 0 {
+		t.Fatal("no game without a service")
+	}
+	const pick = `details[data-pick]`
+	s.open("/library?type=game&service=gog")
+	s.tap(`.filters-sheet > summary`)
+	s.tap(pick + ` > summary`)
+	s.tap(`label:has(input[name=service][value=none])`)
+	s.wantText(pick+` > summary`, "None")
+	s.tapToLoad(`button[data-count]`)
+	if n := s.count(`main li a[href^="/entries/"]`); n != want {
+		t.Errorf("%d games, want %d", n, want)
+	}
+	if n := s.count(`a.removable`); n != 2 {
+		t.Errorf("%d chips, want one for games and one for no service", n)
+	}
+}
+
 // Without JavaScript the choice is made in the open list.
 func TestServiceWithoutJS(t *testing.T) {
 	s := start(t, seeded, withoutJS)

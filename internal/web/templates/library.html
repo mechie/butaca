@@ -61,7 +61,7 @@
           {{range .Data.People}}<option value="{{pid .ID}}"{{if eq (pid .ID) $comp}} selected{{end}}>{{.Name}}</option>{{end}}
         </select></label>
       </div>
-      <details class="more-filters"{{if or ($f.Get "tag") ($f.Get "format") ($f.Get "service") ($f.Get "platform") ($f.Get "hours_min") ($f.Get "completion") ($f.Get "city") ($f.Get "notes") ($f.Get "repeated") ($f.Get "open_seasons")}} open{{end}}>
+      <details class="more-filters"{{if or ($f.Get "tag") ($f.Get "format") ($f.Get "service") ($f.Get "platform") ($f.Get "hours_min") ($f.Get "no_hours") ($f.Get "no_finish") ($f.Get "completion") ($f.Get "city") ($f.Get "notes") ($f.Get "repeated") ($f.Get "open_seasons")}} open{{end}}>
         <summary>{{t "library.more_filters"}}</summary>
         <div class="stack">
       {{with .Data.Tags}}
@@ -72,43 +72,41 @@
           {{range .}}<option value="{{pid .ID}}"{{if eq (pid .ID) $tag}} selected{{end}}>{{.Name}}</option>{{end}}
         </select></label>
       {{end}}
-      {{with .Data.Formats}}
       <label data-types="{{forTypes "format"}}"{{if not (fits "format" $types)}} hidden{{end}}>{{t "pass.format"}}
         <select name="format">
           <option value="">{{t "library.any"}}</option>
-          {{$fm := $f.Get "format"}}
-          {{range .}}<option value="{{.}}"{{if eq . $fm}} selected{{end}}>{{format .}}</option>{{end}}
+          {{$fm := typed ($f.Get "format")}}
+          <option value="none"{{if eq $fm "none"}} selected{{end}}>{{t "format.none"}}</option>
+          {{range .Data.Formats}}<option value="{{.}}"{{if eq . $fm}} selected{{end}}>{{format .}}</option>{{end}}
         </select></label>
-      {{end}}
-      {{with .Data.Services}}
       <div data-types="{{forTypes "service"}}"{{if not (fits "service" $types)}} hidden{{end}}>
-        {{template "service_field" dict "Services" . "Cur" ($f.Get "service") "None" "library.any"}}
+        {{template "service_field" dict "Services" .Data.Services "Cur" ($f.Get "service") "None" "library.any" "Missing" true}}
       </div>
-      {{end}}
-      {{with .Data.Platforms}}
       <label data-types="{{forTypes "platform"}}"{{if not (fits "platform" $types)}} hidden{{end}}>{{t "pass.platform"}}
         <select name="platform">
           <option value="">{{t "library.any"}}</option>
-          {{$pl := $f.Get "platform"}}
-          {{range .}}<option{{if eq . $pl}} selected{{end}}>{{.}}</option>{{end}}
+          {{$pl := typed ($f.Get "platform")}}
+          <option value="none"{{if eq $pl "none"}} selected{{end}}>{{t "format.none"}}</option>
+          {{range .Data.Platforms}}<option{{if eq . $pl}} selected{{end}}>{{.}}</option>{{end}}
         </select></label>
-      {{end}}
       <label data-types="{{forTypes "hours_min"}}"{{if not (fits "hours_min" $types)}} hidden{{end}}>{{t "library.hours_min"}}
         <input name="hours_min" value="{{$f.Get "hours_min"}}" inputmode="decimal" pattern="[0-9]+([.,][0-9]+)?" autocomplete="off"></label>
+      <label class="check" data-types="{{forTypes "no_hours"}}"{{if not (fits "no_hours" $types)}} hidden{{end}}><input type="checkbox" name="no_hours" value="1"{{if eq ($f.Get "no_hours") "1"}} checked{{end}}> {{t "library.no_hours"}}</label>
       <label data-types="{{forTypes "completion"}}"{{if not (fits "completion" $types)}} hidden{{end}}>{{t "pass.completion"}}
         <select name="completion">
           <option value="">{{t "library.any"}}</option>
           {{$co := $f.Get "completion"}}
+          <option value="none"{{if eq $co "none"}} selected{{end}}>{{t "format.none"}}</option>
           {{range .Data.Completions}}<option value="{{.}}"{{if eq . $co}} selected{{end}}>{{t (printf "completion.%s" .)}}</option>{{end}}
         </select></label>
-      {{with .Data.Cities}}
       <label data-types="{{forTypes "city"}}"{{if not (fits "city" $types)}} hidden{{end}}>{{t "pass.city"}}
         <select name="city">
           <option value="">{{t "library.any"}}</option>
-          {{$ci := $f.Get "city"}}
-          {{range .}}<option{{if eq . $ci}} selected{{end}}>{{.}}</option>{{end}}
+          {{$ci := typed ($f.Get "city")}}
+          <option value="none"{{if eq $ci "none"}} selected{{end}}>{{t "format.none"}}</option>
+          {{range .Data.Cities}}<option{{if eq . $ci}} selected{{end}}>{{.}}</option>{{end}}
         </select></label>
-      {{end}}
+      <label class="check" data-types="{{forTypes "no_finish"}}"{{if not (fits "no_finish" $types)}} hidden{{end}}><input type="checkbox" name="no_finish" value="1"{{if eq ($f.Get "no_finish") "1"}} checked{{end}}> {{t "library.no_finish"}}</label>
       <label class="check"><input type="checkbox" name="notes" value="1"{{if eq ($f.Get "notes") "1"}} checked{{end}}> {{t "library.has_notes"}}</label>
       <label class="check" data-types="{{forTypes "repeated"}}"{{if not (fits "repeated" $types)}} hidden{{end}}><input type="checkbox" name="repeated" value="1"{{if eq ($f.Get "repeated") "1"}} checked{{end}}> {{t "library.repeated"}}</label>
       <label class="check" data-types="{{forTypes "open_seasons"}}"{{if not (fits "open_seasons" $types)}} hidden{{end}}><input type="checkbox" name="open_seasons" value="1"{{if eq ($f.Get "open_seasons") "1"}} checked{{end}}> {{t "library.open_seasons"}}</label>

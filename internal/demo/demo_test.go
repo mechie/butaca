@@ -455,6 +455,15 @@ func TestSeedFeatures(t *testing.T) {
 			t.Errorf("the demo has no %s", f.name)
 		}
 	}
+	// What's missing, as Library's filters find it.
+	for name, f := range map[string]store.Filter{
+		"service": {Service: store.None}, "platform": {Platform: store.None}, "completion": {Completion: store.None},
+		"format": {Format: store.None}, "city": {City: store.None}, "finish date": {NoFinish: true}, "hours": {NoHours: true},
+	} {
+		if rows, err := s.Library(t.Context(), u, f); err != nil || len(rows) == 0 {
+			t.Errorf("the demo has nothing with no %s (%v)", name, err)
+		}
+	}
 }
 
 // Each provider's snapshots are in the shape its Describe reads, so the

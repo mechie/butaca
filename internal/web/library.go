@@ -18,10 +18,12 @@ import (
 // (app.js) and ignored.
 var filterTypes = map[string][]string{
 	"finished":     {"movie", "show", "book", "comic", "game", "podcast", "live_event", "other"},
+	"no_finish":    {"movie", "show", "book", "comic", "game", "podcast", "live_event", "other"},
 	"format":       {"movie", "show", "book", "comic", "podcast", "live_event", "other"},
 	"service":      {"game"},
 	"platform":     {"game"},
 	"hours_min":    {"game"},
+	"no_hours":     {"game"},
 	"completion":   {"game"},
 	"city":         {"live_event"},
 	"repeated":     {"movie", "show", "book", "comic", "game", "podcast", "live_event", "other"},
@@ -66,14 +68,16 @@ func (s *server) libraryFilter(q url.Values) store.Filter {
 		YearTo:       formIntIn(q, "year_to", 1, 9999),
 		FinishedFrom: formIntIn(q, "finished_from", 1, 9999),
 		FinishedTo:   formIntIn(q, "finished_to", 1, 9999),
+		NoFinish:     q.Get("no_finish") == "1",
 		ScoreMin:     formIntIn(q, "score_min", 1, 10),
 		ScoreMax:     formIntIn(q, "score_max", 1, 10),
 		Scores:       scoreFilters[q.Get("unscored")],
-		Format:       strings.TrimSpace(q.Get("format")),
+		Format:       typedText(q.Get("format")),
 		Service:      q.Get("service"),
-		Platform:     strings.TrimSpace(q.Get("platform")),
-		City:         strings.TrimSpace(q.Get("city")),
+		Platform:     typedText(q.Get("platform")),
+		City:         typedText(q.Get("city")),
 		HoursMin:     hoursMin(q.Get("hours_min")),
+		NoHours:      q.Get("no_hours") == "1",
 		Completion:   q.Get("completion"),
 		TagID:        s.formID(q, "tag"),
 		Recommender:  s.formID(q, "recommender"),
@@ -90,10 +94,13 @@ func (s *server) libraryFilter(q url.Values) store.Filter {
 	if !fits("finished") {
 		f.FinishedFrom, f.FinishedTo = 0, 0
 	}
+	if !fits("no_finish") {
+		f.NoFinish = false
+	}
 	if !fits("format") {
 		f.Format = ""
 	}
-	if !fits("service") || !slices.Contains(store.Services, f.Service) {
+	if !fits("service") || f.Service != store.None && !slices.Contains(store.Services, f.Service) {
 		f.Service = ""
 	}
 	if !fits("platform") {
@@ -101,6 +108,9 @@ func (s *server) libraryFilter(q url.Values) store.Filter {
 	}
 	if !fits("hours_min") {
 		f.HoursMin = 0
+	}
+	if !fits("no_hours") {
+		f.NoHours = false
 	}
 	if !fits("completion") {
 		f.Completion = ""
@@ -120,12 +130,22 @@ func (s *server) libraryFilter(q url.Values) store.Filter {
 	return f
 }
 
+// typedText is a filter's value for a field typed by hand, where "none",
+// however it's written, is what None finds.
+func typedText(v string) string {
+	v = strings.TrimSpace(v)
+	if strings.EqualFold(v, store.None) {
+		return store.None
+	}
+	return v
+}
+
 // scoreFilters are the values of the library's unscored parameter.
 var scoreFilters = map[string]store.ScoreFilter{"1": store.Unscored, "pending": store.PendingRating}
 
 // viewParams are the library's query parameters a saved view keeps.
-var viewParams = []string{"q", "type", "status", "year_from", "year_to", "finished_from", "finished_to",
-	"score_min", "score_max", "unscored", "format", "service", "platform", "city", "hours_min", "completion",
+var viewParams = []string{"q", "type", "status", "year_from", "year_to", "finished_from", "finished_to", "no_finish",
+	"score_min", "score_max", "unscored", "format", "service", "platform", "city", "hours_min", "no_hours", "completion",
 	"tag", "recommender", "companion", "genre", "notes", "repeated", "open_seasons", "sort", "dir"}
 
 // viewQuery is the canonical form of a library query: known parameters
@@ -222,7 +242,7 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 	}
 	// A saved view may filter by one no longer used: left out, the filter's
 	// form would drop it.
-	if f.Service != "" && !slices.Contains(services, f.Service) {
+	if f.Service != "" && f.Service != store.None && !slices.Contains(services, f.Service) {
 		services = append(services, f.Service)
 	}
 	platforms, err := s.store.Platforms(ctx, u)
@@ -240,6 +260,10 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// One choice for None and a typed "none" (typedText) or a blank.
+	typed := func(vals []string) []string {
+		return slices.DeleteFunc(vals, func(v string) bool { return v == "" || typedText(v) == store.None })
+	}
 	active := s.activeFilters(r, q, people, tags)
 	// A filter on one status says it for every row.
 	fixed := ""
@@ -252,7 +276,7 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 	s.renderPage(w, r, http.StatusOK, "library", &page{Nav: "library", Title: "library.title", Form: q, Data: libraryData{
 		Groups: groupRows(rows, f.Sort == "type", counts, g.From), Count: total, Grow: g, Ranked: f.Sort == "score" && f.Desc,
 		Fixed: fixed, Filter: f, Types: store.WorkTypes, Statuses: append(slices.Clone(store.Statuses), "backlog"), People: people,
-		Tags: tags, Genres: genreChoice(reqCtx(ctx).printer, genresByUse(reqCtx(ctx).printer, genres, f.Genres, peekGenres), f.Genres, peekGenres, "genre.more"), Formats: formats, Services: services, Platforms: platforms, Cities: cities, Completions: store.Completions,
+		Tags: tags, Genres: genreChoice(reqCtx(ctx).printer, genresByUse(reqCtx(ctx).printer, genres, f.Genres, peekGenres), f.Genres, peekGenres, "genre.more"), Formats: typed(formats), Services: services, Platforms: typed(platforms), Cities: typed(cities), Completions: store.Completions,
 		Sorts: sortLinks(q, f), Active: active, Views: views, Current: current, Query: query,
 	}})
 }
@@ -414,12 +438,13 @@ func (s *server) activeFilters(r *http.Request, q url.Values, people []store.Per
 	}
 	span("library.consumed_in", f.YearFrom, f.YearTo, "year_from", "year_to")
 	span("library.finished_in", f.FinishedFrom, f.FinishedTo, "finished_from", "finished_to")
-	span("score.label", f.ScoreMin, f.ScoreMax, "score_min", "score_max")
 	flag := func(on bool, label, key string) {
 		if on {
 			out = append(out, activeFilter{p.T(label), without(key)})
 		}
 	}
+	flag(f.NoFinish, "library.no_finish", "no_finish")
+	span("score.label", f.ScoreMin, f.ScoreMax, "score_min", "score_max")
 	flag(f.Scores == store.Unscored, "library.unscored", "unscored")
 	flag(f.Scores == store.PendingRating, "library.pending_rating", "unscored")
 	person := func(id int64, label, key string) {
@@ -441,17 +466,22 @@ func (s *server) activeFilters(r *http.Request, q url.Values, people []store.Per
 			out = append(out, activeFilter{p.T("genre." + g), withoutValue("genre", g)})
 		}
 	}
-	if f.Service != "" {
+	flag(f.Service == store.None, "library.no_service", "service")
+	if f.Service != "" && f.Service != store.None {
 		out = append(out, activeFilter{serviceName(p, f.Service), without("service")})
 	}
-	for _, x := range []struct{ val, key string }{{f.Format, "format"}, {f.Platform, "platform"}, {f.City, "city"}} {
-		if x.val != "" {
+	for _, x := range []struct{ val, key, none string }{{f.Format, "format", "library.no_format"},
+		{f.Platform, "platform", "library.no_platform"}, {f.City, "city", "library.no_city"}} {
+		flag(x.val == store.None, x.none, x.key)
+		if x.val != "" && x.val != store.None {
 			out = append(out, activeFilter{x.val, without(x.key)})
 		}
 	}
 	if f.HoursMin > 0 {
 		out = append(out, activeFilter{p.T("library.chip_hours", p.Number(f.HoursMin)), without("hours_min")})
 	}
+	flag(f.NoHours, "library.no_hours", "no_hours")
+	flag(f.Completion == store.None, "library.no_completion", "completion")
 	if f.Completion != "" && slices.Contains(store.Completions, f.Completion) {
 		out = append(out, activeFilter{p.T("completion." + f.Completion), without("completion")})
 	}

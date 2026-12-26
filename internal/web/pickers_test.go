@@ -96,3 +96,77 @@ func TestLongDescription(t *testing.T) {
 		}
 	}
 }
+
+// None, next to Any, finds what lacks a field: picked in the sheet,
+// named in its chip, kept by a saved view, and ignored for types without
+// the field.
+func TestLibraryNone(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	add := func(typ, title string, fields ...string) {
+		t.Helper()
+		entry := strings.TrimSuffix(c.post("/add", form("type", typ, "title", title, "then", "start")), "/start")
+		c.post(entry+"/log", form(append([]string{"status", "done"}, fields...)...))
+	}
+	add("game", "Moss Circuit")
+	add("game", "Tin Harbor", "finished_y", "2025", "service", "gog", "platform", "PC", "completion", "beaten", "hours", "9")
+	add("book", "The Long Orbit")
+	add("live_event", "The Glass Opera")
+
+	for _, tc := range []struct{ query, chip, field, has, other string }{
+		{"service=none", "No service", `name="service" value="none" checked`, "Moss Circuit", "book"},
+		{"platform=none", "No platform", `<option value="none" selected>None</option>`, "Moss Circuit", "book"},
+		{"completion=none", "No completion", `<option value="none" selected>None</option>`, "Moss Circuit", "book"},
+		{"no_hours=1", "No hours", `name="no_hours" value="1" checked`, "Moss Circuit", "book"},
+		{"no_finish=1", "No finish date", `name="no_finish" value="1" checked`, "Moss Circuit", "board_game"},
+		{"format=none", "No format", `<option value="none" selected>None</option>`, "The Long Orbit", "game"},
+		{"city=none", "No city", `<option value="none" selected>None</option>`, "The Glass Opera", "game"},
+	} {
+		page := c.get("/library?" + tc.query)
+		contains(t, tc.query, page, tc.has, tc.field, `aria-label="Remove filter: `+tc.chip+`"`, `<details class="more-filters" open>`)
+		lacks(t, tc.query, page, "Tin Harbor")
+		if name, value, _ := strings.Cut(tc.query, "="); value == "none" && name != "service" {
+			_, sel, _ := strings.Cut(page, `<select name="`+name+`">`)
+			sel, _, _ = strings.Cut(sel, "</select>")
+			contains(t, name+"'s own select", sel, `<option value="none" selected>`)
+			if n := strings.Count(page, `<option value="none" selected>`); n != 1 {
+				t.Errorf("%s: None picked in %d selects", tc.query, n)
+			}
+		}
+		lacks(t, tc.query+" for a type without it", c.get("/library?type="+tc.other+"&"+tc.query), "Remove filter: "+tc.chip)
+		if loc := c.post("/views", form("name", "view "+tc.query, "query", tc.query)); loc != "/library?"+tc.query {
+			t.Errorf("%s saved as %s", tc.query, loc)
+		}
+	}
+	// A value still has its own chip, and None only the one.
+	contains(t, "values", c.get("/library?service=gog&platform=PC"), "Tin Harbor", `aria-label="Remove filter: GOG"`, `aria-label="Remove filter: PC"`)
+	if n := strings.Count(c.get("/library?service=none&platform=none"), `aria-label="Remove filter: `); n != 2 {
+		t.Errorf("%d chips for two filters", n)
+	}
+	contains(t, "service summary", c.get("/library?service=none"), `<summary data-hook="service"><span>None</span>`)
+
+	// Typed, "none" is the same choice, once.
+	add("game", "Pale Orchard", "platform", "None")
+	typed := c.get("/library?platform=none")
+	contains(t, "typed none", typed, "Pale Orchard", "Moss Circuit")
+	lacks(t, "typed none", typed, "<option>None</option>")
+	// A view saved for the typed one finds the same, and the sheet keeps it.
+	old := c.get("/library?platform=None")
+	contains(t, "typed None", old, "Pale Orchard", "Moss Circuit", `aria-label="Remove filter: No platform"`, `<option value="none" selected>None</option>`)
+
+	// A pick outlives its field being hidden, for when the type is back.
+	contains(t, "hidden pick", c.get("/library?type=book&platform=PC"), "<option selected>PC</option>")
+
+	// Any and None are one choice each.
+	for query, value := range map[string]string{"": "", "?service=none": "none"} {
+		if n := strings.Count(c.get("/library"+query), `name="service" value="`+value+`"`); n != 1 {
+			t.Errorf("service %q is listed %d times", value, n)
+		}
+	}
+
+	// None is there before any value of the field is.
+	empty := newClient(t).get("/library")
+	for _, name := range []string{"service", "platform", "format", "city"} {
+		contains(t, name+" unused", empty, `name="`+name+`"`)
+	}
+}

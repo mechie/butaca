@@ -596,6 +596,10 @@ func (sd *seeder) events() {
 	sd.pass(fado, store.PassInput{Status: "done", Started: sd.day(390), Finished: sd.day(390), Score: 8,
 		Venue: "The Old Tram Depot", City: "Lisbon", Performers: "Marta Pinto Trio", Companions: []string{"the twins"}})
 
+	// An old one with only the venue remembered, no city.
+	choir := sd.add("live_event", "The Lantern Choir", sd.day(1130), 0, false)
+	sd.pass(choir, store.PassInput{Status: "done", Started: sd.day(1130), Finished: sd.day(1130), Score: 7, Venue: "St Orla's"})
+
 	other := sd.add("other", "Museum of Small Things (exhibition)", sd.released(0), 0, false)
 	sd.done(other, 75, 7)
 }
