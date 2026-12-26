@@ -56,8 +56,8 @@ func TestServiceNone(t *testing.T) {
 	if n := s.count(`main li a[href^="/entries/"]`); n != want {
 		t.Errorf("%d games, want %d", n, want)
 	}
-	if s.count(`a.removable[href="/library?type=game"]`) != 1 {
-		t.Error("no chip to remove it")
+	if n := s.count(`a.removable`); n != 2 {
+		t.Errorf("%d chips, want one for games and one for no service", n)
 	}
 }
 
