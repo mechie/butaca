@@ -119,9 +119,10 @@ func (x Row) SeasonProgress() bool {
 // Typed in one of those that are free text, it says the same.
 const None = "none"
 
-// noText is a condition on a free text field of a pass: empty, or None.
+// noText is a condition on a free text field of a pass: empty (an import
+// can leave a blank), or None.
 func noText(field string) string {
-	return "coalesce(" + field + ", '" + None + "') = '" + None + "' COLLATE NOCASE"
+	return "coalesce(nullif(" + field + ", ''), '" + None + "') = '" + None + "' COLLATE NOCASE"
 }
 
 // Filter narrows the library. Zero values don't filter.

@@ -75,7 +75,7 @@
       <label data-types="{{forTypes "format"}}"{{if not (fits "format" $types)}} hidden{{end}}>{{t "pass.format"}}
         <select name="format">
           <option value="">{{t "library.any"}}</option>
-          {{$fm := $d.Filter.Format}}
+          {{$fm := typed ($f.Get "format")}}
           <option value="none"{{if eq $fm "none"}} selected{{end}}>{{t "format.none"}}</option>
           {{range .Data.Formats}}<option value="{{.}}"{{if eq . $fm}} selected{{end}}>{{format .}}</option>{{end}}
         </select></label>
@@ -85,7 +85,7 @@
       <label data-types="{{forTypes "platform"}}"{{if not (fits "platform" $types)}} hidden{{end}}>{{t "pass.platform"}}
         <select name="platform">
           <option value="">{{t "library.any"}}</option>
-          {{$pl := $d.Filter.Platform}}
+          {{$pl := typed ($f.Get "platform")}}
           <option value="none"{{if eq $pl "none"}} selected{{end}}>{{t "format.none"}}</option>
           {{range .Data.Platforms}}<option{{if eq . $pl}} selected{{end}}>{{.}}</option>{{end}}
         </select></label>
@@ -102,7 +102,7 @@
       <label data-types="{{forTypes "city"}}"{{if not (fits "city" $types)}} hidden{{end}}>{{t "pass.city"}}
         <select name="city">
           <option value="">{{t "library.any"}}</option>
-          {{$ci := $d.Filter.City}}
+          {{$ci := typed ($f.Get "city")}}
           <option value="none"{{if eq $ci "none"}} selected{{end}}>{{t "format.none"}}</option>
           {{range .Data.Cities}}<option{{if eq . $ci}} selected{{end}}>{{.}}</option>{{end}}
         </select></label>

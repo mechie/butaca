@@ -154,6 +154,9 @@ func TestLibraryNone(t *testing.T) {
 	old := c.get("/library?platform=None")
 	contains(t, "typed None", old, "Pale Orchard", "Moss Circuit", `aria-label="Remove filter: No platform"`, `<option value="none" selected>None</option>`)
 
+	// A pick outlives its field being hidden, for when the type is back.
+	contains(t, "hidden pick", c.get("/library?type=book&platform=PC"), "<option selected>PC</option>")
+
 	// Any and None are one choice each.
 	for query, value := range map[string]string{"": "", "?service=none": "none"} {
 		if n := strings.Count(c.get("/library"+query), `name="service" value="`+value+`"`); n != 1 {

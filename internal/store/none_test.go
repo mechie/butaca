@@ -46,16 +46,26 @@ func TestLibraryNone(t *testing.T) {
 	add("board_game", "Tiles", PassInput{Status: "done"})
 	add("show", "Two seasons", PassInput{Status: "done", Finished: "2010"}, PassInput{Status: "done", Finished: "2024", Format: "tv"})
 
+	// An import keeps a blank as it was.
+	for id, set := range map[int64]string{
+		add("live_event", "Blank concert", PassInput{Status: "done", Finished: "2024"}): `format = '', details = '{"city": ""}'`,
+		add("game", "Blank game", full): `platform = ''`,
+	} {
+		if _, err := s.DB.ExecContext(ctx, `UPDATE passes SET `+set+` WHERE entry_id = ?`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	for _, tc := range []struct {
 		name string
 		f    Filter
 		want []string
 	}{
 		{"service", Filter{Service: None}, []string{"No service"}},
-		{"platform", Filter{Platform: None}, []string{"No platform", "Typed none"}},
+		{"platform", Filter{Platform: None}, []string{"Blank game", "No platform", "Typed none"}},
 		{"completion", Filter{Completion: None}, []string{"No completion"}},
-		{"format", Filter{Format: None}, []string{"Concert, typed none", "Film, no format", "Two seasons"}},
-		{"city", Filter{City: None}, []string{"Concert, no city", "Concert, typed none"}},
+		{"format", Filter{Format: None}, []string{"Blank concert", "Concert, typed none", "Film, no format", "Two seasons"}},
+		{"city", Filter{City: None}, []string{"Blank concert", "Concert, no city", "Concert, typed none"}},
 		{"finish", Filter{NoFinish: true}, []string{"Film, no format", "Given up"}},
 		{"hours", Filter{NoHours: true}, []string{"Given up", "No hours"}},
 		{"both", Filter{Service: None, Platform: None}, nil},

@@ -72,10 +72,10 @@ func (s *server) libraryFilter(q url.Values) store.Filter {
 		ScoreMin:     formIntIn(q, "score_min", 1, 10),
 		ScoreMax:     formIntIn(q, "score_max", 1, 10),
 		Scores:       scoreFilters[q.Get("unscored")],
-		Format:       strings.TrimSpace(q.Get("format")),
+		Format:       typedText(q.Get("format")),
 		Service:      q.Get("service"),
-		Platform:     strings.TrimSpace(q.Get("platform")),
-		City:         strings.TrimSpace(q.Get("city")),
+		Platform:     typedText(q.Get("platform")),
+		City:         typedText(q.Get("city")),
 		HoursMin:     hoursMin(q.Get("hours_min")),
 		NoHours:      q.Get("no_hours") == "1",
 		Completion:   q.Get("completion"),
@@ -89,12 +89,6 @@ func (s *server) libraryFilter(q url.Values) store.Filter {
 		Query:        q.Get("q"),
 		Sort:         sort,
 		Desc:         desc,
-	}
-	// Typed, "none" is what None finds, however it's written.
-	for _, v := range []*string{&f.Format, &f.Platform, &f.City} {
-		if strings.EqualFold(*v, store.None) {
-			*v = store.None
-		}
 	}
 	fits := func(param string) bool { return filterFits(param, f.Types) }
 	if !fits("finished") {
@@ -134,6 +128,16 @@ func (s *server) libraryFilter(q url.Values) store.Filter {
 		f.ScoreMin, f.ScoreMax = 0, 0
 	}
 	return f
+}
+
+// typedText is a filter's value for a field typed by hand, where "none",
+// however it's written, is what None finds.
+func typedText(v string) string {
+	v = strings.TrimSpace(v)
+	if strings.EqualFold(v, store.None) {
+		return store.None
+	}
+	return v
 }
 
 // scoreFilters are the values of the library's unscored parameter.
@@ -256,9 +260,9 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	// One choice for None and a typed "none" (libraryFilter).
+	// One choice for None and a typed "none" (typedText) or a blank.
 	typed := func(vals []string) []string {
-		return slices.DeleteFunc(vals, func(v string) bool { return strings.EqualFold(v, store.None) })
+		return slices.DeleteFunc(vals, func(v string) bool { return v == "" || typedText(v) == store.None })
 	}
 	active := s.activeFilters(r, q, people, tags)
 	// A filter on one status says it for every row.
