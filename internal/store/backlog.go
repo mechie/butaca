@@ -25,6 +25,11 @@ func (s *Store) SetBacklog(ctx context.Context, userID, id int64, on bool) error
 			}
 			key = k
 		}
+		if on && !already {
+			if err := playForLater(ctx, tx, userID, id); err != nil {
+				return err
+			}
+		}
 		return mustAffect(tx.ExecContext(ctx, `UPDATE library_entries
 			SET in_backlog = ?, backlog_rank = CASE WHEN ? THEN coalesce(CASE WHEN in_backlog THEN backlog_rank END, ?) END,
 			updated_at = `+nowSQL+`

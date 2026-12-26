@@ -31,7 +31,14 @@ type Change struct {
 	// inRange: undoable with the rest of its operation (a rematch's or a
 	// merge's toast), though not on its own.
 	inRange bool
+	// play is what undoing it adds to a playthrough's hours beyond its
+	// own fields: minutes of Steam play that come or go with it.
+	play int64
 }
+
+// Shown says whether a change is one to tell the user about. What becomes
+// of Steam play shows as the hours it changes, and is undone with them.
+func (c Change) Shown() bool { return c.Table != "steam_playtime" }
 
 // FieldChange is one field's value before and after a change, as JSON
 // text ("" when absent). A reference column's values are the names of
@@ -58,7 +65,8 @@ var (
 // catalog), and provider changes show from when the entry got this work,
 // so they don't say when someone else added it.
 func (s *Store) History(ctx context.Context, userID, entryID int64) ([]Change, error) {
-	return s.history(ctx, userID, entryID, 0, math.MaxInt64, -1)
+	changes, err := s.history(ctx, userID, entryID, 0, math.MaxInt64, -1)
+	return slices.DeleteFunc(changes, func(c Change) bool { return !c.Shown() }), err
 }
 
 // history is History's changes with IDs from from to to, at most limit
@@ -94,7 +102,7 @@ func (s *Store) history(ctx context.Context, userID, entryID, from, to int64, li
 				WHEN 'recommendations' THEN (SELECT name FROM people WHERE id = coalesce(c.after ->> 'person_id', c.before ->> 'person_id'))
 			END, '')
 		FROM change_log c
-		WHERE +c.id BETWEEN ?4 AND ?5 AND ((c.user_id = ?1 AND c.entry_id = ?2 AND c.table_name IN ('`+strings.Join(entryTables, "', '")+`'))
+		WHERE +c.id BETWEEN ?4 AND ?5 AND ((c.user_id = ?1 AND c.entry_id = ?2 AND c.table_name IN ('steam_playtime', '`+strings.Join(entryTables, "', '")+`'))
 			OR (c.table_name = 'works' AND c.row_id IN (SELECT ?3 UNION ALL SELECT id FROM works WHERE parent_id = ?3)
 				AND (c.user_id = ?1 OR (c.user_id IS NULL AND c.id > (
 					SELECT coalesce(max(e.id), 0) FROM change_log e
@@ -132,6 +140,7 @@ func (s *Store) history(ctx context.Context, userID, entryID, from, to int64, li
 			}
 			c.Fields = append(c.Fields, moves...)
 		}
+		c.Undoable = c.Undoable && c.Shown()
 		out[i] = c
 	}
 	return out, nil

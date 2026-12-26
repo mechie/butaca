@@ -164,35 +164,50 @@ func (s *Store) AddPass(ctx context.Context, userID, entryID int64, in PassInput
 	}
 	var id int64
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		workID, _, err := entryWork(ctx, tx, userID, entryID)
+		steams, err := s.steamsHours(ctx, tx, userID, entryID, in)
 		if err != nil {
 			return err
 		}
-		if err := checkSeason(ctx, tx, workID, in.SeasonID); err != nil {
+		if id, err = s.addPass(ctx, tx, userID, entryID, in, !steams); err != nil {
 			return err
 		}
-		if err := in.dropRedundantRepeat(ctx, tx, entryID, newPassID); err != nil {
-			return err
-		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO passes (entry_id, season_work_id, status, ongoing, started, finished,
-			score, score_declined, notes, format, service, platform, completion, hours, progress, is_repeat, details)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(json_patch('{}', ?), '{}'))`,
-			entryID, nullID(in.SeasonID), in.Status, boolInt(in.Ongoing), in.Started.Null(), in.Finished.Null(),
-			nullInt(in.Score), boolInt(in.ScoreDeclined), nullString(in.Notes), nullString(in.Format), nullString(in.Service), nullString(in.Platform),
-			nullString(in.Completion), nullFloat(in.Hours), nullString(in.Progress), boolInt(in.IsRepeat), in.detailsPatch())
-		if err != nil {
-			return err
-		}
-		if id, err = res.LastInsertId(); err != nil {
-			return err
-		}
-		if err := setCompanions(ctx, tx, userID, id, in.Companions); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE library_entries SET in_backlog = 0, backlog_rank = NULL, updated_at = `+nowSQL+`
-			WHERE id = ? AND in_backlog = 1`, entryID)
-		return err
+		return s.playLogged(ctx, tx, userID, entryID, id)
 	})
+	return id, err
+}
+
+// addPass is AddPass but for the Steam play that waits; typed says whether
+// the user gave its hours.
+func (s *Store) addPass(ctx context.Context, tx *sql.Tx, userID, entryID int64, in PassInput, typed bool) (int64, error) {
+	workID, _, err := entryWork(ctx, tx, userID, entryID)
+	if err != nil {
+		return 0, err
+	}
+	if err := checkSeason(ctx, tx, workID, in.SeasonID); err != nil {
+		return 0, err
+	}
+	if err := in.dropRedundantRepeat(ctx, tx, entryID, newPassID); err != nil {
+		return 0, err
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO passes (entry_id, season_work_id, status, ongoing, started, finished,
+			score, score_declined, notes, format, service, platform, completion, hours, progress, is_repeat, details, stopped_at, hours_typed_at)
+			VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, nullif(json_patch('{}', ?17), '{}'),
+				CASE WHEN ?3 <> 'in_progress' THEN `+nowSQL+` END, CASE WHEN ?18 AND ?14 IS NOT NULL THEN `+nowSQL+` END)`,
+		entryID, nullID(in.SeasonID), in.Status, boolInt(in.Ongoing), in.Started.Null(), in.Finished.Null(),
+		nullInt(in.Score), boolInt(in.ScoreDeclined), nullString(in.Notes), nullString(in.Format), nullString(in.Service), nullString(in.Platform),
+		nullString(in.Completion), nullFloat(in.Hours), nullString(in.Progress), boolInt(in.IsRepeat), in.detailsPatch(), typed)
+	if err != nil {
+		return 0, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	if err := setCompanions(ctx, tx, userID, id, in.Companions); err != nil {
+		return 0, err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE library_entries SET in_backlog = 0, backlog_rank = NULL, updated_at = `+nowSQL+`
+			WHERE id = ? AND in_backlog = 1`, entryID)
 	return id, err
 }
 
@@ -215,22 +230,42 @@ func (s *Store) UpdatePass(ctx context.Context, userID, id int64, in PassInput) 
 		if err := in.dropRedundantRepeat(ctx, tx, entryID, id); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE passes SET season_work_id = ?, status = ?, ongoing = ?, started = ?, finished = ?,
-			score = ?, score_declined = ?, notes = ?, format = ?, service = ?, platform = ?, completion = ?, hours = ?, progress = ?, is_repeat = ?,
-			details = nullif(json_patch(coalesce(details, '{}'), ?), '{}'),
-			updated_at = `+nowSQL+` WHERE id = ?`,
+		var had sql.NullFloat64
+		if err := tx.QueryRowContext(ctx, `SELECT hours FROM passes WHERE id = ?`, id).Scan(&had); err != nil {
+			return err
+		}
+		typed := had.Float64 != in.Hours
+		steams, err := s.steamsHours(ctx, tx, userID, entryID, in)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE passes SET season_work_id = ?1, status = ?2, ongoing = ?3, started = ?4, finished = ?5,
+			score = ?6, score_declined = ?7, notes = ?8, format = ?9, service = ?10, platform = ?11, completion = ?12, hours = ?13, progress = ?14, is_repeat = ?15,
+			details = nullif(json_patch(coalesce(details, '{}'), ?16), '{}'), stopped_at = `+stoppedSQL+`,
+			hours_typed_at = CASE WHEN NOT ?18 THEN hours_typed_at WHEN NOT ?19 THEN `+nowSQL+` END, updated_at = `+nowSQL+` WHERE id = ?17`,
 			nullID(in.SeasonID), in.Status, boolInt(in.Ongoing), in.Started.Null(), in.Finished.Null(),
 			nullInt(in.Score), boolInt(in.ScoreDeclined), nullString(in.Notes), nullString(in.Format), nullString(in.Service), nullString(in.Platform),
 			nullString(in.Completion), nullFloat(in.Hours), nullString(in.Progress), boolInt(in.IsRepeat),
-			in.detailsPatch(), id); err != nil {
+			in.detailsPatch(), id, typed, steams); err != nil {
 			return err
 		}
-		if in.KeepCompanions {
-			return nil
+		if !in.KeepCompanions {
+			if err := setCompanions(ctx, tx, userID, id, in.Companions); err != nil {
+				return err
+			}
 		}
-		return setCompanions(ctx, tx, userID, id, in.Companions)
+		if typed {
+			if err := s.hoursTyped(ctx, tx, userID, entryID, id); err != nil {
+				return err
+			}
+		}
+		return s.playthroughChanged(ctx, tx, userID, entryID)
 	})
 }
+
+// stoppedSQL is passes.stopped_at as the status becomes ?2: when it
+// stopped being in progress, or NULL again.
+const stoppedSQL = `CASE WHEN ?2 = 'in_progress' THEN NULL WHEN status = 'in_progress' THEN ` + nowSQL + ` ELSE stopped_at END`
 
 // PreviousPass is the latest live pass of the same entry and season (or
 // of the whole show, for a season's pass) that comes before another, in the order the stats use (started, else
@@ -417,11 +452,14 @@ func (s *Store) loadCompanions(ctx context.Context, ps []Pass) error {
 
 func (s *Store) TrashPass(ctx context.Context, userID, id int64) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		if _, err := passEntry(ctx, tx, userID, id); err != nil {
+		entryID, err := passEntry(ctx, tx, userID, id)
+		if err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE passes SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+` WHERE id = ?`, id)
-		return err
+		if _, err := tx.ExecContext(ctx, `UPDATE passes SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+` WHERE id = ?`, id); err != nil {
+			return err
+		}
+		return s.playthroughChanged(ctx, tx, userID, entryID)
 	})
 }
 
@@ -432,11 +470,14 @@ func (s *Store) SetPassStatus(ctx context.Context, userID, id int64, status stri
 		return invalid("status", "error.status")
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		if _, err := passEntry(ctx, tx, userID, id); err != nil {
+		entryID, err := passEntry(ctx, tx, userID, id)
+		if err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE passes SET status = ?, ongoing = CASE WHEN ? = 'in_progress' THEN ongoing ELSE 0 END,
-			updated_at = `+nowSQL+` WHERE id = ?`, status, status, id)
-		return err
+		if _, err := tx.ExecContext(ctx, `UPDATE passes SET status = ?2, ongoing = CASE WHEN ?2 = 'in_progress' THEN ongoing ELSE 0 END,
+			stopped_at = `+stoppedSQL+`, updated_at = `+nowSQL+` WHERE id = ?1`, id, status); err != nil {
+			return err
+		}
+		return s.playthroughChanged(ctx, tx, userID, entryID)
 	})
 }

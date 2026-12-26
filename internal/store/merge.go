@@ -82,6 +82,7 @@ func mergeEntry(ctx context.Context, tx *sql.Tx, into, from int64) error {
 		`UPDATE OR IGNORE year_ranks SET entry_id = :into, updated_at = ` + nowSQL + ` WHERE entry_id = :from`,
 		`DELETE FROM year_ranks WHERE entry_id = :from`,
 		`UPDATE passes SET entry_id = :into, updated_at = ` + nowSQL + ` WHERE entry_id = :from`,
+		`UPDATE steam_playtime SET entry_id = :into, updated_at = ` + nowSQL + ` WHERE entry_id = :from`,
 		`UPDATE activity SET entry_id = :into, updated_at = ` + nowSQL + ` WHERE entry_id = :from`,
 		// A recommender both entries name is kept once, with the earliest
 		// date and every note (as MergePeople does), however many times

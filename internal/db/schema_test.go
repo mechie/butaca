@@ -62,6 +62,9 @@ func TestEveryTableHasAuditDecision(t *testing.T) {
 			continue
 		}
 		for _, op := range []string{"insert", "update", "delete"} {
+			if auditUpdatesOnly[table] && op != "update" {
+				continue
+			}
 			if n := scalar[int](t, db, `SELECT count(*) FROM sqlite_schema WHERE type = 'trigger' AND name = ?`, auditPrefix+table+"_"+op); n != 1 {
 				t.Errorf("table %s has no %s audit trigger", table, op)
 			}
@@ -293,6 +296,8 @@ func TestChangeLog(t *testing.T) {
 	// entry_id filled it in for the rows before.
 	mustExec(t, db, `UPDATE play_players SET score = coalesce(score, 0) + 1 WHERE rowid = (SELECT min(rowid) FROM play_players)`)
 	mustExec(t, db, `INSERT INTO year_ranks (user_id, year, entry_id, rank) SELECT user_id, 2998, id, 'a' FROM library_entries LIMIT 1`)
+	mustExec(t, db, `INSERT INTO steam_playtime (user_id, steam_id, app_id, minutes, since, seen_at) SELECT id, steam_id, 1, 5, '2026-01-01', '2026-01-02' FROM users WHERE id = 1;
+		UPDATE steam_playtime SET state = 'skipped', entry_id = (SELECT min(id) FROM library_entries WHERE user_id = 1)`)
 	for _, table := range slices.Sorted(maps.Keys(auditEntries)) {
 		if auditEntries[table] == "NULL" {
 			continue // kept out of the entry's history on purpose

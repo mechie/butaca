@@ -1,0 +1,29 @@
+{{define "heading"}}{{template "entry_heading" .}}{{end}}
+
+{{define "content"}}
+{{$d := .Data}}{{$o := $d.Offer}}
+<p class="muted">{{t "play.which_from" (runtime $o.Minutes) (date $o.Since)}}</p>
+<form method="post" action="/entries/{{pid $d.Entry.ID}}/play" class="stack" data-task="page">
+  {{with $d.Show}}<input type="hidden" name="show" value="{{.}}">{{end}}
+  <fieldset class="choices">
+    <legend class="sr">{{t "play.which"}}</legend>
+    {{range $i, $c := $d.Choices}}
+    <label class="card choice">
+      <input type="radio" name="to" value="{{pid .ID}}" required{{if or .Last (and (not $o.LastTo) (eq $i 0))}} checked{{end}}>
+      <span>{{if .Started}}{{t "play.started" (date .Started)}}{{else}}{{status .Status}}{{end}}</span>
+      <span class="num">{{with .Hours}}{{played .}} → {{end}}{{played .With}}</span>
+      {{if or .Companions .Last}}<span class="meta">{{with .Companions}}{{t "pass.with"}} {{range $j, $p := .}}{{if $j}}, {{end}}{{$p.Name}}{{end}}{{end}}{{if and .Companions .Last}} · {{end}}{{if .Last}}{{t "play.last_time"}}{{end}}</span>{{end}}
+    </label>
+    {{end}}
+    <label class="card choice">
+      <input type="radio" name="to" value="new">
+      <span>{{t "play.new"}}</span>
+      <span class="num">{{played $d.Hours}}</span>
+    </label>
+  </fieldset>
+  <div class="actions">
+    <button class="primary">{{t "play.add"}}</button>
+    <a class="button" href="{{$d.Back}}" data-leave>{{t "action.cancel"}}</a>
+  </div>
+</form>
+{{end}}

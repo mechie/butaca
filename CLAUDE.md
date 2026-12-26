@@ -28,7 +28,8 @@ Where things live that the package names don't say:
 - The demo site (`make site`, `site/`) runs the app in a browser's
   service worker: `cmd/butaca-wasm` on `internal/demosite`
   (`docs/development.md`, "The demo site").
-- The inbox (`internal/web/inbox.go`) holds untracked Steam games, new
+- The inbox (`internal/web/inbox.go`) holds Steam play to place
+  (`internal/store/steam_play.go`), untracked Steam games, new
   seasons of finished shows (`store.NewSeasons`) and new entries in
   followed series (`store.NewInSeries`).
 

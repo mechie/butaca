@@ -601,3 +601,38 @@ URL, Value, Meta, and bar's N, Max, Track, Class */}}
   {{- with .Meta}}<p class="meta" data-hook="meta">{{.}}</p>{{end}}
 </li>
 {{end}}
+
+{{/* The answers to a playOffer: where the play goes. dict: Offer, Show
+   (the inbox tab it's on; "": the game's page) */}}
+{{define "play_actions"}}{{$o := .Offer}}{{$kind := $o.Kind}}
+<div class="actions">
+  {{if eq $kind "none"}}
+  <form method="post" action="/inbox/steam/{{$o.AppID}}/track">
+    <button class="small primary" name="then" value="start">{{t "steam.track_start"}}</button>
+    <button class="small" name="then" value="done">{{t "steam.track_done"}}</button>
+  </form>
+  {{else if eq $kind "choose"}}
+  <a class="button small primary" href="/entries/{{pid $o.EntryID}}/play{{with .Show}}?show={{.}}{{end}}">{{t "play.choose"}}</a>
+  {{else}}
+  <form method="post" action="/entries/{{pid $o.EntryID}}/play">
+    {{with .Show}}<input type="hidden" name="show" value="{{.}}">{{end}}
+    {{if eq $kind "paused"}}<button class="small primary" name="resume" value="{{pid $o.Pass.ID}}">{{t "play.resume"}}</button>
+    <button class="small" name="to" value="{{pid $o.Pass.ID}}">{{t "play.just_add"}}</button>
+    {{else if eq $kind "mark"}}<button class="small primary" name="to" value="{{pid $o.Pass.ID}}">{{t "play.add_to_it"}}</button>
+    {{else if eq $kind "other"}}<button class="small primary" name="to" value="new">{{t "play.new"}}</button>
+    {{else}}<button class="small primary" name="to" value="new">{{t "play.again"}}</button>
+    {{if $o.Pass.ID}}<button class="small" name="to" value="{{pid $o.Pass.ID}}">{{t "play.add_last"}}</button>{{end}}{{end}}
+  </form>
+  {{end}}
+  <details class="row-menu" data-hook="row-menu">
+    <summary aria-label="{{t "backlog.actions" $o.Title}}">{{icon "more"}}</summary>
+    <div class="pop">
+      <form method="post" action="/entries/{{pid $o.EntryID}}/play">
+        {{with .Show}}<input type="hidden" name="show" value="{{.}}">{{end}}
+        {{if eq $kind "paused" "mark"}}<button name="to" value="new">{{t "play.new"}}</button>{{end}}
+        <button name="to" value="skip">{{t "inbox.skip"}}</button>
+      </form>
+    </div>
+  </details>
+</div>
+{{end}}

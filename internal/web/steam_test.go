@@ -204,13 +204,13 @@ func TestSteamInbox(t *testing.T) {
 
 	// Matched: the IGDB game, on to the log sheet with Steam's hours.
 	to := c.post("/inbox/steam/10/track", form("then", "start", "show", "played"))
-	if !strings.HasPrefix(to, "/entries/") || !strings.HasSuffix(to, "/start?hours=12.6&platform=PC&service=steam&steam=10") {
+	if !strings.HasPrefix(to, "/entries/") || !strings.HasSuffix(to, "/start?hours=12.57&platform=PC&service=steam&steam=10") {
 		t.Fatalf("track went to %q", to)
 	}
 	sheet := c.get(to)
-	contains(t, "log sheet", sheet, `name="hours" value="12.6"`, `name="platform" value="PC" list="platforms"`,
+	contains(t, "log sheet", sheet, `name="hours" value="12.57"`, `name="platform" value="PC" list="platforms"`,
 		`name="service" value="steam" checked`)
-	entry := strings.TrimSuffix(to, "/start?hours=12.6&platform=PC&service=steam&steam=10")
+	entry := strings.TrimSuffix(to, "/start?hours=12.57&platform=PC&service=steam&steam=10")
 	// Started on the day of the first achievement; 100% is for a finish.
 	contains(t, "log sheet", sheet, `name="started_y" value="2026"`, `name="started_d" value="14"`, "Inferred from your first achievement")
 	lacks(t, "log sheet", sheet, "checked><span>Today", `name="started_today" value="1" data-today="2026-10-24" checked`, "achievements unlocked")

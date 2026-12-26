@@ -69,6 +69,7 @@ var pageData = map[string]reflect.Type{
 	"message":        reflect.TypeFor[messageData](),
 	"pass_form":      reflect.TypeFor[*passData](),
 	"pass_split":     reflect.TypeFor[splitData](),
+	"play_choose":    reflect.TypeFor[playChooserData](),
 	"people":         reflect.TypeFor[peopleData](),
 	"person":         reflect.TypeFor[*personData](),
 	"person_new":     nil,

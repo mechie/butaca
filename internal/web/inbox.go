@@ -51,12 +51,14 @@ type seriesRow struct {
 }
 
 // inboxData is the inbox on one Filter: new seasons Out and Coming, new
-// entries in followed Series, and Steam Games; Counts by tab, and All,
+// entries in followed Series, Steam play that waits and Steam Games; Counts by tab, and All,
 // how many of each the All tab shows the start of.
 type inboxData struct {
 	Filter               string
 	Out, Coming          []newSeasonsRow
 	Series, SeriesComing []seriesRow
+	Again                []playOffer // Steam play to place
+	Unlogged             []playOffer // Steam play of games with no playthrough
 	Games                []steamRow
 	Query                string // a Steam tab's search
 	Grow                 growth // a Steam tab's rows
@@ -141,27 +143,51 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 			games = append(games, steamRow{SteamGame: g, Played: s.localDay(r, g.LastPlayed)})
 		}
 	}
+	var again, unlogged []playOffer
+	offers, err := s.playOffers(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	for _, o := range offers {
+		if o.Kind == store.PlayNone {
+			unlogged = append(unlogged, o)
+		} else {
+			again = append(again, o)
+		}
+	}
+	played := st.Summary.Counts[store.SteamPlayed] + len(offers)
 	counts := map[string]int{
-		inboxSeasons: len(out) + len(series),
-		inboxComing:  len(coming) + len(seriesComing),
-		"steam":      st.Summary.Counts[store.SteamPlayed],
+		inboxSeasons:      len(out) + len(series),
+		inboxComing:       len(coming) + len(seriesComing),
+		"steam":           played,
+		store.SteamPlayed: played,
 	}
 	// Each tab shows its own; All shows the start of each section.
-	all := map[string]int{"Out": len(out), "Series": len(series), "Games": len(games), "Coming": len(coming) + len(seriesComing)}
+	all := map[string]int{"Out": len(out), "Series": len(series), "Again": len(again), "Steam": counts["steam"] - len(again), "Coming": len(coming) + len(seriesComing)}
 	switch {
 	case filter == inboxAll:
-		out, series, games = head(out, inboxPreview), head(series, inboxPreview), head(games, inboxPreview)
+		out, series, again = head(out, inboxPreview), head(series, inboxPreview), head(again, inboxPreview)
+		unlogged = head(unlogged, inboxPreview)
+		games = head(games, inboxPreview-len(unlogged))
 		coming = head(coming, inboxPreview)
 		seriesComing = head(seriesComing, inboxPreview-len(coming))
 	case filter == inboxSeasons:
-		coming, seriesComing = nil, nil
+		coming, seriesComing, again, unlogged = nil, nil, nil, nil
 	case filter == inboxComing:
-		out, series = nil, nil
+		out, series, again, unlogged = nil, nil, nil, nil
 	default:
 		out, series, coming, seriesComing = nil, nil, nil, nil
+		if query != "" {
+			other := func(o playOffer) bool { return !nameHolds(o.Title, query) }
+			again, unlogged = slices.DeleteFunc(again, other), slices.DeleteFunc(unlogged, other)
+		}
+		if filter != store.SteamPlayed {
+			again, unlogged = nil, nil
+		}
 	}
 	p := &page{Title: "inbox.title", Data: inboxData{
-		Filter: filter, Out: out, Coming: coming, Games: games, Query: query, Grow: grow, Series: series, SeriesComing: seriesComing,
+		Filter: filter, Out: out, Coming: coming, Again: again, Unlogged: unlogged, Games: games, Query: query, Grow: grow, Series: series, SeriesComing: seriesComing,
 		HasSteam: hasSteam, Steam: st, Back: inboxURL(filter), Counts: counts, All: all,
 		IGDB: s.source("igdb") != nil, SteamFilters: steamFilters,
 	}}

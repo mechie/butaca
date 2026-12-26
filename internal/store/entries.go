@@ -143,8 +143,10 @@ func (s *Store) AddEntry(ctx context.Context, userID int64, n NewEntry) (int64, 
 		if err != nil {
 			return err
 		}
-		id, err = res.LastInsertId()
-		return err
+		if id, err = res.LastInsertId(); err != nil || !n.Backlog {
+			return err
+		}
+		return playForLater(ctx, tx, userID, id)
 	})
 	return id, err
 }

@@ -111,7 +111,14 @@ func (s *Store) Restore(ctx context.Context, userID int64, kind string, id int64
 		if err != nil {
 			return err
 		}
-		return backFromTrash(ctx, tx, k.table, id, invalid("restore", "error.restore_duplicate"))
+		if err := backFromTrash(ctx, tx, k.table, id, invalid("restore", "error.restore_duplicate")); err != nil || kind != "pass" {
+			return err
+		}
+		entryID, err := passEntry(ctx, tx, userID, id)
+		if err != nil {
+			return err
+		}
+		return s.playthroughChanged(ctx, tx, userID, entryID)
 	})
 }
 

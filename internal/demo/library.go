@@ -511,10 +511,22 @@ func (sd *seeder) games() {
 	lantern, _ := sd.catalog(igdbGame{ID: 9910003, Name: "Lantern Market", Released: fmt.Sprintf("%d-02-02", y(1)), Steam: 3910003,
 		Platforms: [][2]string{pc}, Summary: "Run a night market stall in a city of paper lanterns."}.work(), false)
 	// Under way with someone, and scored already: the done sheet shows both.
-	sd.pass(lantern, store.PassInput{Status: "in_progress", Started: sd.day(45), Hours: 12, Service: "steam", Platform: "PC", Score: 8, Companions: []string{"Alex"}})
+	sd.pass(lantern, store.PassInput{Status: "in_progress", Started: sd.day(45), Service: "steam", Platform: "PC", Score: 8, Companions: []string{"Alex"}})
 	pastures, _ := sd.catalog(igdbGame{ID: 9910004, Name: "Endless Pastures", Released: fmt.Sprintf("%d-06-15", y(5)), Steam: 3910004,
 		Platforms: [][2]string{pc}, Summary: "A farming game with no ending and no hurry."}.work(), false)
 	sd.pass(pastures, store.PassInput{Status: "done", Started: sd.day(700), Finished: sd.day(520), Score: 7, Completion: "endless", Hours: 130, Service: "gog", Platform: "PC"})
+	paused := sd.pass(pastures, store.PassInput{Status: "in_progress", Started: sd.day(210), Hours: 9, Service: "steam", Platform: "PC"})
+	sd.do("pausing a playthrough months ago", func() error {
+		_, err := sd.s.DB.ExecContext(sd.ctx, `UPDATE passes SET status = 'paused', stopped_at = ? WHERE id = ?`, db.Time(sd.now.AddDate(0, 0, -160)), paused)
+		return err
+	})
+	var depot int64
+	sd.do("adding a game of one's own from Steam", func() (err error) {
+		depot, err = sd.s.AddEntry(sd.ctx, sd.u, store.NewEntry{Type: "game", Title: "Harbor Tram Depot", ExternalIDs: map[string]any{"steam": "3910016"}})
+		return err
+	})
+	sd.pass(depot, store.PassInput{Status: "in_progress", Started: sd.day(60), Hours: 14, Service: "steam", Platform: "PC", Companions: []string{"Alex"}})
+	sd.pass(depot, store.PassInput{Status: "in_progress", Started: sd.day(25), Hours: 6, Service: "steam", Platform: "PC"})
 	// Played, and never logged: Library health says so.
 	sd.catalog(igdbGame{ID: 9910007, Name: "Copper Canyon Line", Released: fmt.Sprintf("%d-10-03", y(4)), Steam: 3910007,
 		Platforms: [][2]string{pc}, Summary: "Run the last railway through the canyon, one stubborn engine at a time."}.work(), false)

@@ -65,6 +65,7 @@ type entryData struct {
 	ActiveCount     int
 	Finished        bool // whether starting now would be a repeat
 	Achievements    *achievementsView
+	Play            *playOffer // Steam play waiting for an answer
 }
 
 // entryPage gathers what an entry's page shows.
@@ -165,14 +166,23 @@ func (s *server) entryPage(r *http.Request, id int64) (*entryData, error) {
 	}
 	seasons := seasonsOf(e.Seasons, passes, fuzzy.DayOf(s.today(r)))
 	var achievements *achievementsView
+	var play *playOffer
 	if e.Work.Type == "game" {
 		if achievements, err = s.achievements(r, id); err != nil {
 			return nil, err
 		}
+		o, waits, err := s.store.SteamPlayOffer(ctx, u, id)
+		if err != nil {
+			return nil, err
+		}
+		if waits {
+			v := s.playOfferOf(r, o, e)
+			play = &v
+		}
 	}
 	return &entryData{
-		Achievements: achievements,
-		RefreshFrom:  refreshFrom, Fetched: fetched, Rematch: s.canRematch(e.Work),
+		Achievements: achievements, Play: play,
+		RefreshFrom: refreshFrom, Fetched: fetched, Rematch: s.canRematch(e.Work),
 		Collections: collections, MyCollections: mine, MyTags: myTags,
 		Entry: e, Passes: passes, Activity: activity, Recommendations: recs, Tags: tags,
 		Seasons: seasons, SeasonsOut: seasonsOut(seasons), Whole: wholeShowOf(passes), Walking: walking, People: names, Row: row,
