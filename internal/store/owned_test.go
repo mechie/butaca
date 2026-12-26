@@ -440,7 +440,8 @@ func TestFillStoresPhysical(t *testing.T) {
 	ticked := ownGame(t, s, u, "A", "")
 	sw := "Switch"
 	check(t, s.SetOwned(ctx, u, ticked, OwnedEdit{Add: []string{ServicePhysical}, Platform: &sw}))
-	want[add(ticked, "", "PC")] = ""
+	pc := add(ticked, "", "PC") // can't be
+	want[pc] = ""
 	want[add(ticked, "", "switch")] = ServicePhysical
 	want[add(ticked, "", "")] = ServicePhysical
 
@@ -473,6 +474,9 @@ func TestFillStoresPhysical(t *testing.T) {
 	check(t, err)
 	if i := slices.IndexFunc(list, func(p StorelessPass) bool { return p.PassID == newer }); i < 0 || !slices.Equal(list[i].Stores, []string{ServicePhysical}) {
 		t.Errorf("a PS5's playthrough isn't asked about: %+v", list)
+	}
+	if slices.ContainsFunc(list, func(p StorelessPass) bool { return p.PassID == pc }) {
+		t.Error("a PC's playthrough may have been on a Switch cartridge")
 	}
 	if o := must[[]Owned](t)(s.OwnedOn(ctx, u, played)); len(o) != 1 || o[0].Platform != "PS4" {
 		t.Errorf("owned %+v", o)
