@@ -530,6 +530,13 @@ func (sd *seeder) games() {
 	// Played, and never logged: Library health says so.
 	sd.catalog(igdbGame{ID: 9910007, Name: "Copper Canyon Line", Released: fmt.Sprintf("%d-10-03", y(4)), Steam: 3910007,
 		Platforms: [][2]string{pc}, Summary: "Run the last railway through the canyon, one stubborn engine at a time."}.work(), false)
+	// Logged with no hours or dates, which Steam knows; one with a long break.
+	moth, _ := sd.catalog(igdbGame{ID: 9910017, Name: "Moth Hotel", Released: fmt.Sprintf("%d-02-20", y(3)), Steam: 3910017,
+		Platforms: [][2]string{pc}, Summary: "Check in at dusk, and mind the lamps."}.work(), false)
+	sd.pass(moth, store.PassInput{Status: "done", Score: 8})
+	tin, _ := sd.catalog(igdbGame{ID: 9910018, Name: "Brass Orchard", Released: fmt.Sprintf("%d-05-08", y(2)), Steam: 3910018,
+		Platforms: [][2]string{pc}, Summary: "Keep a rusting hillside in bloom."}.work(), false)
+	sd.pass(tin, store.PassInput{Status: "done", Score: 7, Platform: "PC"})
 	sd.tag(orbit, "cosy")
 	sd.tag(lantern, "cosy")
 	sd.tag(pastures, "cosy")

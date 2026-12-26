@@ -1,0 +1,30 @@
+{{define "heading"}}{{template "entry_heading" .}}{{end}}
+
+{{define "content"}}
+{{$d := .Data}}{{$x := $d.Split}}
+{{$from := $x.Yours.From}}{{$to := $x.New.To}}{{if $x.NewFirst}}{{$from = $x.New.From}}{{$to = $x.Yours.To}}{{end}}
+<div class="card play-split">
+  <p class="split-head"><span>{{date $from}} – {{date $to}}</span><span class="num">{{played $x.Hours}}</span></p>
+  <svg class="split-months" viewBox="0 0 {{$d.Width}} 60" preserveAspectRatio="none" shape-rendering="crispEdges" role="img" aria-label="{{t "play.split_months" (date $from) (date $to)}}">
+    {{- range $d.Bars}}<rect x="{{.X}}" y="{{.Y}}" width="22" height="{{.Height}}"{{if .New}} class="new"{{end}}/>{{end}}</svg>
+</div>
+{{template "split_part" dict "Name" (t "play.split_yours") "Part" $x.Yours "Keeps" true}}
+{{template "split_part" dict "Name" (t "play.new") "Part" $x.New "New" true}}
+<form method="post" action="/entries/{{pid $d.Entry.ID}}/split" data-task="page">
+  <input type="hidden" name="shown" value="{{$x.Shown}}">
+  <div class="actions">
+    <button class="primary">{{t "play.split_do"}}</button>
+    <a class="button" href="/health?show=split" data-leave>{{t "action.cancel"}}</a>
+  </div>
+</form>
+{{end}}
+
+{{/* One of the two playthroughs a split makes. dict: Name, Part, New,
+Keeps (it keeps the score and notes) */}}
+{{define "split_part"}}
+<div class="card split-part{{if .New}} new{{end}}">
+  <span class="swatch" aria-hidden="true"></span>
+  <strong>{{.Name}}</strong><strong class="num">{{played .Part.Hours}}</strong>
+  <span class="meta">{{date .Part.From}}{{if ne .Part.From .Part.To}} – {{date .Part.To}}{{end}}{{if .Keeps}} · {{t "play.split_keeps"}}{{end}}</span>
+</div>
+{{end}}

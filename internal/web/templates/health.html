@@ -125,6 +125,61 @@
   {{end}}
 </ul>
 {{end}}
+{{with index $d.Steam "playtime"}}
+{{if not $d.Show}}{{template "health_head" dict "Check" "playtime" "Data" $d}}{{end}}
+{{if and $d.Fill (not $d.Dismissed) (not $d.Grow.From)}}
+<form class="card health-fill" method="post" action="/health/hours">
+  {{with $d.Show}}<input type="hidden" name="show" value="{{.}}"><input type="hidden" name="n" value="{{$d.Grow.Shown}}">{{end}}
+  <span><strong>{{tn "health.fill" $d.Fill}}</strong>{{if not $d.Show}}<a href="/health?show=playtime">{{t "health.fill_see"}}</a>{{end}}</span>
+  <button class="small primary">{{t "health.fill_all"}}</button>
+</form>
+{{end}}
+<ul class="rows health">
+  {{range .}}{{$id := printf "health-playtime-%s" (pid .ID)}}
+  <li class="row">
+    {{template "health_game" dict "Game" . "ID" $id "Meta" (printf "%s · %s" (t "health.steam_hours" (played .Steam)) (or (and .Logged (t "health.logged_hours" (played .Logged))) (and .OnSteam (t "health.no_hours")) (t "health.not_on_steam")))}}
+    <span class="trail">
+      <a class="button small" href="/entries/{{pid .ID}}" aria-describedby="{{$id}}">{{t "health.open"}}</a>
+      {{template "health_menu" dict "Check" "playtime" "A" .ID "Title" .Work.Shown "Data" $d}}
+    </span>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+{{with index $d.Steam "steam_dates"}}
+{{if not $d.Show}}{{template "health_head" dict "Check" "steam_dates" "Data" $d}}{{end}}
+<ul class="rows health">
+  {{range .}}{{$id := printf "health-steam-dates-%s" (pid .ID)}}
+  {{$started := ""}}{{with .Dates.Started}}{{$started = t "pass.started_on" (date .)}}{{end}}
+  {{$finished := ""}}{{with .Dates.Finished}}{{$finished = t "health.finished" (date .)}}{{end}}
+  <li class="row">
+    {{template "health_game" dict "Game" . "ID" $id "Meta" (or $started $finished) "More" (and $started $finished)}}
+    <span class="trail">
+      {{if not $d.Dismissed}}<form method="post" action="/entries/{{pid .ID}}/steam-dates">
+        {{with $d.Show}}<input type="hidden" name="show" value="{{.}}"><input type="hidden" name="n" value="{{$d.Grow.Shown}}">{{end}}
+        <input type="hidden" name="started" value="{{.Dates.Started}}"><input type="hidden" name="finished" value="{{.Dates.Finished}}">
+        <button class="small" aria-describedby="{{$id}}">{{t "health.fill_in"}}</button>
+      </form>{{end}}
+      {{template "health_menu" dict "Check" "steam_dates" "A" .ID "Title" .Work.Shown "Data" $d}}
+    </span>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+{{with index $d.Steam "split"}}
+{{if not $d.Show}}{{template "health_head" dict "Check" "split" "Data" $d}}{{end}}
+<ul class="rows health">
+  {{range .}}{{$id := printf "health-split-%s" (pid .ID)}}{{$first := .Split.Yours}}{{$then := .Split.New}}{{if .Split.NewFirst}}{{$first = .Split.New}}{{$then = .Split.Yours}}{{end}}
+  <li class="row">
+    {{template "health_game" dict "Game" . "ID" $id "Meta" (t "health.break" (date $first.To) (date $then.From))}}
+    <span class="trail">
+      {{if not $d.Dismissed}}<a class="button small" href="/entries/{{pid .ID}}/split" aria-describedby="{{$id}}">{{t "play.split_do"}}</a>{{end}}
+      {{template "health_menu" dict "Check" "split" "A" .ID "Title" .Work.Shown "Data" $d}}
+    </span>
+  </li>
+  {{end}}
+</ul>
+{{end}}
 {{if $d.Show}}{{template "grow" $d.Grow}}{{end}}
 </div>
 {{else if $d.Dismissed}}{{template "empty" dict "Text" (t "health.dismissed.empty")}}
@@ -139,6 +194,15 @@ and what it looks for. dict: Check, Data (the page's) */}}
   {{- $n := index (or (and $d.Dismissed $d.Gone) $d.Counts) .Check}}{{if and (not $d.Show) (gt $n $d.Shown)}}<a href="/health?show={{.Check}}{{if $d.Dismissed}}&amp;dismissed=1{{end}}">{{t "home.see_all" $n}}</a>{{end}}</div>
 <p class="muted">{{t (printf "health.note.%s" .Check)}}</p>
 {{end}}
+
+{{/* A game's cover, title and what a check says of it. dict: Game, ID,
+Meta, More (a second line) */}}
+{{define "health_game"}}{{template "thumb" dict "Cover" .Game.Work.CoverPath "Type" "game" "Title" .Game.Work.Shown}}
+    <span class="row-main">
+      <a class="title" data-hook="title" id="{{.ID}}" href="/entries/{{pid .Game.ID}}">{{.Game.Work.Shown}}</a>
+      <span class="meta">{{.Meta}}</span>
+      {{- with .More}}<span class="meta">{{.}}</span>{{end}}
+    </span>{{end}}
 
 {{/* A row's ⋯: say its problem isn't one, or, listing those, show it
 again. dict: Check, A and B (its subject: the one, or the pair's two),

@@ -39,8 +39,8 @@ const minPlayOffer = 10
 
 // steamPass is a playthrough, as deciding where play goes needs it.
 type steamPass struct {
-	id                        int64
-	status, service           string
+	id, entry                 int64
+	status, service, platform string
 	hours                     float64
 	repeat                    bool
 	started, finished         fuzzy.Date
@@ -183,10 +183,16 @@ func openStretches(ctx context.Context, q querier, userID int64) (map[int64][]st
 }
 
 func steamPasses(ctx context.Context, q querier, entryID int64) ([]steamPass, error) {
+	return steamPassesOf(ctx, q, `p.entry_id = ?`, entryID)
+}
+
+// steamPassesOf reads the live playthroughs matching where, a constant
+// condition on p, latest first.
+func steamPassesOf(ctx context.Context, q querier, where string, arg int64) ([]steamPass, error) {
 	return queryList(ctx, q, func(r scanner) (steamPass, error) {
 		var p steamPass
 		var started, finished, created, stopped, typed string
-		if err := r.Scan(&p.id, &p.status, &p.service, &p.hours, &p.repeat, &started, &finished, &created, &stopped, &typed, &p.stretches); err != nil {
+		if err := r.Scan(&p.id, &p.entry, &p.status, &p.service, &p.platform, &p.hours, &p.repeat, &started, &finished, &created, &stopped, &typed, &p.stretches); err != nil {
 			return p, err
 		}
 		p.started, p.finished = fuzzy.Date(started), fuzzy.Date(finished)
@@ -203,10 +209,10 @@ func steamPasses(ctx context.Context, q querier, entryID int64) ([]steamPass, er
 			}
 		}
 		return p, nil
-	}, `SELECT p.id, p.status, coalesce(p.service, ''), coalesce(p.hours, 0), p.is_repeat, coalesce(p.started, ''), coalesce(p.finished, ''),
+	}, `SELECT p.id, p.entry_id, p.status, coalesce(p.service, ''), coalesce(p.platform, ''), coalesce(p.hours, 0), p.is_repeat, coalesce(p.started, ''), coalesce(p.finished, ''),
 			p.created_at, coalesce(p.stopped_at, ''), coalesce(p.hours_typed_at, ''),
 			EXISTS (SELECT 1 FROM steam_playtime t WHERE t.pass_id = p.id)
-		FROM passes p WHERE p.entry_id = ? AND p.deleted_at IS NULL`+passOrder, entryID)
+		FROM passes p WHERE `+where+` AND p.deleted_at IS NULL`+passOrder, arg)
 }
 
 // addMinutes adds minutes to hours, which keep two decimals: enough to
@@ -688,6 +694,9 @@ func (s *Store) NewSteamPlaythrough(ctx context.Context, userID, entryID int64, 
 		var err error
 		if id, err = s.addPass(ctx, tx, userID, entryID, PassInput{Status: "in_progress", Started: started,
 			Service: ServiceSteam, Platform: SteamPlatform, Hours: exactHours(minutes)}, false); err != nil {
+			return err
+		}
+		if err := offBacklog(ctx, tx, entryID); err != nil {
 			return err
 		}
 		for _, x := range open {

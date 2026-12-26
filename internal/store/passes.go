@@ -171,13 +171,16 @@ func (s *Store) AddPass(ctx context.Context, userID, entryID int64, in PassInput
 		if id, err = s.addPass(ctx, tx, userID, entryID, in, !steams); err != nil {
 			return err
 		}
+		if err := offBacklog(ctx, tx, entryID); err != nil {
+			return err
+		}
 		return s.playLogged(ctx, tx, userID, entryID, id)
 	})
 	return id, err
 }
 
-// addPass is AddPass but for the Steam play that waits; typed says whether
-// the user gave its hours.
+// addPass is AddPass but for the backlog and the Steam play that waits;
+// typed says whether the user gave its hours.
 func (s *Store) addPass(ctx context.Context, tx *sql.Tx, userID, entryID int64, in PassInput, typed bool) (int64, error) {
 	workID, _, err := entryWork(ctx, tx, userID, entryID)
 	if err != nil {
@@ -203,12 +206,13 @@ func (s *Store) addPass(ctx context.Context, tx *sql.Tx, userID, entryID int64, 
 	if err != nil {
 		return 0, err
 	}
-	if err := setCompanions(ctx, tx, userID, id, in.Companions); err != nil {
-		return 0, err
-	}
-	_, err = tx.ExecContext(ctx, `UPDATE library_entries SET in_backlog = 0, backlog_rank = NULL, updated_at = `+nowSQL+`
+	return id, setCompanions(ctx, tx, userID, id, in.Companions)
+}
+
+func offBacklog(ctx context.Context, tx *sql.Tx, entryID int64) error {
+	_, err := tx.ExecContext(ctx, `UPDATE library_entries SET in_backlog = 0, backlog_rank = NULL, updated_at = `+nowSQL+`
 			WHERE id = ? AND in_backlog = 1`, entryID)
-	return id, err
+	return err
 }
 
 func (s *Store) UpdatePass(ctx context.Context, userID, id int64, in PassInput) error {

@@ -41,6 +41,8 @@ type healthData struct {
 	Covers    []store.Entry
 	Unmarked  []store.UnmarkedGame
 	Unlogged  []unloggedRow
+	Steam     map[string][]store.HealthGame // by check
+	Fill      int                           // playthroughs "Fill in all" would fill in
 	Grow      growth
 }
 
@@ -140,6 +142,16 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 		d.Unlogged = append(d.Unlogged, unloggedRow{g, s.localDay(r, g.LastPlayed)})
 	}
 
+	steam, err := s.store.SteamHealth(ctx, u, gone, win)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	for check, n := range steam.Count {
+		count(check, n)
+	}
+	d.Steam, d.Fill = steam.Games, steam.Fill
+
 	for _, c := range d.Checks {
 		d.Total += d.Counts[c]
 		d.GoneTotal += d.Gone[c]
@@ -174,6 +186,7 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 		if show != store.HealthUnlogged {
 			d.Unlogged = nil
 		}
+		d.Steam = map[string][]store.HealthGame{show: d.Steam[show]}
 		d.Grow = s.grown(g, shown[show], "/health", healthQuery(show, gone))
 	}
 	s.render(w, r, http.StatusOK, "health", "more", "health.title", d)

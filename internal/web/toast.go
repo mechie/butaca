@@ -18,22 +18,24 @@ type toast struct {
 	Msg     string // message ID, with the title as its argument
 	Title   string
 	Summary string // what came of it, already in the user's language
-	// Entry and the changes From–To in its history are what Undo
-	// reverses; no Entry, no Undo.
+	// From–To are the changes Undo reverses, in Entry's history or, with
+	// no Entry, in several; no From, no Undo.
 	Entry, From, To int64
 }
 
 const toastCookie = "toast"
 
-var toastMessages = []string{"toast.done", "toast.moved", "toast.played", "toast.split", "toast.rematched", "toast.backlogged", "toast.added", "toast.skipped", "toast.series_skipped", "toast.unfollowed", "toast.refreshed", "toast.refresh_same", "toast.refresh_failed", "toast.refresh_gone", "toast.merged_person", "toast.merged_entry", "toast.recommended_already", "toast.collection_new", "toast.collected", "toast.collected_already", "toast.already_have", "toast.removed", "toast.untagged", "toast.still", "toast.still_counted", "toast.followed", "toast.imported", "toast.health_dismissed", "toast.health_restored", "toast.play_added", "toast.play_new", "toast.play_skipped"}
+var toastMessages = []string{"toast.done", "toast.moved", "toast.played", "toast.split", "toast.rematched", "toast.backlogged", "toast.added", "toast.skipped", "toast.series_skipped", "toast.unfollowed", "toast.refreshed", "toast.refresh_same", "toast.refresh_failed", "toast.refresh_gone", "toast.merged_person", "toast.merged_entry", "toast.recommended_already", "toast.collection_new", "toast.collected", "toast.collected_already", "toast.already_have", "toast.removed", "toast.untagged", "toast.still", "toast.still_counted", "toast.followed", "toast.imported", "toast.health_dismissed", "toast.health_restored", "toast.play_added", "toast.play_new", "toast.play_skipped", "toast.hours_filled", "toast.steam_dates", "toast.play_split", "toast.steam_changed"}
 
 func (s *server) setToast(w http.ResponseWriter, t toast) {
 	v := url.Values{"m": {t.Msg}, "t": {t.Title}}
 	if t.Summary != "" {
 		v.Set("s", t.Summary)
 	}
-	if t.Entry != 0 {
-		v.Set("e", s.IDs.Encode(t.Entry))
+	if t.From != 0 {
+		if t.Entry != 0 {
+			v.Set("e", s.IDs.Encode(t.Entry))
+		}
 		v.Set("f", s.IDs.Encode(t.From))
 		v.Set("to", s.IDs.Encode(t.To))
 	}
