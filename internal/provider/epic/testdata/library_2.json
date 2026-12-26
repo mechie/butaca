@@ -1,0 +1,95 @@
+{
+  "responseMetadata": {
+    "stateToken": "00000000-0000-4000-8000-000000000001"
+  },
+  "records": [
+    {
+      "namespace": "tide",
+      "catalogItemId": "item-tide",
+      "appName": "Barnacle",
+      "productId": "p-tide",
+      "sandboxName": "Live",
+      "sandboxType": "PUBLIC",
+      "recordType": "APPLICATION",
+      "acquisitionDate": "2025-03-04T17:20:11.120Z",
+      "dependencies": []
+    },
+    {
+      "namespace": "tide",
+      "catalogItemId": "item-tide",
+      "appName": "BarnacleMac",
+      "productId": "p-tide",
+      "sandboxName": "Live",
+      "sandboxType": "PUBLIC",
+      "recordType": "APPLICATION",
+      "acquisitionDate": "2025-03-04T17:20:11.120Z",
+      "dependencies": []
+    },
+    {
+      "namespace": "kart",
+      "catalogItemId": "item-kart",
+      "appName": "Pinion",
+      "productId": "p-kart",
+      "sandboxName": "Live",
+      "sandboxType": "PUBLIC",
+      "recordType": "APPLICATION",
+      "acquisitionDate": "2025-03-04T17:20:11.120Z",
+      "dependencies": []
+    },
+    {
+      "namespace": "forge",
+      "catalogItemId": "item-forge",
+      "appName": "Anvil",
+      "productId": "p-forge",
+      "sandboxName": "Live",
+      "sandboxType": "PUBLIC",
+      "recordType": "APPLICATION",
+      "acquisitionDate": "2025-03-04T17:20:11.120Z",
+      "dependencies": []
+    },
+    {
+      "namespace": "gone",
+      "catalogItemId": "item-gone",
+      "appName": "Vanished",
+      "productId": "p-gone",
+      "sandboxName": "Live",
+      "sandboxType": "PUBLIC",
+      "recordType": "APPLICATION",
+      "acquisitionDate": "2025-03-04T17:20:11.120Z",
+      "dependencies": []
+    },
+    {
+      "namespace": "arena",
+      "catalogItemId": "item-arena",
+      "appName": "Arena",
+      "productId": "p-arena",
+      "sandboxName": "Live",
+      "sandboxType": "PUBLIC",
+      "recordType": "APPLICATION",
+      "acquisitionDate": "2025-03-04T17:20:11.120Z",
+      "dependencies": []
+    },
+    {
+      "namespace": "arena",
+      "catalogItemId": "item-arena-race",
+      "appName": "ArenaRace",
+      "productId": "p-arena",
+      "sandboxName": "Live",
+      "sandboxType": "PUBLIC",
+      "recordType": "APPLICATION",
+      "acquisitionDate": "2025-03-04T17:20:11.120Z",
+      "dependencies": []
+    },
+    {
+      "namespace": "moss",
+      "catalogItemId": "item-moss-demo",
+      "appName": "FernDemo",
+      "productId": "p-moss",
+      "sandboxName": "Live",
+      "sandboxType": "PUBLIC",
+      "recordType": "APPLICATION",
+      "acquisitionDate": "2025-03-04T17:20:11.120Z",
+      "dependencies": []
+    }
+  ]
+}

@@ -1,0 +1,271 @@
+{
+  "item-tide": {
+    "id": "item-tide",
+    "title": "Tidebreaker™ ",
+    "description": "Tidebreaker™ ",
+    "keyImages": [
+      {
+        "type": "DieselGameBoxTall",
+        "url": "https://cdn1.epicgames.com/tide/item/tall-1200x1600",
+        "width": 1200,
+        "height": 1600
+      }
+    ],
+    "categories": [
+      {
+        "path": "public"
+      },
+      {
+        "path": "games"
+      },
+      {
+        "path": "applications"
+      }
+    ],
+    "namespace": "tide",
+    "status": "ACTIVE",
+    "customAttributes": {},
+    "entitlementType": "EXECUTABLE",
+    "itemType": "DURABLE",
+    "mainGameItemList": []
+  },
+  "item-moss": {
+    "id": "item-moss",
+    "title": "Moss Circuit",
+    "description": "Moss Circuit",
+    "keyImages": [
+      {
+        "type": "DieselGameBoxTall",
+        "url": "https://cdn1.epicgames.com/moss/item/tall-1200x1600",
+        "width": 1200,
+        "height": 1600
+      }
+    ],
+    "categories": [
+      {
+        "path": "games"
+      },
+      {
+        "path": "applications"
+      }
+    ],
+    "namespace": "moss",
+    "status": "ACTIVE",
+    "customAttributes": {},
+    "entitlementType": "EXECUTABLE",
+    "itemType": "DURABLE",
+    "mainGameItemList": []
+  },
+  "item-moss-ost": {
+    "id": "item-moss-ost",
+    "title": "Moss Circuit Soundtrack",
+    "description": "Moss Circuit Soundtrack",
+    "keyImages": [
+      {
+        "type": "DieselGameBoxTall",
+        "url": "https://cdn1.epicgames.com/moss/item/tall-1200x1600",
+        "width": 1200,
+        "height": 1600
+      }
+    ],
+    "categories": [
+      {
+        "path": "games"
+      },
+      {
+        "path": "applications"
+      }
+    ],
+    "namespace": "moss",
+    "status": "ACTIVE",
+    "customAttributes": {},
+    "entitlementType": "EXECUTABLE",
+    "itemType": "DURABLE",
+    "mainGameItemList": []
+  },
+  "item-moss-demo": {
+    "id": "item-moss-demo",
+    "title": "Moss Circuit Demo",
+    "description": "Moss Circuit Demo",
+    "keyImages": [
+      {
+        "type": "DieselGameBoxTall",
+        "url": "https://cdn1.epicgames.com/moss/item/tall-1200x1600",
+        "width": 1200,
+        "height": 1600
+      }
+    ],
+    "categories": [
+      {
+        "path": "games"
+      },
+      {
+        "path": "applications"
+      }
+    ],
+    "namespace": "moss",
+    "status": "ACTIVE",
+    "customAttributes": {},
+    "entitlementType": "EXECUTABLE",
+    "itemType": "DURABLE",
+    "mainGameItemList": []
+  },
+  "item-moss-map": {
+    "id": "item-moss-map",
+    "title": "Moss Circuit: Bog Maps",
+    "description": "Moss Circuit: Bog Maps",
+    "keyImages": [
+      {
+        "type": "DieselGameBoxTall",
+        "url": "https://cdn1.epicgames.com/moss/item/tall-1200x1600",
+        "width": 1200,
+        "height": 1600
+      }
+    ],
+    "categories": [
+      {
+        "path": "addons"
+      },
+      {
+        "path": "applications"
+      }
+    ],
+    "namespace": "moss",
+    "status": "ACTIVE",
+    "customAttributes": {},
+    "entitlementType": "EXECUTABLE",
+    "itemType": "DURABLE",
+    "mainGameItemList": [
+      {
+        "id": "item-moss"
+      }
+    ],
+    "mainGameItem": {
+      "id": "item-moss",
+      "namespace": "moss"
+    }
+  },
+  "item-kart": {
+    "id": "item-kart",
+    "title": "Kart Orchard",
+    "description": "Kart Orchard",
+    "keyImages": [
+      {
+        "type": "DieselGameBoxTall",
+        "url": "https://cdn1.epicgames.com/kart/item/tall-1200x1600",
+        "width": 1200,
+        "height": 1600
+      }
+    ],
+    "categories": [
+      {
+        "path": "games"
+      },
+      {
+        "path": "applications"
+      }
+    ],
+    "namespace": "kart",
+    "status": "ACTIVE",
+    "customAttributes": {
+      "ThirdPartyManagedApp": {
+        "type": "STRING",
+        "value": "The EA App"
+      }
+    },
+    "entitlementType": "EXECUTABLE",
+    "itemType": "DURABLE",
+    "mainGameItemList": []
+  },
+  "item-forge": {
+    "id": "item-forge",
+    "title": "Forge Level Maker",
+    "description": "Forge Level Maker",
+    "keyImages": [
+      {
+        "type": "DieselGameBoxTall",
+        "url": "https://cdn1.epicgames.com/forge/item/tall-1200x1600",
+        "width": 1200,
+        "height": 1600
+      }
+    ],
+    "categories": [
+      {
+        "path": "software"
+      },
+      {
+        "path": "applications"
+      }
+    ],
+    "namespace": "forge",
+    "status": "ACTIVE",
+    "customAttributes": {},
+    "entitlementType": "EXECUTABLE",
+    "itemType": "DURABLE",
+    "mainGameItemList": []
+  },
+  "item-arena": {
+    "id": "item-arena",
+    "title": "Arena Nine",
+    "description": "Arena Nine",
+    "keyImages": [
+      {
+        "type": "DieselGameBoxTall",
+        "url": "https://cdn1.epicgames.com/arena/item/tall-1200x1600",
+        "width": 1200,
+        "height": 1600
+      }
+    ],
+    "categories": [
+      {
+        "path": "games"
+      },
+      {
+        "path": "applications"
+      }
+    ],
+    "namespace": "arena",
+    "status": "ACTIVE",
+    "customAttributes": {},
+    "entitlementType": "EXECUTABLE",
+    "itemType": "DURABLE",
+    "mainGameItemList": []
+  },
+  "item-arena-race": {
+    "id": "item-arena-race",
+    "title": "Arena Nine Racing",
+    "description": "Arena Nine Racing",
+    "keyImages": [
+      {
+        "type": "DieselGameBoxTall",
+        "url": "https://cdn1.epicgames.com/arena/item/tall-1200x1600",
+        "width": 1200,
+        "height": 1600
+      }
+    ],
+    "categories": [
+      {
+        "path": "addons/launchable"
+      },
+      {
+        "path": "addons"
+      },
+      {
+        "path": "games"
+      },
+      {
+        "path": "applications"
+      }
+    ],
+    "namespace": "arena",
+    "status": "ACTIVE",
+    "customAttributes": {},
+    "entitlementType": "EXECUTABLE",
+    "itemType": "DURABLE",
+    "mainGameItemList": [],
+    "mainGameItem": {
+      "id": "item-arena",
+      "namespace": "arena"
+    }
+  }
+}

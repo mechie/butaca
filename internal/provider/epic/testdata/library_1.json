@@ -1,0 +1,95 @@
+{
+  "responseMetadata": {
+    "nextCursor": "eyJvZmZzZXQiOjEwMH0=",
+    "stateToken": "00000000-0000-4000-8000-000000000001"
+  },
+  "records": [
+    {
+      "namespace": "tide",
+      "catalogItemId": "item-tide",
+      "appName": "Barnacle",
+      "productId": "p-tide",
+      "sandboxName": "Live",
+      "sandboxType": "PUBLIC",
+      "recordType": "APPLICATION",
+      "acquisitionDate": "2025-03-04T17:20:11.120Z",
+      "dependencies": []
+    },
+    {
+      "namespace": "ue",
+      "catalogItemId": "item-rocks",
+      "appName": "RocksPack",
+      "productId": "p-ue",
+      "sandboxName": "Live",
+      "sandboxType": "PUBLIC",
+      "recordType": "APPLICATION",
+      "acquisitionDate": "2025-03-04T17:20:11.120Z",
+      "dependencies": []
+    },
+    {
+      "namespace": "moss",
+      "catalogItemId": "item-moss",
+      "appName": "Fern",
+      "productId": "p-moss",
+      "sandboxName": "Live",
+      "sandboxType": "PUBLIC",
+      "recordType": "APPLICATION",
+      "acquisitionDate": "2025-03-04T17:20:11.120Z",
+      "dependencies": []
+    },
+    {
+      "namespace": "moss",
+      "catalogItemId": "item-moss-ost",
+      "appName": "FernOST",
+      "productId": "p-moss",
+      "sandboxName": "Live",
+      "sandboxType": "PUBLIC",
+      "recordType": "APPLICATION",
+      "acquisitionDate": "2025-03-04T17:20:11.120Z",
+      "dependencies": []
+    },
+    {
+      "namespace": "moss",
+      "catalogItemId": "item-moss-map",
+      "appName": "FernMap",
+      "productId": "p-moss",
+      "sandboxName": "Live",
+      "sandboxType": "PUBLIC",
+      "recordType": "APPLICATION",
+      "acquisitionDate": "2025-03-04T17:20:11.120Z",
+      "dependencies": []
+    },
+    {
+      "namespace": "lantern",
+      "catalogItemId": "item-lantern-test",
+      "appName": "LanternTest",
+      "productId": "p-lantern",
+      "sandboxName": "Live",
+      "sandboxType": "PRIVATE",
+      "recordType": "APPLICATION",
+      "acquisitionDate": "2025-03-04T17:20:11.120Z",
+      "dependencies": []
+    },
+    {
+      "namespace": "lantern",
+      "catalogItemId": "item-lantern-old",
+      "productId": "p-lantern",
+      "sandboxName": "Live",
+      "sandboxType": "PUBLIC",
+      "recordType": "APPLICATION",
+      "acquisitionDate": "2025-03-04T17:20:11.120Z",
+      "dependencies": []
+    },
+    {
+      "namespace": "old",
+      "catalogItemId": "item-old",
+      "appName": "1",
+      "productId": "p-old",
+      "sandboxName": "Live",
+      "sandboxType": "PUBLIC",
+      "recordType": "APPLICATION",
+      "acquisitionDate": "2025-03-04T17:20:11.120Z",
+      "dependencies": []
+    }
+  ]
+}

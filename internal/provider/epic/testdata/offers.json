@@ -1,0 +1,119 @@
+{
+  "tide": {
+    "metadata": {},
+    "elements": [
+      {
+        "id": "offer-tide-dlc",
+        "title": "Tidebreaker: Squalls",
+        "categories": [
+          {
+            "path": "games"
+          }
+        ],
+        "status": "ACTIVE",
+        "offerType": "ADD_ON",
+        "items": [],
+        "currentPrice": 1999
+      },
+      {
+        "id": "offer-tide",
+        "title": "Tidebreaker - Standard Edition",
+        "categories": [
+          {
+            "path": "games"
+          }
+        ],
+        "status": "ACTIVE",
+        "offerType": "BASE_GAME",
+        "items": [],
+        "currentPrice": 1999
+      },
+      {
+        "id": "offer-tide-2020",
+        "title": "Tidebreaker",
+        "categories": [
+          {
+            "path": "games"
+          }
+        ],
+        "status": "SUNSET",
+        "offerType": "BASE_GAME",
+        "items": [],
+        "currentPrice": 1999
+      }
+    ],
+    "paging": {
+      "count": 1000,
+      "start": 0,
+      "total": 3
+    }
+  },
+  "moss": {
+    "metadata": {},
+    "elements": [
+      {
+        "id": "offer-moss",
+        "title": "Moss Circuit",
+        "categories": [
+          {
+            "path": "games"
+          }
+        ],
+        "status": "ACTIVE",
+        "offerType": "BASE_GAME",
+        "items": [],
+        "currentPrice": 1999
+      },
+      {
+        "id": "offer-moss-gold",
+        "title": "Moss Circuit Gold",
+        "categories": [
+          {
+            "path": "games"
+          }
+        ],
+        "status": "ACTIVE",
+        "offerType": "BASE_GAME",
+        "items": [],
+        "currentPrice": 1999
+      }
+    ],
+    "paging": {
+      "count": 1000,
+      "start": 0,
+      "total": 2
+    }
+  },
+  "kart": {
+    "metadata": {},
+    "elements": [],
+    "paging": {
+      "count": 1000,
+      "start": 0,
+      "total": 0
+    }
+  },
+  "arena": {
+    "metadata": {},
+    "elements": [
+      {
+        "id": "offer-arena",
+        "title": "ARENA  NINE®",
+        "categories": [
+          {
+            "path": "games"
+          }
+        ],
+        "status": "ACTIVE",
+        "offerType": "BASE_GAME",
+        "items": [],
+        "currentPrice": 1999
+      }
+    ],
+    "paging": {
+      "count": 1000,
+      "start": 0,
+      "total": 1
+    }
+  }
+}
