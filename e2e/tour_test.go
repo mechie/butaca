@@ -70,7 +70,7 @@ var tourEvery = []string{"/review/{id}", "/collections/{id}"}
 // queries: the first URL of the route a link leads to whose query holds
 // one (whatever else it holds).
 var tourStates = map[string][]string{
-	"/inbox":        {"show=seasons", "show=coming", "show=played", "show=unplayed", "show=ignored"},
+	"/inbox":        {"show=seasons", "show=coming", "show=played", "show=unplayed", "show=wishlist", "show=ignored"},
 	"/health":       {"dismissed=1"},
 	"/library":      {"dir=desc&sort=type"},
 	"/stats/all":    {"stalled=all"},

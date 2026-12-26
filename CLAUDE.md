@@ -29,7 +29,8 @@ Where things live that the package names don't say:
   service worker: `cmd/butaca-wasm` on `internal/demosite`
   (`docs/development.md`, "The demo site").
 - The inbox (`internal/web/inbox.go`) holds Steam play to place
-  (`internal/store/steam_play.go`), untracked Steam games, new
+  (`internal/store/steam_play.go`), untracked Steam games,
+  wishlist games (`internal/store/steam_wishlist.go`), new
   seasons of finished shows (`store.NewSeasons`) and new entries in
   followed series (`store.NewInSeries`).
 

@@ -2,9 +2,9 @@
 // the owned games and lifetime playtime, asks IGDB which games the new
 // apps are (and their covers, which it then downloads), copies playtime
 // onto the passes of tracked games, and reads achievements
-// (achievements.go) and past months' play (years.go). It's queued every few
-// hours for every user with a Steam ID; Settings queues it on demand. See
-// docs/decisions.md, "Steam import".
+// (achievements.go), past months' play (years.go) and the wishlist
+// (wishlist.go). It's queued every few hours for every user with a Steam ID;
+// Settings queues it on demand. See docs/decisions.md, "Steam import".
 package steamsync
 
 import (
@@ -46,6 +46,8 @@ type API interface {
 	Achievements(ctx context.Context, app int64) ([]steam.Achievement, error)
 	Icon(ctx context.Context, app int64, icon string) ([]byte, error)
 	Replay(ctx context.Context, steamID string, year int) (*steam.Year, error)
+	Wishlist(ctx context.Context, steamID string) ([]steam.Wish, error)
+	StoreItems(ctx context.Context, apps []int64) ([]steam.StoreItem, error)
 }
 
 // Matcher maps Steam app IDs to IGDB games (igdb.Source).
@@ -110,6 +112,7 @@ type Status struct {
 	// Problem is a message ID when the latest sync failed (or is waiting
 	// to retry after failing); "" otherwise.
 	Problem string
+	Synced  time.Time // when one last succeeded; zero: never
 }
 
 func (s *Syncer) Status(ctx context.Context, userID int64) (Status, error) {
@@ -117,7 +120,7 @@ func (s *Syncer) Status(ctx context.Context, userID int64) (Status, error) {
 	if err != nil || !ok {
 		return Status{}, err
 	}
-	out := Status{Pending: st.Pending}
+	out := Status{Pending: st.Pending, Synced: st.Succeeded}
 	if st.LastError != "" {
 		out.Problem = "steam.sync_failed"
 		if st.LastError == steam.ErrPrivate.Error() {
@@ -184,6 +187,10 @@ func (s *Syncer) sync(ctx context.Context, payload json.RawMessage) error {
 	if err := s.queueYears(ctx, j.UserID); err != nil {
 		return err
 	}
+	if err := s.wishlist(ctx, j.UserID, steamID, now); err != nil {
+		// Undocumented calls too: what was read before stays.
+		s.Log.Warn("steam sync: reading the wishlist failed", "user", j.UserID, "err", err)
+	}
 	changed, err := s.Store.SettleSteamPlay(ctx, j.UserID)
 	if err != nil {
 		return err
@@ -215,6 +222,9 @@ type coverJob struct {
 	UserID int64  `json:"user_id"`
 	AppID  int64  `json:"app_id"`
 	URL    string `json:"url"`
+	// Wishlist is the account on whose wishlist the game is; "" for an
+	// owned one.
+	Wishlist string `json:"wishlist,omitempty"`
 }
 
 // queueCovers queues a download for each of the user's games whose IGDB
@@ -230,7 +240,7 @@ func (s *Syncer) queueCovers(ctx context.Context, userID int64) error {
 	}
 	for _, c := range todo {
 		k := key(userID) + ":app:" + strconv.FormatInt(c.AppID, 10)
-		if err := s.Queue.Enqueue(ctx, KindCover, k, coverJob{userID, c.AppID, c.URL}, s.now()); err != nil {
+		if err := s.Queue.Enqueue(ctx, KindCover, k, coverJob{UserID: userID, AppID: c.AppID, URL: c.URL}, s.now()); err != nil {
 			return err
 		}
 	}
@@ -250,7 +260,7 @@ func (s *Syncer) cover(ctx context.Context, payload json.RawMessage) error {
 	name, err := s.Covers.Download(ctx, j.URL, "igdb")
 	if errors.Is(err, covers.ErrHost) || errors.Is(err, covers.ErrImage) || errors.Is(err, provider.ErrNotFound) {
 		s.Log.Warn("steam sync: cover unavailable", "user", j.UserID, "app", j.AppID, "err", err)
-		if _, err := s.Store.SetSteamCover(ctx, j.UserID, j.AppID, ""); err != nil && !errors.Is(err, store.ErrNotFound) {
+		if _, err := s.setCover(ctx, j, ""); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
 		return nil
@@ -258,7 +268,7 @@ func (s *Syncer) cover(ctx context.Context, payload json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	old, err := s.Store.SetSteamCover(ctx, j.UserID, j.AppID, name)
+	old, err := s.setCover(ctx, j, name)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			err = jobs.Permanent(err)

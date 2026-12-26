@@ -99,6 +99,7 @@ const (
 	action     = `SELECT id FROM agent_actions WHERE user_id = ?1 AND undone_at IS NULL ORDER BY id DESC LIMIT 1`
 	ranked     = `SELECT r.year, w.type, r.entry_id AS id FROM year_ranks r JOIN library_entries e ON e.id = r.entry_id JOIN works w ON w.id = e.work_id WHERE r.user_id = ?1 ORDER BY r.year DESC, r.rank LIMIT 1`
 	steamApp   = `SELECT app_id AS app FROM steam_games WHERE user_id = ?1 AND ignored_at IS NULL AND matched_at IS NULL ORDER BY app_id LIMIT 1`
+	steamWish  = `SELECT app_id AS app FROM steam_wishlist WHERE user_id = ?1 AND igdb_id IS NULL AND name <> '' AND skipped_at IS NULL ORDER BY app_id LIMIT 1`
 	playPaused = `SELECT p.entry_id AS id, p.id AS pass FROM passes p JOIN library_entries e ON e.id = p.entry_id JOIN works w ON w.id = e.work_id
 		JOIN steam_playtime t ON t.app_id = w.external_ids ->> '$.steam' AND t.state = 'waiting' WHERE e.user_id = ?1 AND t.user_id = ?1 AND p.status = 'paused' LIMIT 1`
 	playSeveral = `SELECT p.entry_id AS id FROM passes p JOIN library_entries e ON e.id = p.entry_id JOIN works w ON w.id = e.work_id
@@ -242,6 +243,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /settings", form: "locale=ca"},
 	{pattern: "POST /settings/steam", form: "steam_id=", invalid: "steam_id=not+a+number"},
 	{pattern: "POST /settings/steam/sync"},
+	{pattern: "POST /settings/steam/wishlist", form: "wishlist=1"},
 	{pattern: "GET /settings/connections/{id}", ids: writeGrant},
 	{pattern: "POST /settings/connections/{id}/revoke", ids: grant},
 	{pattern: "GET /settings/connections/{id}/delete", ids: endedGrant},
@@ -268,6 +270,8 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /inbox/series/{id}/unfollow", ids: ownSeries},
 	{pattern: "POST /inbox/steam/{app}/track", ids: steamApp, form: "then=start&show=played&q=a&n=60"},
 	{pattern: "POST /inbox/steam/{app}/ignore", ids: steamApp, form: "ignore=1&show=played&q=a&n=60"},
+	{pattern: "POST /inbox/wishlist/{app}/track", ids: steamWish, form: "then=backlog&show=wishlist&q=a&n=60"},
+	{pattern: "POST /inbox/wishlist/{app}/skip", ids: steamWish, form: "show=wishlist&q=a&n=60"},
 
 	{pattern: "GET /export/{format}", ids: `SELECT 'json' AS format WHERE ?1`, leaks: "the export is the user's rows, keys and all"},
 

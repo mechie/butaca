@@ -4,17 +4,25 @@
 <nav class="strip" aria-label="{{t "inbox.filter"}}">
   {{template "tab" dict "URL" "/inbox" "Label" (t "inbox.filter.all") "Current" (eq $d.Filter "all")}}
   {{template "tab" dict "URL" "/inbox?show=seasons" "Label" (t "inbox.filter.seasons") "Current" (eq $d.Filter "seasons") "N" (index $c "seasons") "Counted" true}}
-  {{if $d.HasSteam}}{{template "tab" dict "URL" "/inbox?show=played" "Label" (t "inbox.filter.steam") "Current" (eq $d.Filter "played" "unplayed" "ignored") "N" (index $c "steam") "Counted" true}}{{end}}
+  {{if $d.HasSteam}}{{template "tab" dict "URL" "/inbox?show=played" "Label" (t "inbox.filter.steam") "Current" (eq $d.Filter "played" "unplayed" "wishlist" "ignored") "N" (index $c "steam") "Counted" true}}{{end}}
   {{template "tab" dict "URL" "/inbox?show=coming" "Label" (t "inbox.filter.coming") "Current" (eq $d.Filter "coming") "N" (index $c "coming") "Counted" true}}
 </nav>
-{{if eq $d.Filter "played" "unplayed" "ignored"}}
+{{if eq $d.Filter "played" "unplayed" "wishlist" "ignored"}}
 <nav class="strip" aria-label="{{t "steam.filter"}}">
   {{range $d.SteamFilters}}{{$n := index $d.Steam.Summary.Counts .}}{{if eq . "played"}}{{$n = index $c .}}{{end}}{{template "tab" dict "URL" (printf "/inbox?show=%s" .) "Label" (t (printf "steam.filter.%s" .)) "Current" (eq . $d.Filter) "N" $n "Counted" true}}{{end}}
 </nav>
 {{end}}
 {{end}}
-{{$steamTab := eq $d.Filter "played" "unplayed" "ignored"}}
-{{if or $d.Again $d.Unlogged $d.Out $d.Coming $d.Games $d.Series $d.SeriesComing (and $steamTab (or (index $d.Steam.Summary.Counts $d.Filter) $d.Query))}}
+{{$steamTab := eq $d.Filter "played" "unplayed" "wishlist" "ignored"}}
+{{if or $d.WishOut $d.Wishes $d.WishComing $d.Again $d.Unlogged $d.Out $d.Coming $d.Games $d.Series $d.SeriesComing (and $steamTab (or (index $d.Steam.Summary.Counts $d.Filter) $d.Query))}}
+{{with $d.WishOut}}
+<section>
+  <div class="section-head"><h2>{{t "wish.out_now"}}</h2>{{template "inbox_more" dict "N" (index $all "WishOut") "Shown" (len .) "URL" "/inbox?show=seasons"}}</div>
+  <ul class="rows">
+    {{range .}}{{template "wish_row" dict "Game" . "Data" $d "Kind" "out"}}{{end}}
+  </ul>
+</section>
+{{end}}
 {{if $steamTab}}<div id="inbox-again">{{end}}
 {{with $d.Again}}
 <section>
@@ -56,7 +64,7 @@
 {{end}}
 {{if $steamTab}}
 <section>
-  <div class="section-head"><h2>{{if eq $d.Filter "played"}}{{t "inbox.steam"}}{{else}}{{t (printf "steam.filter.%s" $d.Filter)}}{{end}}</h2></div>
+  <div class="section-head"><h2>{{if eq $d.Filter "played"}}{{t "inbox.steam"}}{{else if eq $d.Filter "wishlist"}}{{t "wish.offered"}}{{else}}{{t (printf "steam.filter.%s" $d.Filter)}}{{end}}</h2></div>
   {{template "list_search" dict "Action" "/inbox" "Show" $d.Filter "Q" $d.Query "Label" (t "steam.search") "Live" "inbox-again steam-list"}}
   <div id="steam-list">
   {{with $d.Unlogged}}<ul class="rows">
@@ -67,11 +75,16 @@
   <div id="steam-rows">
   <ul class="rows">
     {{range $d.Games}}{{template "steam_row" dict "Game" . "Data" $d}}{{end}}
+    {{range $d.Wishes}}{{template "wish_row" dict "Game" . "Data" $d "Kind" "offered"}}{{end}}
   </ul>
   {{template "grow" $d.Grow}}
   </div>
-  {{else if not $d.Unlogged}}{{template "empty" dict "Text" (t "list.none")}}
+  {{else if not (or $d.Unlogged $d.WishSkipped)}}{{template "empty" dict "Text" (t "list.none")}}
   {{end}}
+  {{with $d.WishSkipped}}<h3 class="label">{{t "wish.offered"}}</h3>
+  <ul class="rows">
+    {{range .}}{{template "wish_row" dict "Game" . "Data" $d "Kind" "skipped"}}{{end}}
+  </ul>{{end}}
   </div>
 </section>
 {{else if or $d.Unlogged $d.Games}}
@@ -83,9 +96,17 @@
   </ul>
 </section>
 {{end}}
-{{if or $d.Coming $d.SeriesComing}}
+{{if and $d.Wishes (not $steamTab)}}
 <section>
-  <div class="section-head"><h2>{{t "inbox.coming"}}</h2>{{template "inbox_more" dict "N" (index $all "Coming") "Shown" (add (len $d.Coming) (len $d.SeriesComing)) "URL" "/inbox?show=coming"}}</div>
+  <div class="section-head"><h2>{{t "wish.offered"}}</h2>{{template "inbox_more" dict "N" (index $all "Wishes") "Shown" (len $d.Wishes) "URL" "/inbox?show=wishlist"}}</div>
+  <ul class="rows">
+    {{range $d.Wishes}}{{template "wish_row" dict "Game" . "Data" $d "Kind" "offered"}}{{end}}
+  </ul>
+</section>
+{{end}}
+{{if or $d.Coming $d.SeriesComing $d.WishComing}}
+<section>
+  <div class="section-head"><h2>{{t "inbox.coming"}}</h2>{{template "inbox_more" dict "N" (index $all "Coming") "Shown" (add (len $d.WishComing) (add (len $d.Coming) (len $d.SeriesComing))) "URL" "/inbox?show=coming"}}</div>
   <ul class="rows">
     {{range $d.Coming}}{{$s := .Next}}
     <li class="row">
@@ -98,10 +119,11 @@
     </li>
     {{end}}
     {{range $d.SeriesComing}}{{template "series_row" dict "Row" . "Show" $d.Filter "Coming" true}}{{end}}
+    {{range $d.WishComing}}{{template "wish_row" dict "Game" . "Data" $d "Kind" "coming"}}{{end}}
   </ul>
 </section>
 {{end}}
-{{else}}{{template "empty" dict "Icon" "inbox" "Text" (t (or (and (eq $d.Filter "played" "unplayed" "ignored") "steam.empty") "inbox.empty"))}}
+{{else}}{{template "empty" dict "Icon" "inbox" "Text" (t (or (and (eq $d.Filter "played" "unplayed" "wishlist" "ignored") "steam.empty") "inbox.empty"))}}
 {{end}}
 {{end}}
 
@@ -120,7 +142,8 @@
 
 {{/* A row's ⋯ around the actions that don't fit beside its two. dict:
    Title, and the dict of the template it opens: Entry (inbox_actions),
-   AppID (a Steam game's, with Data: the inbox's) or Collection (series_actions) */}}
+   AppID (a Steam game's, with Data: the inbox's), Wish (a wishRow, with
+   Data, and Backlog to offer it here) or Collection (series_actions) */}}
 {{define "inbox_menu"}}
 <details class="row-menu" data-hook="row-menu">
   <summary aria-label="{{t "backlog.actions" .Title}}">{{icon "more"}}</summary>
@@ -134,6 +157,15 @@
     <form method="post" action="/inbox/steam/{{.AppID}}/ignore">
       {{template "steam_keep" .Data}}
       <button name="ignore" value="1">{{t "steam.ignore"}}</button>
+    </form>
+    {{- else if .Wish}}
+    {{if .Backlog}}<form method="post" action="/inbox/wishlist/{{.Wish.AppID}}/track">
+      {{template "steam_keep" .Data}}
+      <button name="then" value="backlog">{{t "inbox.backlog"}}</button>
+    </form>{{end}}
+    <form method="post" action="/inbox/wishlist/{{.Wish.AppID}}/skip">
+      {{template "steam_keep" .Data}}
+      <button>{{t "inbox.skip"}}</button>
     </form>
     {{- else}}{{template "series_actions" .}}{{end}}
   </div>
@@ -224,6 +256,36 @@
       <button class="small" name="then" value="done">{{t "steam.track_done"}}</button>
     </form>
     {{template "inbox_menu" dict "Title" .Name "AppID" .AppID "Data" $d}}
+    {{end}}
+  </div>
+</li>
+{{end}}{{end}}
+
+{{/* A Steam wishlist game in the inbox. dict: Game (a wishRow), Data (the
+   inbox's), Kind: out (now), offered (for the backlog), coming or skipped */}}
+{{define "wish_row"}}{{$d := .Data}}{{$kind := .Kind}}{{with .Game}}
+<li class="row">
+  {{with .Cover}}<img class="thumb" src="/covers/{{thumb .}}" alt="" loading="lazy" width="40" height="60">{{else}}<span class="thumb gap" aria-hidden="true"></span>{{end}}
+  <span class="row-main">
+    {{if .EntryID}}<a class="title" data-hook="title" href="/entries/{{pid .EntryID}}">{{.Name}}</a>{{else}}<span class="title">{{.Name}}</span>{{end}}
+    <span class="meta">{{if eq $kind "out"}}{{t "inbox.series_out" .When}} · {{if .EntryID}}{{t "play.on_backlog"}}{{else}}{{t "wish.listed"}}{{end}}
+      {{- else if eq $kind "coming"}}{{with .When}}{{t "inbox.series_coming" .}}{{else}}{{t "wish.tba"}}{{end}} · {{t "wish.listed"}}
+      {{- else}}{{with .Since}}{{t "wish.since" (date .)}}{{else}}{{t "wish.listed"}}{{end}}{{end}}</span>
+  </span>
+  <div class="actions">
+    {{if eq $kind "skipped"}}
+    <form method="post" action="/inbox/wishlist/{{.AppID}}/skip">
+      {{template "steam_keep" $d}}
+      <button class="small" name="skip" value="0">{{t "steam.unignore"}}</button>
+    </form>
+    {{else}}
+    <form method="post" action="/inbox/wishlist/{{.AppID}}/track">
+      {{template "steam_keep" $d}}
+      {{if eq $kind "out"}}<button class="small primary" name="then" value="start">{{t "steam.track_start"}}</button>
+      <button class="small" name="then" value="done">{{t "steam.track_done"}}</button>
+      {{else}}<button class="small{{if eq $kind "offered"}} primary{{end}}" name="then" value="backlog">{{t "inbox.backlog"}}</button>{{end}}
+    </form>
+    {{template "inbox_menu" dict "Title" .Name "Wish" . "Backlog" (and (eq $kind "out") (not .EntryID)) "Data" $d}}
     {{end}}
   </div>
 </li>

@@ -751,7 +751,7 @@ func TestPlayOfferOfSeveralStretches(t *testing.T) {
 	if o := offer(); !o.First.Equal(first) || o.Total != 6045 {
 		t.Errorf("first played %s of %d minutes", o.First, o.Total)
 	}
-	if w := must[Waiting](t)(c.s.Waiting(c.ctx, c.u, "2035-03-02")); w.Inbox != 1 {
+	if w := must[Waiting](t)(c.s.Waiting(c.ctx, c.u, "2035-03-02", time.UTC)); w.Inbox != 1 {
 		t.Errorf("%d in the inbox, want 1", w.Inbox)
 	}
 	c.log(PassInput{Status: "in_progress"})

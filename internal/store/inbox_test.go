@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/mechie/butaca/internal/fuzzy"
 )
@@ -75,7 +76,7 @@ func TestNewSeasons(t *testing.T) {
 	if a := got[1]; len(a.Out) != 0 || len(a.Coming) != 1 || a.Coming[0].Number != 2 {
 		t.Errorf("Announced: out %+v, coming %+v", a.Out, a.Coming)
 	}
-	if w := must[Waiting](t)(s.Waiting(ctx, u, today)); w.Inbox != 1 {
+	if w := must[Waiting](t)(s.Waiting(ctx, u, today, time.UTC)); w.Inbox != 1 {
 		t.Errorf("inbox count %d, want 1 (announced seasons don't count)", w.Inbox)
 	}
 	if n := must[[]NewSeasons](t)(s.NewSeasons(ctx, other, today)); len(n) != 0 {
@@ -145,7 +146,7 @@ func TestNewSeasonsOrder(t *testing.T) {
 	if want := []string{"Out Late", "Out Mid", "Out Early", "Coming Soon", "Coming Late"}; !slices.Equal(got, want) {
 		t.Errorf("order %q, want %q", got, want)
 	}
-	if w := must[Waiting](t)(s.Waiting(ctx, u, today)); w.Inbox != 3 {
+	if w := must[Waiting](t)(s.Waiting(ctx, u, today, time.UTC)); w.Inbox != 3 {
 		t.Errorf("inbox count %d, want the 3 shows with a season out", w.Inbox)
 	}
 

@@ -20,7 +20,7 @@ import (
 // a shared series with a provider ID, a Steam game with a cover, a pending
 // match, settings, a merged work and a work with a cover.
 const importSeed = `
-UPDATE users SET locale = 'ca', theme = 'dark', steam_id = '76561197960287930' WHERE id = 1;
+UPDATE users SET locale = 'ca', theme = 'dark', steam_id = '76561197960287930', steam_wishlist = 1 WHERE id = 1;
 INSERT INTO people (id, user_id, name) VALUES (25, 1, 'Jo');
 INSERT INTO people (id, user_id, name, merged_into, deleted_at, photo_path) VALUES (19, 1, 'Joanna', 25, '2026-10-05T00:00:00Z', 'p/jo.jpg');
 INSERT INTO collections (id, user_id, name, kind, external_ids, synced_at) VALUES (93, NULL, 'Harbor Books', 'series', '{"hardcover_series": 77}', '2026-10-01T00:00:00Z');
@@ -225,7 +225,7 @@ func TestImportRoundTrip(t *testing.T) {
 			if genres != `["drama","mystery"]` || counts == "" {
 				t.Errorf("custom works' genres %q, counts %q", genres, counts)
 			}
-			if !slices.Equal(rep.Settings, []string{"locale", "theme", "steam_id"}) || rep.PendingMatches != 1 {
+			if !slices.Equal(rep.Settings, []string{"locale", "theme", "steam_id", "steam_wishlist"}) || rep.PendingMatches != 1 {
 				t.Errorf("settings %v, pending %d", rep.Settings, rep.PendingMatches)
 			}
 			// Another server's key: the view keeps its search, loses its filters.

@@ -2,6 +2,7 @@ package igdb
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -153,14 +154,14 @@ func TestSteamGames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 || got[999001] != (SteamGame{7001, imageBase + "co1abc.jpg"}) || got[999004].ID != 7001 || got[999002] != (SteamGame{ID: 7002}) {
+	if len(got) != 3 || got[999001] != (SteamGame{ID: 7001, Name: "Clockwork Kelp", Release: "2027", Quarter: 2, CoverURL: imageBase + "co1abc.jpg"}) || got[999004].ID != 7001 || got[999002] != (SteamGame{ID: 7002}) {
 		t.Errorf("mapped %v", got)
 	}
 	// 501 apps take two requests of at most 500, Steam's uids quoted.
 	if len(f.queries) != 2 {
 		t.Fatalf("%d queries", len(f.queries))
 	}
-	if q := f.queries[0]; !strings.HasPrefix(q, `fields uid,game.id,game.cover.image_id; where external_game_source = 1 & uid = ("999001","999002",`) ||
+	if q := f.queries[0]; !strings.HasPrefix(q, `fields uid,game.id,game.name,game.first_release_date,game.release_dates.date,game.release_dates.date_format,game.release_dates.platform,game.release_dates.status,game.cover.image_id; where external_game_source = 1 & uid = ("999001","999002",`) ||
 		strings.Count(q, `,"`) != 499 || !strings.HasSuffix(q, "); limit 500;") {
 		t.Errorf("first query %.120q…", q)
 	}
@@ -184,6 +185,7 @@ func TestReleaseDate(t *testing.T) {
 		{"the first quarter", `{"first_release_date":1814313600,"release_dates":[{"date":1814313600,"date_format":3}]}`, "2027"},
 		{"the last quarter", `{"first_release_date":1830211200,"release_dates":[{"date":1830211200,"date_format":6}]}`, "2027"},
 		{"to be decided", `{"first_release_date":1830211200,"release_dates":[{"date":1830211200,"date_format":7}]}`, ""},
+		{"a quarter and a year", `{"first_release_date":1830211200,"release_dates":[{"date":1830211200,"date_format":2},{"date":1830211200,"date_format":6}]}`, "2027"},
 		{"the most precise platform", `{"first_release_date":1830211200,"release_dates":[{"date":1830211200,"date_format":2},{"date":1830211200,"date_format":0},{"date":1830211200,"date_format":6}]}`, "2027-12-31"},
 		{"another platform later", `{"first_release_date":1814313600,"release_dates":[{"date":1830211200,"date_format":0},{"date_format":7},{"date":1814313600,"date_format":4}]}`, "2027"},
 	} {
@@ -193,6 +195,47 @@ func TestReleaseDate(t *testing.T) {
 		}
 		if got := g.candidate().ReleaseDate; got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// A Steam game is out when it's out on PC (platform 6).
+func TestPCReleaseDate(t *testing.T) {
+	t.Parallel()
+	// 1600000000 is 2020-09-13, 1700000000 2023-11-14, 1814313600 2027-06-30 and 1830211200 2027-12-31.
+	for _, c := range []struct {
+		name, json string
+		want       fuzzy.Date
+		quarter    int
+	}{
+		{"a console first", `{"first_release_date":1600000000,"release_dates":[{"date":1600000000,"date_format":0,"platform":130},{"date":1814313600,"date_format":4,"platform":6,"status":6}]}`, "2027", 2},
+		{"no date on PC", `{"first_release_date":1600000000,"release_dates":[{"date":1600000000,"platform":130},{"date_format":7,"platform":6}]}`, "", 0},
+		{"one region undated", `{"release_dates":[{"date":1700000000,"platform":6},{"date_format":7,"platform":6}]}`, "2023-11-14", 0},
+		{"no releases", `{"first_release_date":1600000000}`, "", 0},
+		{"early access, then in full", `{"first_release_date":1700000000,"release_dates":[{"date":1600000000,"platform":6,"status":3},{"date":1700000000,"platform":6,"status":6}]}`, "2023-11-14", 0},
+		{"early access, after a console", `{"first_release_date":1600000000,"release_dates":[{"date":1814313600,"platform":6,"status":6},{"date":1700000000,"platform":6,"status":3},{"date":1600000000,"platform":130}]}`, "2023-11-14", 0},
+		{"tests and cancelled ones don't count", `{"first_release_date":1500000000,"release_dates":[{"date":1500000000,"platform":6,"status":2},{"date":1600000000,"platform":6,"status":1},{"date":1600000000,"platform":6,"status":4},{"date":1600000000,"platform":6,"status":5},{"date":1700000000,"platform":6}]}`, "2023-11-14", 0},
+		{"another platform's precision", `{"first_release_date":1830211200,"release_dates":[{"date":1830211200,"date_format":0,"platform":130},{"date":1830211200,"date_format":2,"platform":6},{"date":1830211200,"date_format":6,"platform":6}]}`, "2027", 4},
+	} {
+		var g game
+		if err := json.Unmarshal([]byte(c.json), &g); err != nil {
+			t.Fatal(err)
+		}
+		if got, quarter := g.pcReleaseDate(); got != c.want || quarter != c.quarter {
+			t.Errorf("%s: %q, quarter %d; want %q, %d", c.name, got, quarter, c.want, c.quarter)
+		}
+	}
+}
+
+func TestReleaseQuarter(t *testing.T) {
+	t.Parallel()
+	for format, want := range []int{0, 0, 0, 1, 2, 3, 4, 0} {
+		var g game
+		if err := json.Unmarshal(fmt.Appendf(nil, `{"first_release_date":1830211200,"release_dates":[{"date":1830211200,"date_format":%d}]}`, format), &g); err != nil {
+			t.Fatal(err)
+		}
+		if _, got := g.releaseDate(); got != want {
+			t.Errorf("format %d: quarter %d, want %d", format, got, want)
 		}
 	}
 }

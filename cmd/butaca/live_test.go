@@ -28,6 +28,7 @@ import (
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db/dbtest"
+	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
 	"github.com/mechie/butaca/internal/provider/registry"
@@ -358,6 +359,51 @@ func TestLiveSteamReplay(t *testing.T) {
 	}
 	if sum != y.Played || !y.Whole {
 		t.Error("the months don't add up to the year")
+	}
+}
+
+// TestLiveSteamWishlist reads the profile's wishlist, and what Steam's
+// store says of Portal 2 (620). Logs are public: it prints no games or
+// counts.
+func TestLiveSteamWishlist(t *testing.T) {
+	cfg, _ := liveSetup(t)
+	id := os.Getenv("BUTACA_LIVE_STEAM_ID")
+	if id == "" {
+		t.Skip("needs BUTACA_LIVE_STEAM_ID")
+	}
+	log := slog.New(slog.DiscardHandler)
+	api := steam.New(provider.NewClient("steam", userAgentWith(cfg.Contact), steam.Limits, nil, log),
+		provider.NewClient("steam-icons", userAgent(), steam.IconLimits, nil, log),
+		provider.NewClient("steam-replay", userAgentWith(cfg.Contact), steam.Limits, nil, log), cfg.SteamKey)
+	wishes, err := api.Wishlist(t.Context(), id)
+	if errors.Is(err, steam.ErrNoWishlist) {
+		t.Error("no wishlist: is it public and not empty, or has the answer changed?")
+	} else if err != nil {
+		t.Error(err)
+	} else if !slices.ContainsFunc(wishes, func(w steam.Wish) bool { return !w.Added.IsZero() }) {
+		t.Error("no game says when it was added")
+	}
+	items, err := api.StoreItems(t.Context(), []int64{620})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].AppID != 620 || items[0].Name == "" || items[0].Release.Precision() != fuzzy.Day || items[0].Coming {
+		t.Error("the store's answer about 620 has changed")
+	}
+	// Some of what isn't out has a date; of a few, maybe none.
+	var apps []int64
+	for _, w := range wishes[:min(len(wishes), steam.MaxStoreApps)] {
+		apps = append(apps, w.AppID)
+	}
+	if len(apps) == 0 {
+		return
+	}
+	if items, err = api.StoreItems(t.Context(), apps); err != nil || len(items) == 0 {
+		t.Errorf("the store has none of the wishlist: %v", err)
+	}
+	coming := slices.DeleteFunc(items, func(it steam.StoreItem) bool { return !it.Coming })
+	if len(coming) >= 5 && !slices.ContainsFunc(coming, func(it steam.StoreItem) bool { return it.Release != "" }) {
+		t.Error("no game to come has a date: has coming_soon_display changed?")
 	}
 }
 

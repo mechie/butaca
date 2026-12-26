@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"testing"
+	"time"
 
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/db/dbtest"
@@ -16,7 +17,7 @@ func TestWaitingKept(t *testing.T) {
 	ctx := t.Context()
 	u, other := user(t, s, "alex@example.com"), user(t, s, "sam@example.com")
 	const today = fuzzy.Date("2026-10-24")
-	unscored := func(userID int64) int { return must[Waiting](t)(s.Waiting(ctx, userID, today)).ToRate }
+	unscored := func(userID int64) int { return must[Waiting](t)(s.Waiting(ctx, userID, today, time.UTC)).ToRate }
 
 	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Northbound"}))
 	p := must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "done"}))
@@ -51,7 +52,7 @@ func TestWaitingKept(t *testing.T) {
 	if n := unscored(u); n != 1 {
 		t.Errorf("kept unscored %d, want 1", n)
 	}
-	if _, err := s.Waiting(ctx, u, "2026-10-25"); err == nil {
+	if _, err := s.Waiting(ctx, u, "2026-10-25", time.UTC); err == nil {
 		t.Error("a new day's counts came from the cache")
 	}
 }
@@ -75,7 +76,7 @@ func TestWaitingNotKept(t *testing.T) {
 	t.Run("no changes", func(t *testing.T) {
 		s := &Store{DB: dbtest.Migrated(t)}
 		u := setup(s)
-		if w := must[Waiting](t)(s.Waiting(ctx, u, today)); w.ToRate != 1 {
+		if w := must[Waiting](t)(s.Waiting(ctx, u, today, time.UTC)); w.ToRate != 1 {
 			t.Errorf("unscored %d, want 1", w.ToRate)
 		}
 		if n := kept(s); n != 0 {
@@ -86,7 +87,7 @@ func TestWaitingNotKept(t *testing.T) {
 		s := newStore(t)
 		u := setup(s)
 		check(t, withTx(ctx, s.DB, func(ctx context.Context, _ *sql.Tx) error {
-			if w := must[Waiting](t)(s.Waiting(ctx, u, today)); w.ToRate != 1 {
+			if w := must[Waiting](t)(s.Waiting(ctx, u, today, time.UTC)); w.ToRate != 1 {
 				t.Errorf("unscored %d, want 1", w.ToRate)
 			}
 			return nil
@@ -99,7 +100,7 @@ func TestWaitingNotKept(t *testing.T) {
 		s := newStore(t)
 		u := setup(s)
 		check(t, s.Changes.Close())
-		if w := must[Waiting](t)(s.Waiting(ctx, u, today)); w.ToRate != 1 {
+		if w := must[Waiting](t)(s.Waiting(ctx, u, today, time.UTC)); w.ToRate != 1 {
 			t.Errorf("unscored %d, want 1", w.ToRate)
 		}
 		if n := kept(s); n != 0 {
@@ -110,7 +111,7 @@ func TestWaitingNotKept(t *testing.T) {
 		s := newStore(t)
 		u := setup(s)
 		check(t, s.DB.Close())
-		if _, err := s.Waiting(ctx, u, today); err == nil {
+		if _, err := s.Waiting(ctx, u, today, time.UTC); err == nil {
 			t.Fatal("counting on a closed database succeeded")
 		}
 		if n := kept(s); n != 0 {

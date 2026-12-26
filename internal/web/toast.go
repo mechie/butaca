@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/mechie/butaca/internal/i18n"
@@ -21,11 +22,13 @@ type toast struct {
 	// From–To are the changes Undo reverses, in Entry's history or, with
 	// no Entry, in several; no From, no Undo.
 	Entry, From, To int64
+	// Wish is the wishlist game it skipped, which Undo brings back.
+	Wish int64
 }
 
 const toastCookie = "toast"
 
-var toastMessages = []string{"toast.done", "toast.moved", "toast.played", "toast.split", "toast.rematched", "toast.backlogged", "toast.added", "toast.skipped", "toast.series_skipped", "toast.unfollowed", "toast.refreshed", "toast.refresh_same", "toast.refresh_failed", "toast.refresh_gone", "toast.merged_person", "toast.merged_entry", "toast.recommended_already", "toast.collection_new", "toast.collected", "toast.collected_already", "toast.already_have", "toast.removed", "toast.untagged", "toast.still", "toast.still_counted", "toast.followed", "toast.imported", "toast.health_dismissed", "toast.health_restored", "toast.play_added", "toast.play_new", "toast.play_skipped", "toast.hours_filled", "toast.steam_dates", "toast.play_split", "toast.steam_changed"}
+var toastMessages = []string{"toast.done", "toast.moved", "toast.played", "toast.split", "toast.rematched", "toast.backlogged", "toast.added", "toast.skipped", "toast.series_skipped", "toast.unfollowed", "toast.refreshed", "toast.refresh_same", "toast.refresh_failed", "toast.refresh_gone", "toast.merged_person", "toast.merged_entry", "toast.recommended_already", "toast.collection_new", "toast.collected", "toast.collected_already", "toast.already_have", "toast.removed", "toast.untagged", "toast.still", "toast.still_counted", "toast.followed", "toast.imported", "toast.health_dismissed", "toast.health_restored", "toast.play_added", "toast.play_new", "toast.play_skipped", "toast.hours_filled", "toast.steam_dates", "toast.play_split", "toast.steam_changed", "toast.wish_skipped"}
 
 func (s *server) setToast(w http.ResponseWriter, t toast) {
 	v := url.Values{"m": {t.Msg}, "t": {t.Title}}
@@ -38,6 +41,9 @@ func (s *server) setToast(w http.ResponseWriter, t toast) {
 		}
 		v.Set("f", s.IDs.Encode(t.From))
 		v.Set("to", s.IDs.Encode(t.To))
+	}
+	if t.Wish != 0 {
+		v.Set("w", strconv.FormatInt(t.Wish, 10))
 	}
 	http.SetCookie(w, &http.Cookie{Name: toastCookie, Value: base64.RawURLEncoding.EncodeToString([]byte(v.Encode())),
 		Path: "/", MaxAge: 60, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
@@ -66,6 +72,7 @@ func (s *server) takeToast(w http.ResponseWriter, r *http.Request) *toast {
 	t.Entry, _ = s.IDs.Decode(v.Get("e"))
 	t.From, _ = s.IDs.Decode(v.Get("f"))
 	t.To, _ = s.IDs.Decode(v.Get("to"))
+	t.Wish, _ = strconv.ParseInt(v.Get("w"), 10, 64)
 	return t
 }
 

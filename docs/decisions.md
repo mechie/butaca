@@ -645,6 +645,22 @@ listened (`docs/research/antennapod.md` has the format).
   shaded square per month (relies on colour alone), one folded line for all
   years (bars too thin to tap).
 
+### Steam wishlist (2026-12-24)
+- **Off until turned on** (`users.steam_wishlist`): a whole wishlist would
+  arrive at once.
+- **IGDB says what a game is and when it's out on PC**, Steam's store only what
+  IGDB can't: fewer undocumented calls, and the entry added comes from IGDB.
+- **A date is shown as precisely as it's known**: a quarter is a quarter,
+  and the game is out once it's over.
+- **Out now is for games released since a sync first listed them**; others
+  are offered for the backlog. It's worked out from `seen_at` and the
+  user's today, so nothing has to run on the day. A wished game on the backlog
+  without a playthrough shows there too, even bought or off the wishlist by then.
+- **An empty wishlist changes nothing**: Steam answers a hidden one the
+  same. So the last game taken off a wishlist stays until another is added.
+- **Skipping is for good**, on that Steam account and for every edition of
+  the game; it's undone from the toast or under Ignored.
+
 ### Service (2026-12-24)
 - **Service is the store or launcher, platform the device**: Steam on PC,
   the eShop on Switch. Services are a fixed list (`store.Services`), as the sync
@@ -876,7 +892,7 @@ or person) is named, never shown as an ID.
 
 ### The inbox (2026-11-28)
 `/inbox` holds news from outside Butaca: Steam play to place,
-untracked Steam games, new seasons, new series entries. The review queue and quick rating stay in
+untracked Steam games, wishlist games, new seasons, new series entries. The review queue and quick rating stay in
 More: chores, not news.
 - **New seasons are derived** for shows whose latest pass is done and
   that aren't on the backlog: only seasons that came out after the show

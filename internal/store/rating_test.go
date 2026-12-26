@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 )
 
 // What the user won't score isn't left to rate, whether quick rating, the
@@ -87,7 +88,7 @@ func TestDeclinedScores(t *testing.T) {
 	if want := []string{"Declined", "Game declined"}; !slices.Equal(byChoice, want) {
 		t.Errorf("rows unscored by choice: %q, want %q", byChoice, want)
 	}
-	if n := must[Waiting](t)(s.Waiting(ctx, u, "2026-12-01")).ToRate; n != len(left) {
+	if n := must[Waiting](t)(s.Waiting(ctx, u, "2026-12-01", time.UTC)).ToRate; n != len(left) {
 		t.Errorf("%d waiting to be rated, want %d", n, len(left))
 	}
 	for _, year := range []int{0, 2024} {

@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -130,19 +131,27 @@ func TestInboxCountsSeasonsAndSeries(t *testing.T) {
 		}})
 		fatal(err)
 	}
+	// Two games of a wishlist are upcoming too, after the rest.
+	const account = "76561190000000001"
+	fatal(st.SetSteamID(ctx, u.ID, account))
+	fatal(st.SetSteamWishlist(ctx, u.ID, true))
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	fatal(st.SaveSteamWishlist(ctx, u.ID, account, []store.SteamWish{{AppID: 1}, {AppID: 2}}, at))
+	fatal(st.SetSteamWishDetails(ctx, u.ID, account, []int64{1, 2}, map[int64]store.WishDetails{1: {Name: "Kelp", Unreleased: true}, 2: {Name: "Moth", Unreleased: true}}, at))
+
 	c := newApp(t, d)
-	for path, rows := range map[string]int{"/inbox": 2 + inboxPreview, "/inbox?show=seasons": 2, "/inbox?show=coming": 4} {
+	for path, rows := range map[string]int{"/inbox": 2 + inboxPreview, "/inbox?show=seasons": 2, "/inbox?show=coming": 6} {
 		page := c.get(path)
 		if n := strings.Count(page, `<li class="row`); n != rows {
 			t.Errorf("%s: %d rows, want %d", path, n, rows)
 		}
-		for tab, n := range map[string]int{"seasons": 2, "coming": 4} {
+		for tab, n := range map[string]int{"seasons": 2, "coming": 6} {
 			if !regexp.MustCompile(fmt.Sprintf(`href="/inbox\?show=%s"[^>]*>[^<]*<span[^>]*>%d<`, tab, n)).MatchString(page) {
 				t.Errorf("%s: the %s tab doesn't count %d", path, tab, n)
 			}
 		}
-		if all := strings.Contains(page, `<a href="/inbox?show=coming">See all 4 ›</a>`); all != (path == "/inbox") {
-			t.Errorf("%s: See all 4 offered: %v", path, all)
+		if all := strings.Contains(page, `<a href="/inbox?show=coming">See all 6 ›</a>`); all != (path == "/inbox") {
+			t.Errorf("%s: See all 6 offered: %v", path, all)
 		}
 	}
 }

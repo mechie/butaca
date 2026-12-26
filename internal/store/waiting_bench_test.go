@@ -50,7 +50,7 @@ func BenchmarkWaiting(b *testing.B) {
 
 	b.Run("counted", func(b *testing.B) {
 		for b.Loop() {
-			if _, err := s.Waiting(ctx, u.ID, today); err != nil {
+			if _, err := s.Waiting(ctx, u.ID, today, time.UTC); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -58,7 +58,7 @@ func BenchmarkWaiting(b *testing.B) {
 	b.Run("kept", func(b *testing.B) {
 		kept := &store.Store{DB: d, Changes: dbtest.Changes(b, d)}
 		for b.Loop() {
-			if _, err := kept.Waiting(ctx, u.ID, today); err != nil {
+			if _, err := kept.Waiting(ctx, u.ID, today, time.UTC); err != nil {
 				b.Fatal(err)
 			}
 		}

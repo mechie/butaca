@@ -39,6 +39,8 @@ func (fakeGames) SteamGames(_ context.Context, apps []int64) (map[int64]igdb.Ste
 type fakeOwned struct {
 	calls   int
 	undated bool // Steam doesn't say when games were last played
+	none    bool // the account owns nothing
+	wishes  []steam.StoreItem
 }
 
 func (f *fakeOwned) Replay(context.Context, string, int) (*steam.Year, error) {
@@ -47,6 +49,9 @@ func (f *fakeOwned) Replay(context.Context, string, int) (*steam.Year, error) {
 
 func (f *fakeOwned) OwnedGames(context.Context, string) ([]steam.Game, error) {
 	f.calls++
+	if f.none {
+		return nil, nil
+	}
 	last := time.Date(2026, 10, 20, 21, 0, 0, 0, time.UTC)
 	if f.undated {
 		return []steam.Game{{AppID: 10, Name: "Lantern Drift", Minutes: 754}, {AppID: 30, Name: "Paper Harbor"}}, nil
@@ -91,16 +96,16 @@ func (f *fakeOwned) Icon(context.Context, int64, string) ([]byte, error) {
 	return nil, provider.ErrNotFound
 }
 
-func newSteamClient(t *testing.T, withSteam bool) (*client, *client, *jobs.Runner, *fakeOwned) {
+func newSteamClient(t *testing.T, withSteam bool, opts ...func(*Config)) (*client, *client, *jobs.Runner, *fakeOwned) {
 	owned := &fakeOwned{}
 	var runner *jobs.Runner
-	a := newApp(t, dbtest.Migrated(t), withSources(fakeGames{}), func(c *Config) {
+	a := newApp(t, dbtest.Migrated(t), append(opts, withSources(fakeGames{}), func(c *Config) {
 		if withSteam {
 			q := &jobs.Queue{DB: c.DB}
-			c.Steam = &steamsync.Syncer{Store: &store.Store{DB: c.DB}, Shared: &store.Shared{DB: c.DB}, Queue: q, Steam: owned, IGDB: fakeGames{}, Log: c.Log}
+			c.Steam = &steamsync.Syncer{Store: &store.Store{DB: c.DB}, Shared: &store.Shared{DB: c.DB}, Queue: q, Steam: owned, IGDB: fakeGames{}, Log: c.Log, Now: c.Now}
 			runner = &jobs.Runner{Queue: q, Handlers: c.Steam.Handlers(), Log: c.Log}
 		}
-	})
+	})...)
 	return a, a.as(robin), runner, owned
 }
 
@@ -193,6 +198,10 @@ func TestSteamInbox(t *testing.T) {
 		t.Error("not most recently played first")
 	}
 	contains(t, "never played", c.get("/inbox?show=unplayed"), "Paper Harbor")
+	searched := c.get("/inbox?show=played&q=moss")
+	contains(t, "searched", searched, "Moss Circuit")
+	lacks(t, "searched", searched, "Lantern Drift")
+	contains(t, "a game IGDB doesn't have", page, "not on IGDB")
 	// Another user sees none of it and can't act on it.
 	lacks(t, "robin's inbox", robin.get("/inbox"), "Lantern Drift")
 	if w := robin.req(http.MethodPost, "/inbox/steam/10/ignore", form("ignore", "1")); w.Code != http.StatusNotFound {
@@ -249,7 +258,7 @@ func TestSteamInbox(t *testing.T) {
 	}
 
 	page = c.get(entry)
-	contains(t, "entry", page, "Lantern Drift", `data-hook="medal"`)
+	contains(t, "entry", page, "Lantern Drift", "2021", "https://store.steampowered.com/app/10/", `data-hook="medal"`)
 	lacks(t, "entry before its achievements are read", page, `data-hook="achievements"`)
 	runJobs(t, r)
 	page = c.get(entry)

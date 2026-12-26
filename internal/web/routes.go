@@ -136,6 +136,7 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("POST /settings", s.settingsSave)
 	mux.HandleFunc("POST /settings/steam", s.steamIDSave)
 	mux.HandleFunc("POST /settings/steam/sync", s.steamSyncNow)
+	mux.HandleFunc("POST /settings/steam/wishlist", s.steamWishlistSave)
 	mux.HandleFunc("GET /settings/connections/{id}", s.connection)
 	mux.HandleFunc("POST /settings/connections/{id}/revoke", s.grantRevoke)
 	mux.HandleFunc("GET /settings/connections/{id}/delete", s.grantDeleteConfirm)
@@ -159,6 +160,8 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("POST /inbox/series/{id}/unfollow", s.inboxSeriesUnfollow)
 	mux.HandleFunc("POST /inbox/steam/{app}/track", s.steamTrack)
 	mux.HandleFunc("POST /inbox/steam/{app}/ignore", s.steamIgnore)
+	mux.HandleFunc("POST /inbox/wishlist/{app}/track", s.wishTrack)
+	mux.HandleFunc("POST /inbox/wishlist/{app}/skip", s.wishSkip)
 
 	mux.HandleFunc("GET /export/{format}", s.export)
 
