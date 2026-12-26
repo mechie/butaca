@@ -32,8 +32,7 @@ const (
 	fetchTTL    = 30 * 24 * time.Hour
 	renewBefore = 7 * 24 * time.Hour
 	// 528×704; covers are shown up to 400 px wide
-	imageBase   = "https://images.igdb.com/igdb/image/upload/t_cover_big_2x/"
-	steamSource = 1 // external_game_source for Steam
+	imageBase = "https://images.igdb.com/igdb/image/upload/t_cover_big_2x/"
 )
 
 type Source struct {
@@ -137,15 +136,27 @@ type game struct {
 		Name         string `json:"name"`
 		Abbreviation string `json:"abbreviation"`
 	} `json:"platforms"`
-	ExternalGames []struct {
-		UID    string `json:"uid"`
-		Source int    `json:"external_game_source"`
-	} `json:"external_games"`
-	Collections []struct {
+	ExternalGames []externalID `json:"external_games"`
+	VersionParent *game        `json:"version_parent"` // for an edition, the game
+	Collections   []struct {
 		ID   int64  `json:"id"`
 		Name string `json:"name"`
 	} `json:"collections"`
 	URL string `json:"url"` // its page, addressed by a slug
+}
+
+// externalID is a game's at another site.
+type externalID struct {
+	UID    string `json:"uid"`
+	Source int    `json:"external_game_source"`
+}
+
+// coverURL is where the game's cover is, "" if it has none.
+func (g game) coverURL() string {
+	if g.Cover == nil || g.Cover.ImageID == "" {
+		return ""
+	}
+	return imageBase + g.Cover.ImageID + ".jpg"
 }
 
 // releaseDate is the game's first release date, as precise as IGDB knows
@@ -217,9 +228,7 @@ func (g game) candidate() provider.Candidate {
 		c.URL = g.URL
 	}
 	c.ReleaseDate, _ = g.releaseDate()
-	if g.Cover != nil && g.Cover.ImageID != "" {
-		c.CoverURL = imageBase + g.Cover.ImageID + ".jpg"
-	}
+	c.CoverURL = g.coverURL()
 	var plats []string
 	for _, p := range g.Platforms {
 		name := p.Abbreviation
@@ -281,60 +290,6 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 		ids["igdb_collection"] = g.Collections[0].ID
 	}
 	return &provider.Work{Candidate: g.candidate(), ExternalIDs: ids, Raw: raw}, nil
-}
-
-// steamBatch is how many Steam app IDs one external_games query maps:
-// IGDB's largest limit.
-const steamBatch = 500
-
-// SteamGame is the IGDB game a Steam app is. CoverURL is "" if IGDB has
-// none, Release is when it's out on PC, and Quarter the quarter of Release's year when that's as much as
-// is known (else 0).
-type SteamGame struct {
-	ID       int64
-	Name     string
-	Release  fuzzy.Date
-	Quarter  int
-	CoverURL string
-}
-
-// SteamGames maps Steam app IDs to IGDB games, with their covers, 500 per
-// request. Apps IGDB doesn't know (tools, delisted games) are missing
-// from the result. Several apps may map to one game (editions,
-// re-releases).
-func (s *Source) SteamGames(ctx context.Context, appIDs []int64) (map[int64]SteamGame, error) {
-	out := map[int64]SteamGame{}
-	for len(appIDs) > 0 {
-		n := min(len(appIDs), steamBatch)
-		chunk := appIDs[:n]
-		appIDs = appIDs[n:]
-		uids := make([]string, len(chunk))
-		for i, id := range chunk {
-			uids[i] = quote(strconv.FormatInt(id, 10))
-		}
-		q := fmt.Sprintf("fields uid,game.id,game.name,game.first_release_date,game.release_dates.date,game.release_dates.date_format,game.release_dates.platform,game.release_dates.status,game.cover.image_id; where external_game_source = %d & uid = (%s); limit %d;",
-			steamSource, strings.Join(uids, ","), steamBatch)
-		var rows []struct {
-			Game game   `json:"game"`
-			UID  string `json:"uid"`
-		}
-		if _, err := s.query(ctx, "external_games", q, fetchTTL, &rows); err != nil {
-			return out, err
-		}
-		for _, r := range rows {
-			app, err := strconv.ParseInt(r.UID, 10, 64)
-			if err != nil || r.Game.ID <= 0 {
-				continue
-			}
-			g := SteamGame{ID: r.Game.ID, Name: r.Game.Name}
-			g.Release, g.Quarter = r.Game.pcReleaseDate()
-			if c := r.Game.Cover; c != nil && c.ImageID != "" {
-				g.CoverURL = imageBase + c.ImageID + ".jpg"
-			}
-			out[app] = g
-		}
-	}
-	return out, nil
 }
 
 // Describe returns the summary in a stored Fetch (a list of one game).

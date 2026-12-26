@@ -22,16 +22,25 @@ func Fold(s string) string {
 			break
 		}
 	}
+	ts := numbered(s)
+	if len(ts) > 1 && articles[ts[0]] {
+		ts = ts[1:]
+	}
+	return strings.Join(ts, " ")
+}
+
+// Numbered is Plain, then reads roman numerals as numbers. It keeps a
+// leading article, which can be all that tells two games apart.
+func Numbered(s string) string { return strings.Join(numbered(lower(s)), " ") }
+
+func numbered(s string) []string {
 	ts := strings.Fields(fold(s, false))
 	for i, t := range ts {
 		if n, ok := roman[t]; ok {
 			ts[i] = n
 		}
 	}
-	if len(ts) > 1 && articles[ts[0]] {
-		ts = ts[1:]
-	}
-	return strings.Join(ts, " ")
+	return ts
 }
 
 // Plain lowercases a title, takes the accents off its letters, reads "&"
