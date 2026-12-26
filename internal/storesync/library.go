@@ -28,6 +28,15 @@ type Game struct {
 	// IGDBUIDs are what IGDB's external_games may know it by at this
 	// store, best first; empty: matched by name alone.
 	IGDBUIDs []string
+	// IGDBID is the IGDB game, for a connector that knows it; 0: looked up.
+	IGDBID int64
+	// CoverURL is the store's own cover, for when IGDB has none; "": none.
+	// Its host is listed in registry.StoreCoverHosts.
+	CoverURL string
+	// Bundled: owned as part of a bundle, and never claimed on its own. It
+	// counts as owned for a game in the library, but isn't offered as one
+	// to add. A game listed both ways isn't bundled.
+	Bundled bool
 }
 
 // Credentials are a signed-in account. Secret is the connector's own to
@@ -41,7 +50,8 @@ type Credentials struct {
 type Account interface {
 	Service() string // a key of store.Services
 	// Connect turns what the user typed or pasted into credentials,
-	// checking them with the store. ErrInput: it can't be them.
+	// checking them with the store. ErrInput: they aren't, or the store
+	// refused them. Any other error: the store isn't answering.
 	Connect(ctx context.Context, input string) (Credentials, error)
 	// Games lists everything the account owns: the whole list, or an
 	// error. A store that replaces its secret on use calls renewed with the
@@ -50,6 +60,9 @@ type Account interface {
 }
 
 // File is a store whose library the user brings, as text pasted or a file.
+// What it brings adds to what was brought before, or updates it: a file may
+// be one page of several, so a game missing from it says nothing.
+// Disconnecting is what clears them, and the user can untick any in Owned on.
 type File interface {
 	Service() string
 	// Read lists the games in data. ErrInput: it isn't the store's.

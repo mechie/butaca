@@ -25,7 +25,6 @@ import (
 
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/registry"
-	"github.com/mechie/butaca/internal/provider/steam"
 	"golang.org/x/sync/semaphore"
 )
 
@@ -38,7 +37,7 @@ func allowed(u *url.URL, redirect bool) bool {
 		return false
 	}
 	h := u.Hostname()
-	if h == steam.CoverHost {
+	if slices.Contains(registry.StoreCoverHosts, h) {
 		return true
 	}
 	for _, p := range registry.All {

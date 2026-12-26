@@ -1,0 +1,392 @@
+package storesync
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/rand/v2"
+	"net/url"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/mechie/butaca/internal/covers"
+	"github.com/mechie/butaca/internal/jobs"
+	"github.com/mechie/butaca/internal/provider/igdb"
+	"github.com/mechie/butaca/internal/store"
+)
+
+// Every is how often accounts are looked over for ones to read again: an
+// account not read for staleAfter is, so each is about daily, a server
+// restarted often included.
+const (
+	Every      = 12 * time.Hour
+	staleAfter = 20 * time.Hour
+	// spread is how long the accounts due at once are spread over.
+	spread = time.Hour
+)
+
+const (
+	Kind      = "store_sync"  // reads one account
+	KindMatch = "store_match" // asks IGDB about a user's games
+	KindCover = "store_cover" // downloads one cover
+)
+
+// SlowKinds take minutes at a store that has to be asked game by game:
+// they run beside other jobs (jobs.Runner.Slow).
+var SlowKinds = []string{Kind}
+
+// syncLimit is how long reading one account may take.
+const syncLimit = 30 * time.Minute
+
+// recheck is how long a game IGDB didn't know waits before it's asked
+// about again.
+const recheck = 30 * 24 * time.Hour
+
+// matchBatch is how many games one job asks IGDB about: at most 4
+// requests by ID and 10 by title. More take another job, after whatever
+// else waits.
+const matchBatch = 500
+
+// coverEvery spaces a library's covers out, so that other jobs run
+// between them.
+const coverEvery = 2 * time.Second
+
+// Matcher finds the IGDB games of a store's (igdb.Source).
+type Matcher interface {
+	StoreGames(ctx context.Context, source int, uids []string) (map[string]igdb.StoreGame, error)
+	GamesByTitle(ctx context.Context, titles []string, listedAt int) (map[string]igdb.StoreGame, error)
+	Covers(ctx context.Context, ids []int64) (map[int64]igdb.StoreGame, error)
+}
+
+// crowded are the stores where anyone publishes, so that a title alone
+// says little: IGDB must have the game there.
+var crowded = map[string]bool{"itch": true}
+
+// Syncer reads the accounts users connect, and the files they bring. Syncs
+// run one at a time (jobs.Runner), so an account is never read twice at
+// once.
+type Syncer struct {
+	Store    *store.Store
+	Shared   *store.Shared
+	Queue    *jobs.Queue
+	Accounts []Account
+	Files    []File
+	IGDB     Matcher       // nil: games stay unmatched and are tracked as custom works
+	Covers   *covers.Store // nil: no covers
+	Log      *slog.Logger
+	Now      func() time.Time
+}
+
+func (s *Syncer) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+func (s *Syncer) account(service string) Account {
+	i := slices.IndexFunc(s.Accounts, func(a Account) bool { return a.Service() == service })
+	if i < 0 {
+		return nil
+	}
+	return s.Accounts[i]
+}
+
+func (s *Syncer) file(service string) File {
+	i := slices.IndexFunc(s.Files, func(f File) bool { return f.Service() == service })
+	if i < 0 {
+		return nil
+	}
+	return s.Files[i]
+}
+
+// CanConnect says whether a store has an account to connect, and CanImport
+// whether it takes a file.
+func (s *Syncer) CanConnect(service string) bool { return s.account(service) != nil }
+func (s *Syncer) CanImport(service string) bool  { return s.file(service) != nil }
+
+type job struct {
+	UserID  int64  `json:"user_id"`
+	Service string `json:"service,omitempty"`
+}
+
+func userKey(userID int64) string { return "user:" + strconv.FormatInt(userID, 10) }
+
+func key(userID int64, service string) string { return userKey(userID) + ":" + service }
+
+// Handlers returns the job handlers to register with a jobs.Runner.
+func (s *Syncer) Handlers() map[string]jobs.Handler {
+	return map[string]jobs.Handler{Kind: s.sync, KindMatch: s.match, KindCover: s.cover}
+}
+
+// Schedule queues the accounts due to be read again, but signed-out ones,
+// and the games due to be asked about again. Run it every Every.
+func (s *Syncer) Schedule(ctx context.Context) error {
+	now := s.now()
+	due, err := s.Shared.StoresToSync(ctx, now.Add(-staleAfter))
+	if err != nil {
+		return err
+	}
+	for _, a := range due {
+		if !s.CanConnect(a.Service) {
+			continue
+		}
+		at := now.Add(rand.N(spread)) // #nosec G404 -- spreads load, no secret
+		if err := s.Queue.Enqueue(ctx, Kind, key(a.UserID, a.Service), job{a.UserID, a.Service}, at); err != nil {
+			return err
+		}
+	}
+	if s.IGDB == nil {
+		return nil
+	}
+	users, err := s.Shared.StoreUsersToMatch(ctx, now.Add(-recheck))
+	if err != nil {
+		return err
+	}
+	for _, u := range users {
+		if err := s.Queue.Enqueue(ctx, KindMatch, userKey(u), job{UserID: u}, now.Add(rand.N(spread))); err != nil { // #nosec G404 -- spreads load, no secret
+			return err
+		}
+	}
+	return nil
+}
+
+// ErrService: the store has nothing of the kind.
+var ErrService = errors.New("no such store to connect")
+
+// Connect signs the user in to a store with what they typed or pasted, in
+// place of any account there, and queues its first sync. ErrInput: it
+// isn't what the store needs, or was refused; any other error: the store
+// isn't answering. Nothing is saved on an error.
+func (s *Syncer) Connect(ctx context.Context, userID int64, service, input string) error {
+	a := s.account(service)
+	if a == nil {
+		return ErrService
+	}
+	c, err := a.Connect(ctx, input)
+	if err != nil {
+		return clean(err, ErrInput)
+	}
+	if c.Secret == "" {
+		return fmt.Errorf("%s: connected without a secret", service)
+	}
+	if err := s.Store.ConnectStore(ctx, userID, service, c.Name, c.Secret); err != nil {
+		return err
+	}
+	return s.SyncNow(ctx, userID, service)
+}
+
+// SyncNow queues a sync of the user's account at once, a signed-out one's
+// too: the store may take it again.
+func (s *Syncer) SyncNow(ctx context.Context, userID int64, service string) error {
+	if !s.CanConnect(service) {
+		return ErrService
+	}
+	return s.Queue.EnqueueNow(ctx, Kind, key(userID, service), job{userID, service})
+}
+
+// Disconnect forgets the user's account at a store, or the games they
+// brought from it: none counts as owned there any more. One being read
+// meanwhile isn't saved.
+func (s *Syncer) Disconnect(ctx context.Context, userID int64, service string) error {
+	return s.Store.DisconnectStore(ctx, userID, service)
+}
+
+// Import adds the games of a file the user brought, and says how many it
+// had. ErrInput: it isn't the store's, or has none.
+func (s *Syncer) Import(ctx context.Context, userID int64, service string, data []byte) (int, error) {
+	f := s.file(service)
+	if f == nil {
+		return 0, ErrService
+	}
+	games, err := f.Read(data)
+	if err != nil {
+		return 0, clean(err, ErrInput)
+	}
+	if len(games) == 0 {
+		return 0, ErrInput
+	}
+	if err := s.Store.ImportStoreGames(ctx, userID, service, owned(games), s.now()); err != nil {
+		return 0, err
+	}
+	return len(games), s.identify(ctx, userID)
+}
+
+// State is how the user's account at a store is doing.
+type State string
+
+const (
+	None      State = "none"       // not connected, nor any file brought
+	Syncing   State = "syncing"    // being read, or about to be
+	OK        State = "ok"         // read, or its file brought
+	Failed    State = "failed"     // the last sync didn't work; one is tried again by itself
+	SignedOut State = "signed_out" // the store no longer takes the credentials
+	Private   State = "private"    // the account hides its games
+)
+
+// Status is a store as Settings shows it.
+type Status struct {
+	Service string
+	Account bool // it's connected, rather than its file brought
+	State   State
+	Name    string    // the account's; "": not known
+	Synced  time.Time // when it was last read whole, or its file brought; zero: never
+	store.StoreCounts
+}
+
+// Statuses are how the user's stores are doing: every one that can be
+// connected or brought here, in the order of store.Services. Steam isn't
+// one of them.
+func (s *Syncer) Statuses(ctx context.Context, userID int64) ([]Status, error) {
+	accounts, err := s.Store.StoreAccounts(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	counts := map[string]store.StoreCounts{}
+	if len(accounts) > 0 {
+		if counts, err = s.Store.StoreCounts(ctx, userID); err != nil {
+			return nil, err
+		}
+	}
+	var out []Status
+	for _, service := range store.Services {
+		if !s.CanConnect(service) && !s.CanImport(service) {
+			continue
+		}
+		st := Status{Service: service, State: None}
+		if i := slices.IndexFunc(accounts, func(a store.StoreAccount) bool { return a.Service == service }); i >= 0 {
+			a := accounts[i]
+			st.Account, st.Name, st.Synced, st.StoreCounts = a.Connected, a.Name, a.Synced, counts[service]
+			if st.State, err = s.state(ctx, userID, a); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, st)
+	}
+	return out, nil
+}
+
+func (s *Syncer) state(ctx context.Context, userID int64, a store.StoreAccount) (State, error) {
+	if !a.Connected {
+		return OK, nil
+	}
+	j, _, err := s.Queue.Latest(ctx, Kind, key(userID, a.Service))
+	switch {
+	case err != nil:
+		return "", err
+	case j.Pending && !j.Waiting && j.LastError == "":
+		return Syncing, nil
+	case a.SignedOut:
+		return SignedOut, nil
+	case j.LastError == ErrPrivate.Error():
+		return Private, nil
+	case j.LastError != "":
+		return Failed, nil
+	}
+	return OK, nil
+}
+
+// clean is a connector's error, to log and keep: one of the sentinels as
+// it is, or its text without the address asked for, which can name the
+// account.
+func clean(err error, sentinels ...error) error {
+	for _, sentinel := range sentinels {
+		if errors.Is(err, sentinel) {
+			return sentinel
+		}
+	}
+	if ue, ok := errors.AsType[*url.Error](err); ok {
+		return fmt.Errorf("%s: %w", ue.Op, clean(ue.Err))
+	}
+	return err
+}
+
+// sync reads one account's games. What it read is saved only if the
+// account is still the one it read: the user may have disconnected it, or
+// signed in again, which queued its own.
+func (s *Syncer) sync(ctx context.Context, payload json.RawMessage) error {
+	var j job
+	if err := json.Unmarshal(payload, &j); err != nil {
+		return jobs.Permanent(err)
+	}
+	a := s.account(j.Service)
+	if a == nil {
+		return jobs.Permanent(ErrService)
+	}
+	secret, err := s.Store.StoreSecret(ctx, j.UserID, j.Service)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	limited, cancel := context.WithTimeout(ctx, syncLimit)
+	defer cancel()
+	games, err := a.Games(limited, secret, func(renewed string) error {
+		if renewed == "" {
+			return errors.New("renewed with no secret")
+		}
+		// Kept even as the server stops: the store has dropped the old one.
+		err := s.Store.RenewStoreSecret(context.WithoutCancel(ctx), j.UserID, j.Service, secret, renewed)
+		if err == nil {
+			secret = renewed
+		}
+		return err
+	})
+	if err != nil {
+		return s.failed(ctx, j, secret, err)
+	}
+	err = s.Store.SaveStoreGames(ctx, j.UserID, j.Service, secret, owned(games), s.now())
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	s.Log.Info("store sync", "service", j.Service, "user", j.UserID, "games", len(games))
+	return s.identify(ctx, j.UserID)
+}
+
+// failed is what a sync that couldn't read an account ends with. Nothing
+// it knew has changed; one the user disconnected or signed in to again
+// meanwhile has nothing to say.
+func (s *Syncer) failed(ctx context.Context, j job, secret string, err error) error {
+	now, serr := s.Store.StoreSecret(ctx, j.UserID, j.Service)
+	switch {
+	case errors.Is(serr, store.ErrNotFound) || serr == nil && now != secret:
+		return nil
+	case serr != nil:
+		return serr
+	}
+	err = clean(err, ErrSignedOut, ErrPrivate)
+	switch {
+	case errors.Is(err, ErrSignedOut):
+		if serr := s.Store.SetStoreSignedOut(ctx, j.UserID, j.Service, secret); serr != nil && !errors.Is(serr, store.ErrNotFound) {
+			return serr
+		}
+		return jobs.Permanent(err)
+	case errors.Is(err, ErrPrivate):
+		return jobs.Permanent(err)
+	}
+	return err
+}
+
+func owned(games []Game) []store.StoreOwned {
+	out := make([]store.StoreOwned, len(games))
+	for i, g := range games {
+		out[i] = store.StoreOwned(g)
+	}
+	return out
+}
+
+// identify queues what a changed list needs: asking IGDB which games they
+// are, then their covers.
+func (s *Syncer) identify(ctx context.Context, userID int64) error {
+	if s.IGDB == nil {
+		return s.queueCovers(ctx, userID)
+	}
+	return s.Queue.EnqueueNow(ctx, KindMatch, userKey(userID), job{UserID: userID})
+}

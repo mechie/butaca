@@ -12,6 +12,7 @@ import (
 	"github.com/mechie/butaca/internal/provider/igdb"
 	"github.com/mechie/butaca/internal/provider/openlibrary"
 	"github.com/mechie/butaca/internal/provider/podcastindex"
+	"github.com/mechie/butaca/internal/provider/steam"
 	"github.com/mechie/butaca/internal/provider/tmdb"
 	"github.com/mechie/butaca/internal/provider/wikidata"
 )
@@ -25,6 +26,10 @@ var Sources = []provider.Info{
 
 // All is Sources and Wikidata, which links works across them.
 var All = append(Sources[:len(Sources):len(Sources)], wikidata.Info)
+
+// StoreCoverHosts are the image hosts of game stores, whose covers stand
+// in for IGDB's.
+var StoreCoverHosts = []string{steam.CoverHost}
 
 // Lookup returns the provider with the ID, or the zero Info.
 func Lookup(id string) provider.Info {
