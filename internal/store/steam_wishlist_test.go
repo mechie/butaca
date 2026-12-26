@@ -334,3 +334,46 @@ func TestSteamWishesToAsk(t *testing.T) {
 		t.Errorf("a new one: %v, %v", got, err)
 	}
 }
+
+// Only covers now at another URL are dropped, from the list asked about.
+func TestDropSteamCovers(t *testing.T) {
+	t.Parallel()
+	w := newWisher(t)
+	w.ok(w.s.SaveSteamGames(w.ctx, w.u, []SteamOwned{{AppID: 1, Name: "Kelp"}, {AppID: 2, Name: "Moth"}, {AppID: 3, Name: "Fern"}, {AppID: 4, Name: "Reed"}}, wishDay),
+		w.s.SetSteamMatches(w.ctx, w.u, []int64{1, 2, 3, 4}, map[int64]SteamMatch{1: {CoverURL: "a"}, 2: {CoverURL: "a"}, 3: {CoverURL: "a"}, 4: {CoverURL: "a"}}, wishDay))
+	w.wish(wishDay, map[int64]WishDetails{1: {Name: "Kelp", CoverURL: "a"}, 2: {Name: "Moth", CoverURL: "a"}, 3: {Name: "Fern", CoverURL: "a"}, 4: {Name: "Reed", CoverURL: "a"}})
+	for app := int64(1); app <= 3; app++ { // 4's isn't downloaded yet
+		_, err := w.s.SetSteamCover(w.ctx, w.u, app, fmt.Sprintf("owned%d.jpg", app))
+		_, errW := w.s.SetSteamWishCover(w.ctx, w.u, wishAccount, app, fmt.Sprintf("wished%d.jpg", app))
+		w.ok(err, errW)
+	}
+	covers := func() string {
+		w.Helper()
+		var out []string
+		for app := int64(1); app <= 4; app++ {
+			g, err := w.s.SteamGame(w.ctx, w.u, app)
+			x, errW := w.s.SteamWish(w.ctx, w.u, app)
+			w.ok(err, errW)
+			out = append(out, g.Cover, x.Cover)
+		}
+		return strings.Join(out, " ")
+	}
+	urls := map[int64]string{1: "a", 2: "b", 3: "", 4: "b", 5: "b"}
+	for _, x := range []struct{ list, file, left string }{
+		{"76561190000000002", "", "owned1.jpg wished1.jpg owned2.jpg wished2.jpg owned3.jpg wished3.jpg  "},
+		{"", "owned2.jpg", "owned1.jpg wished1.jpg  wished2.jpg owned3.jpg wished3.jpg  "},
+		{wishAccount, "wished2.jpg", "owned1.jpg wished1.jpg   owned3.jpg wished3.jpg  "},
+	} {
+		files, err := w.s.DropSteamCovers(w.ctx, w.u, x.list, urls)
+		w.ok(err)
+		if got := strings.Join(files, " "); got != x.file {
+			t.Errorf("list %q: dropped %q, want %q", x.list, got, x.file)
+		}
+		if got := covers(); got != x.left {
+			t.Errorf("list %q: left %q, want %q", x.list, got, x.left)
+		}
+	}
+	if files, err := w.s.DropSteamCovers(w.ctx, w.u+1, "", map[int64]string{1: "b"}); err != nil || len(files) != 0 {
+		t.Errorf("another user's: %v, %v", files, err)
+	}
+}
