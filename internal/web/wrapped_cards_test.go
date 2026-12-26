@@ -652,9 +652,9 @@ func TestWrappedAchievementsPlace(t *testing.T) {
 				}
 				last = g
 			}
-			want := "people achievements perfect bookends"
+			want := "people achievements perfect played album comeback bookends"
 			if unlocked == 0 {
-				want = "people perfect bookends"
+				want = "people perfect played album comeback bookends"
 			}
 			if got := strings.Join(keys, " "); !strings.Contains(got, want) {
 				t.Errorf("in order: %s", got)

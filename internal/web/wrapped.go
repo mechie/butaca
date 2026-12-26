@@ -95,7 +95,7 @@ type wrappedFacts struct {
 // its count, without the cards about what was finished.
 func (s *server) wrappedFacts(r *http.Request, year int) (wrappedFacts, bool, error) {
 	d, err := s.yearReview(r, year)
-	if err != nil || !d.Wrapped || d.Total == 0 && d.Games.Plays == 0 {
+	if err != nil || !d.Wrapped || !d.Logged() {
 		return wrappedFacts{}, false, err
 	}
 	ctx, u := r.Context(), userID(r)
@@ -424,6 +424,15 @@ func (s *server) wrappedCards(p *i18n.Printer, f wrappedFacts, picture, hide boo
 	if c, ok := perfectCard(p, f); ok {
 		cards = append(cards, c)
 	}
+	if c, ok := s.playedCard(p, f, title); ok {
+		cards = append(cards, c)
+	}
+	if c, ok := albumCard(p, f); ok {
+		cards = append(cards, c)
+	}
+	if c, ok := comebackCard(p, f, title); ok {
+		cards = append(cards, c)
+	}
 
 	// The first and the last things finished.
 	if b := f.Bookends; b.First.EntryID != 0 {
@@ -571,7 +580,7 @@ func perfectCard(p *i18n.Printer, f wrappedFacts) (wrappedCard, bool) {
 }
 
 // watchedHours is the year's time watching, to the hour.
-func watchedHours(f wrappedFacts) int { return (f.Watched.Minutes() + 30) / 60 }
+func watchedHours(f wrappedFacts) int { return toHours(f.Watched.Minutes()) }
 
 // timeCard is the hours watched, a tally mark each, then episodes,
 // pages, audiobook time and board game plays. Pages and audiobook time

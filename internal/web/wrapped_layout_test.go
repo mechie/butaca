@@ -39,7 +39,8 @@ type madeYear struct {
 	unlocks  []int  // achievements unlocked, a game each
 	perfect  int    // games at 100%
 	rarest   string // the rarest achievement's name
-	rest     bool   // episodes, pages, audiobooks and plays too
+	played   store.Played
+	rest     bool // episodes, pages, audiobooks and plays too
 }
 
 func (m madeYear) facts() wrappedFacts {
@@ -111,6 +112,7 @@ func (m madeYear) facts() wrappedFacts {
 	for i := range m.perfect {
 		f.Perfect = append(f.Perfect, store.PerfectGame{EntryID: int64(i + 1), Title: "Game", Achievements: 7 * i})
 	}
+	f.Played = m.played
 	end := func(id int64, title, when string) store.RecentPass {
 		return store.RecentPass{Pass: store.Pass{ID: id, EntryID: id, Finished: fuzzy.Date(when)}, Title: title, Type: "movie"}
 	}
@@ -129,6 +131,30 @@ func together(id int64, name string, times int) store.Companion {
 	return c
 }
 
+// madePlay is time played: so many hours of each game, every other one
+// played before, the first ones' in turn over the first months; a
+// comeback after away months, and days in a row from March.
+func madePlay(hours []int, months, away, days int, titles []string) store.Played {
+	if titles == nil {
+		titles = []string{"Endless Pastures", "Lantern Market", "Tidebound", "Copper Canyon Line"}
+	}
+	p := store.Played{Of: len(hours) + 2}
+	for i, h := range hours {
+		g := store.PlayedGame{EntryID: int64(i + 1), Title: titles[i%len(titles)], Minutes: 60 * h, Before: i%2 == 1, Begun: 60 * (h / 9)}
+		for m := i; m < months; m += min(len(hours), 4) {
+			g.Months[m] = 60*h/3 + 30 - i
+		}
+		p.Games = append(p.Games, g)
+	}
+	if days > 0 {
+		from := time.Date(2026, time.March, 4, 0, 0, 0, 0, time.UTC)
+		p.Run = store.DayRun{Days: days, From: fuzzy.DayOf(from), To: fuzzy.DayOf(from.AddDate(0, 0, days-1))}
+	}
+	back := time.Date(2026, time.October, 1, 0, 0, 0, 0, time.UTC)
+	p.Comeback = store.Comeback{EntryID: 1, Title: titles[0], Back: back, Last: back.AddDate(0, -away-1, 0), Months: away, Minutes: 60 * hours[0]}
+	return p
+}
+
 // madeYears are an ordinary year, a nearly empty one and one fuller than
 // anyone's, with names and titles to match.
 func madeYears() map[string]wrappedFacts {
@@ -143,15 +169,22 @@ func madeYears() map[string]wrappedFacts {
 		people: []store.Companion{together(1, "Alex", 23), together(2, "Riley", 11), together(3, "Sam", 6)},
 		titles: []string{"The Glass Orchard", "Starlight Courier", "A Field Guide to Fog", "Orbit Gardener", "Fado at the Old Depot", "Ninety Lanterns"},
 		from:   "2026-03-08", to: "2026-12-23", unlocks: []int{46, 40, 34, 27, 21, 17, 12, 9, 6}, perfect: 3, rarest: "Look, No Hands"}
+	busy.played = madePlay([]int{71, 52, 38, 22, 20, 12, 9, 7, 5, 2, 1}, 9, 22, 11, nil)
 	sparse := madeYear{types: []store.TypeCount{{Type: "movie", Count: 2}, {Type: "book", Count: 1}}, months: [12]int{2: 1, 10: 2}, hours: 4,
 		run: [2]int{45, 45}, every: 60, scores: [10]int{6: 1, 7: 1, 9: 1}, people: []store.Companion{together(1, "Alex", 1)},
 		titles: []string{"Fog", "Salt Roads"}, from: "2026-03-08", to: "2026-03-09", unlocks: []int{1}, perfect: 1, rarest: "Cast Off"}
+	sparse.played = madePlay([]int{1}, 3, 12, 0, nil)
 	long := " and the Extraordinarily Long Voyage Home"
 	dense := madeYear{types: types(512, 431, 388, 164, 127, 96, 41, 25), months: [12]int{140, 122, 151, 138, 160, 149, 97, 118, 203, 171, 166, 169}, hours: 2316, more: 1102, rest: true,
 		run: [2]int{4, 46}, every: 1, scores: [10]int{2, 5, 11, 24, 61, 140, 322, 398, 207, 64},
 		people: []store.Companion{together(1, "Maximiliana Featherstonehaugh", 164), together(2, "Bartholomew Wolfeschlegelstein", 97), together(3, "Sam", 88)},
 		titles: []string{"The Glass Orchard" + long, "Starlight Courier" + long, "A Field Guide" + long, "Orbit Gardener" + long, "Fado" + long, "Incomprehensibilities"},
 		from:   "2026-01-01", to: "2026-12-31", perfect: 50, rarest: "The Very Long Road Home to the Lighthouse at the End of the World"}
+	var hours []int
+	for i := range 60 {
+		hours = append(hours, 900/(i+1))
+	}
+	dense.played = madePlay(hours, 12, 189, 121, dense.titles)
 	for i := range 90 {
 		dense.unlocks = append(dense.unlocks, 2+300/(i+1))
 	}

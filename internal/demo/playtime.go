@@ -57,15 +57,20 @@ func (sd *seeder) steamPlay(games []store.SteamOwned) {
 	}
 	sync(sd.now)
 
+	// Every year's is read, with play in it or not, so a game left alone for
+	// some is known to have been.
 	years := map[int][]store.SteamMonth{}
+	for y := store.FirstSteamYear; y <= sd.now.Year(); y++ {
+		years[y] = nil
+	}
 	for _, p := range []struct {
 		app     int64
 		back    int
 		minutes int64
 	}{
 		{3910004, 1, 540}, {3910004, 2, 900}, {3910004, 9, 1310}, {3910004, 14, 2200}, {3910004, 15, 1650}, {3910004, 26, 420},
-		{3910001, 15, 1340}, {3910001, 16, 1180},
-		{3910007, 38, 120}, {3910007, 37, 60}, {3910007, 17, 80},
+		{3910001, 15, 1340}, {3910001, 16, 1020}, {3910001, 31, 160},
+		{3910007, 38, 120}, {3910007, 37, 60}, {3910007, 17, 80}, {3910016, 0, 185}, {3910016, 1, 1020},
 		{3910017, 32, 640}, {3910017, 31, 410}, {3910017, 20, 520}, {3910017, 19, 380}, {3910018, 12, 300}, {3910018, 11, 460},
 	} {
 		m := sd.monthBack(p.back)

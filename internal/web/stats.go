@@ -176,19 +176,26 @@ func presentTypes(years []store.YearVolume) []string {
 }
 
 // statsSwitch is the switch at the top of Stats: a year (Year, 0 on All
-// time), with the years to pick from, newest first.
+// time), with the years to pick from, newest first: those with something
+// logged, or hours on Steam.
 type statsSwitch struct {
 	Year  int
 	Shown int // the year on the switch: Year, or this year on All time
 	Years []int
 }
 
-func newStatsSwitch(vol store.Volume, year, today int) statsSwitch {
+func newStatsSwitch(vol store.Volume, onSteam map[int]int, year, today int) statsSwitch {
 	sw := statsSwitch{Year: year, Shown: cmp.Or(year, today)}
 	for _, y := range vol.Years {
 		sw.Years = append(sw.Years, y.Year)
 	}
-	for _, y := range []int{today, sw.Shown} {
+	more := []int{today, sw.Shown}
+	for y, minutes := range onSteam {
+		if minutes >= hourShown {
+			more = append(more, y)
+		}
+	}
+	for _, y := range more {
 		if !slices.Contains(sw.Years, y) {
 			sw.Years = append(sw.Years, y)
 		}
@@ -217,6 +224,7 @@ type statsAllData struct {
 	Perfect             int // games taken to 100%
 	Closest             []store.AlmostPerfect
 	Rarest              []achievementRow
+	Hours               hoursView
 }
 
 // statsAll is Stats over all time: totals, each year by type, how
@@ -271,6 +279,11 @@ func (s *server) statsAll(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	played, err := s.store.Played(ctx, u, 0, s.today(r))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 
 	recMax, recAverages := 0, false
 	for _, rec := range recs {
@@ -287,13 +300,14 @@ func (s *server) statsAll(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.render(w, r, http.StatusOK, "stats_all", "stats", "stats.title", statsAllData{
-		Switch: newStatsSwitch(vol, 0, today), Today: today,
+		Switch: newStatsSwitch(vol, played.OnSteam, 0, today), Today: today,
 		Volume: vol, YearBars: yearBars(vol.Years), VolumeTypes: presentTypes(vol.Years),
 		FirstYear: firstYear, LastYear: lastYear,
 		Recommenders: recs, RecommendMax: recMax, RecommendAverages: recAverages, MinRecommendScored: minRecommendScored,
 		Stalled: stalled, StalledAll: stalledAll,
 		Watched: watched, Pages: pages,
 		Unlocked: unlocked(unlocks), Perfect: len(perfect), Closest: closest, Rarest: s.gameAchievements(r, rarest),
+		Hours: newHoursView(played, 0),
 	})
 }
 
@@ -365,6 +379,8 @@ type statsYearData struct {
 	Unlocks                     []store.GameUnlocks
 	Perfect                     []store.PerfectGame // games taken to 100%
 	Rarest                      []achievementRow
+	Hours                       hoursView
+	Played                      store.Played // what Hours shows, by game
 	scores                      store.Scores // the spread and averages Spread and TypeScores show
 	streak                      store.Streak // the run Streak shows, and the year's weeks up to today
 }
@@ -408,6 +424,10 @@ func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, http.StatusOK, "stats_year", "stats", "stats.title", d)
 }
+
+// Logged is whether anything was logged for the year. Without, Steam may
+// still know of hours played in it.
+func (d statsYearData) Logged() bool { return d.Total > 0 || d.Games.Plays > 0 }
 
 // offersWrapped is whether the year in review offers Wrapped: for a
 // past year, and for this one from December 1.
@@ -492,6 +512,10 @@ func (s *server) yearReview(r *http.Request, year int) (statsYearData, error) {
 	if err != nil {
 		return statsYearData{}, err
 	}
+	played, err := s.store.Played(ctx, u, year, now)
+	if err != nil {
+		return statsYearData{}, err
+	}
 	perfect = slices.DeleteFunc(perfect, func(g store.PerfectGame) bool { return g.Day.Year() != year })
 	var finished, scored int
 	for _, c := range coverage {
@@ -513,7 +537,7 @@ func (s *server) yearReview(r *http.Request, year int) (statsYearData, error) {
 		changeYear = year - 1
 	}
 	return statsYearData{
-		Switch: newStatsSwitch(vol, year, today), Year: year, SoFar: year == today,
+		Switch: newStatsSwitch(vol, played.OnSteam, year, today), Year: year, SoFar: year == today,
 		Wrapped: offersWrapped(year, now),
 		Total:   this.Total, TotalDelta: delta, DeltaAbs: max(delta, -delta), ChangeYear: changeYear,
 		ByType: byType, MaxType: maxType, Top: top, HasTop: hasTop, Ranks: ranks,
@@ -527,6 +551,7 @@ func (s *server) yearReview(r *http.Request, year int) (statsYearData, error) {
 		Months:  monthColumns(months), MonthCounts: months, Busiest: months.Busiest(),
 		Streak: newStreakView(streak, now), TypeScores: typeScores(scores.Types), Pages: pages,
 		Unlocked: unlocked(unlocks), Unlocks: unlocks, Perfect: perfect, Rarest: s.gameAchievements(r, rarest),
+		Hours: newHoursView(played, year), Played: played,
 		scores: scores, streak: weeksSoFar(streak, year, now),
 	}, nil
 }

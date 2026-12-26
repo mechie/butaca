@@ -584,6 +584,58 @@ count. dict: Columns (monthColumn), Label */}}
 </svg>
 {{end}}
 
+{{/* How far along something is, and the action that gets it further.
+dict: Text, N, Max, URL, Action */}}
+{{define "stat_progress"}}
+<div class="progress">
+  <div class="bar-head"><span>{{.Text}}</span><span class="n">{{t "stats.pct" (pct .N .Max)}}</span></div>
+  {{template "bar" (dict "N" .N "Max" .Max "Track" .Max)}}
+  {{- if .URL}}
+  <p><a class="button small soft" href="{{.URL}}">{{.Action}}</a></p>
+  {{- end}}
+</div>
+{{end}}
+
+{{define "tile_played"}}
+{{- $from := ""}}{{if lt .Games .Of}}{{$from = t "stats.played_from" .Games .Of}}{{end}}
+{{- template "stat_tile" (dict "Value" (hours .Minutes) "Label" (t "stats.tile.played") "Meta" $from "URL" "#played")}}
+{{- end}}
+
+{{/* The time played, by platform and store, and the games it went to. A
+hoursView. */}}
+{{define "stat_hours"}}{{if .Any}}
+<section id="played">
+  <div class="section-head">
+    <h2>{{t "stats.hours_played"}}</h2>
+    <a href="{{.URL}}">{{if .Year}}{{t "stats.logged_games"}}{{else}}{{t "stats.every_game"}}{{end}} ›</a>
+  </div>
+  {{- with .Platforms}}{{$max := (index . 0).Minutes}}
+  <ul class="bars">
+    {{- range .}}
+    <li>
+      <div class="bar-head">{{if .URL}}<a href="{{.URL}}">{{.Name}}</a>{{else}}<span>{{t "stats.no_platform"}}</span>{{end}}<span class="n" data-hook="value">{{hours .Minutes}}</span></div>
+      {{template "bar" (dict "N" .Minutes "Max" $max "Class" "t-game")}}
+      {{- with .Stores}}
+      <p class="meta stores">{{range .}}<span>{{serviceLogo .Service}}{{if .Service}}{{serviceName .Service}}{{else}}{{t "stats.no_store"}}{{end}} {{hours .Minutes}}</span>{{end}}</p>
+      {{- end}}
+    </li>
+    {{- end}}
+  </ul>
+  {{- end}}
+  {{- if .Passes}}
+  {{template "stat_progress" (dict "Text" (t "stats.hours_on" .Timed .Passes) "N" .Timed "Max" .Passes "URL" .Rest "Action" (t "stats.hours_rest"))}}
+  {{- end}}
+  {{- with .Top}}
+  <h3>{{t "stats.most_played"}}</h3>
+  <ul class="covers balanced">
+    {{- range .}}
+    <li><a href="/entries/{{pid .EntryID}}">{{template "poster" dict "CoverPath" .CoverPath "Type" "game" "Title" .Title}}<span class="sr">{{.Title}}</span></a><span class="cover-type">{{hours .Minutes}}</span></li>
+    {{- end}}
+  </ul>
+  {{- end}}
+</section>
+{{end}}{{end}}
+
 {{define "stat_rarest"}}{{with .}}
 <section id="rarest">
   <h2>{{t "stats.rarest"}}</h2>

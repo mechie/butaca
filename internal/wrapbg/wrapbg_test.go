@@ -76,6 +76,9 @@ func year(n []int, hours, from, to int, scores [10]int, together []int, brand st
 		{Kind: End, Key: "end", Head: []string{"That was", "2026"}, Covers: len(picks), Facts: facts, Types: types},
 		unlockedCard(together),
 		perfectCard(len(together) * total / 60),
+		playedCard(hours, len(together)),
+		albumCard(4 * len(together)),
+		comebackCard(5*hours/(from+1)+12, len(together)),
 	}
 	for i := range cs {
 		cs[i].Place, cs[i].Brand = i, brand

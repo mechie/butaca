@@ -67,4 +67,4 @@
 
 {{/* A block of a card's words, a line at a time, each placed by its id
 (wrapped.css). wrappedWords */}}
-{{define "wrapped_lines"}}{{range $i, $l := .Lines}}{{if $i}} {{end}}<span id="{{.ID}}">{{.Text}}</span>{{end}}{{end}}
+{{define "wrapped_lines"}}{{range $i, $l := .Lines}}{{if $i}} {{end}}<span id="{{.ID}}">{{.Text}}</span>{{end}}{{with .Said}} <span class="sr">{{.}}</span>{{end}}{{end}}

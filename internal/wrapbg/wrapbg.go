@@ -41,9 +41,12 @@ const (
 	Bookends Kind = "bookends" // the year as a calendar, the first and last on it
 	// Achievements is a mountain per game, a layer per unlock.
 	Achievements Kind = "achievements"
-	Perfect      Kind = "perfect" // the games at 100%, as a hand of playing cards
-	Best         Kind = "best"    // a band per pick in its cover's tint, behind the covers
-	End          Kind = "end"     // the covers in a row, the year's numbers, its marks
+	Perfect      Kind = "perfect"  // the games at 100%, as a hand of playing cards
+	Played       Kind = "played"   // a paper snake, a stripe per hour, a colour per game
+	Album        Kind = "album"    // a sticker album, the cover of each month's game in it
+	Comeback     Kind = "comeback" // a calendar leaf per month without a game
+	Best         Kind = "best"     // a band per pick in its cover's tint, behind the covers
+	End          Kind = "end"      // the covers in a row, the year's numbers, its marks
 )
 
 // TypeCount is how many titles of one type (store types: "movie",
@@ -102,7 +105,7 @@ type Card struct {
 	Kicker string
 	Head   []string // Opening, Months, End: a headline's lines; Best: one
 	Figure string   // the big figure
-	Unit   string   // Months, Streak: the word beside or under it
+	Unit   string   // Months, Streak: the word beside or under it; Comeback: the game
 	Line   string
 	Notes  []string
 	Badge  string // Opening
@@ -124,6 +127,9 @@ type Card struct {
 	Rarest  Rarest          // Achievements: with no Kicker, none
 	Hand    []int           // Perfect: how many achievements each game had, 0 for not known
 	More    int             // Perfect: the games on the last card, face down
+	Runs    []Run           // Played: the snake from its head, up to six
+	Slots   []Slot          // Album: the twelve months
+	Leaves  []Leaf          // Comeback: the months away, in order
 }
 
 // Frame is a card as tall as a screen, in the card's units (1080 wide):
@@ -144,10 +150,11 @@ func (f Frame) fit() Frame {
 
 // Block is some of the card's words that belong together, a line or
 // more, and what they are: "title", "figure", "line", "notes", "badge",
-// "person0"…, "end0"….
+// "person0"…, "end0"…, "run0"….
 type Block struct {
 	Role  string
 	Lines []storycard.Text
+	Said  string // what a mark beside them stands for, for screen readers
 }
 
 // Box is where a cover or a photo goes, turned Deg degrees; R is its
@@ -270,6 +277,12 @@ func Draw(user int64, year int, c Card) Drawing {
 		a.achievements(c)
 	case Perfect:
 		a.perfect(c)
+	case Played:
+		a.played(c)
+	case Album:
+		a.album(c)
+	case Comeback:
+		a.comeback(c)
 	case Best:
 		a.best(c)
 	case End:

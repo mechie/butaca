@@ -661,6 +661,30 @@ listened (`docs/research/antennapod.md` has the format).
 - **Skipping is for good**, on that Steam account and for every edition of
   the game; it's undone from the toast or under Ignored.
 
+### Time played (2026-12-24)
+Stats and Wrapped count the time on a year's games the same way
+(`store.Played`, `internal/store/played.go`).
+- **On Steam, Steam's word counts, by month**, as in Play history
+  (`mergeMonths`). Games in Steam's library and not in the user's are left out.
+- **Elsewhere, a playthrough's hours count whole in the year it ended**, as
+  a book's pages do: how they spread over years isn't known, and dividing
+  them by its dates would make numbers up. One still open counts only while
+  the year it began in lasts; one with no dates, only over all time. The
+  Time played card says how many hours are from playthroughs begun in an
+  earlier year, and how many games it knows the time of.
+- **A Steam playthrough's typed hours only stand in for what Steam can't
+  say**: a year whose Replay was never read, or a playthrough Steam has no
+  play in any year of. They're often Steam's whole total, so never for more
+  than what it hasn't told of other years.
+- **A month's game** needs its month: hours by hand have one only when the
+  playthrough began and ended in it.
+- **A break is only told when it's known**: every Replay of it was read, and
+  playthroughs count for all the months they may have been played in.
+- **A year with only Steam's hours has a page in Stats, and no Wrapped**: its
+  cards tell what was logged.
+- **All time is the playthroughs' hours**, and what Steam's total has beyond
+  them.
+
 ### Service (2026-12-24)
 - **Service is the store or launcher, platform the device**: Steam on PC,
   the eShop on Switch. Services are a fixed list (`store.Services`), as the sync
@@ -1010,7 +1034,8 @@ like one.
   tile per title, a ring per time together, so anyone can count them.
   Past what can be seen, tiles become solid pieces as long as their
   counts; past 2,500 tally marks the card says what each stands for, and
-  past 3,000 titles a mark is several.
+  past 3,000 titles a mark is several, as a stripe of the snake is past 750
+  hours, unsaid.
 - **Laid out once, by the server** (`wrapbg.Draw`), at the picture's
   1080×1920, measured in the cards' font. The page shows that layout: the
   shapes as inline SVG, the words as text and the covers and photos over

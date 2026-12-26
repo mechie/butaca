@@ -80,9 +80,15 @@ count runtimes again.
   editions; fetching it is a provider change), so only logged hours
   count.
 
+### Hours played (year in review, all time)
+
+A tile beside "Watched", and a section: the hours by platform, each with
+its stores, how many playthroughs have hours, and the four most played
+games. How time is counted: decision "Time played".
+
 ### All time
 
-The tiles gain "Watched", "Pages read" and "Audiobook time" over all
+The tiles gain "Watched", "Played", "Pages read" and "Audiobook time" over all
 time, when known.
 
 ### Assistants

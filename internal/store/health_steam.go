@@ -56,6 +56,7 @@ type steamGame struct {
 // Steam's.
 var computers = []string{"", "pc", "pc (microsoft windows)", "windows", "mac", "macos", "linux", "steamos", "steam deck", "steam"}
 
+// mayBeSteams says whether a playthrough's hours are Steam's, or may be.
 func mayBeSteams(service, platform string) bool {
 	return service == ServiceSteam || service == "" && slices.Contains(computers, strings.ToLower(platform))
 }
