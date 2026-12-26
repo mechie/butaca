@@ -1,7 +1,6 @@
 package web
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -55,20 +54,11 @@ func (r ownedRig) owned(entry int64) string {
 	return strings.Join(store.Stores(owned), " ")
 }
 
-// leftToast is the toast a response left, its message and title.
+// leftToast is the message and title of the toast a response left.
 func leftToast(t *testing.T, w *httptest.ResponseRecorder) string {
 	t.Helper()
-	for _, c := range w.Result().Cookies() {
-		if c.Name == toastCookie {
-			raw, err := base64.RawURLEncoding.DecodeString(c.Value)
-			if err != nil {
-				t.Fatal(err)
-			}
-			v, _ := url.ParseQuery(string(raw))
-			return strings.TrimSpace(v.Get("m") + " " + v.Get("t"))
-		}
-	}
-	return ""
+	v := toastValues(t, w)
+	return strings.TrimSpace(v.Get("m") + " " + v.Get("t"))
 }
 
 func TestOwnedForm(t *testing.T) {
@@ -150,6 +140,32 @@ func TestLogSaysOwned(t *testing.T) {
 	}
 }
 
+// Undo takes back all that logging it did, who recommended it too.
+func TestLogOwnedUndo(t *testing.T) {
+	t.Parallel()
+	r := newOwnedRig(t)
+	id := r.game("Lantern Keep")
+	here := "/entries/" + r.id(id)
+	w := r.req(http.MethodPost, here+"/start", form("started_y", "2025", "service", "gog", "recommender", "Sam"))
+	if got := leftToast(t, w); got != "toast.started_owned GOG" {
+		t.Fatalf("toast %q", got)
+	}
+	recs := func() int {
+		t.Helper()
+		list, err := r.st.Recommendations(t.Context(), r.u, id)
+		r.do(err)
+		return len(list)
+	}
+	if recs() != 1 {
+		t.Fatalf("%d recommendations", recs())
+	}
+	v := toastValues(t, w)
+	r.post(here+"/undo", form("from", v.Get("f"), "to", v.Get("to")))
+	if n := recs(); n != 0 || r.owned(id) != "" {
+		t.Errorf("after Undo: %d recommendations, owned on %q", n, r.owned(id))
+	}
+}
+
 func TestStartsOnOwned(t *testing.T) {
 	t.Parallel()
 	r := newOwnedRig(t)
@@ -181,7 +197,7 @@ func TestStartsOn(t *testing.T) {
 		owned []store.Owned
 		want  string
 	}{{nil, ""}, {[]store.Owned{gog}, "gog"}, {[]store.Owned{steam, gog}, ""}, {[]store.Owned{gog, synced}, "steam"}} {
-		if got := startsOn(x.owned); got != x.want {
+		if got := startsOn(x.owned).Service; got != x.want {
 			t.Errorf("%v: %q, want %q", x.owned, got, x.want)
 		}
 	}
@@ -329,7 +345,12 @@ func TestAssistantSetOwned(t *testing.T) {
 	rig.ok("set_owned", `{"store":"physical","platform":"Switch","entry_ids":["`+key(twin)+`"]}`, "Marked 1 game as owned: Physical copy", "Platform: Switch")
 	rig.ok("set_owned", `{"store":"physical","platform":"Switch","entry_ids":["`+key(twin)+`"]}`, "already owned")
 	rig.ok("set_owned", `{"store":"physical","entry_ids":["`+key(twin)+`"]}`, "already owned")
+	rig.ok("set_owned", `{"store":"physical","platform":"PS5","dry_run":true,"entry_ids":["`+key(twin)+`"]}`, "would change the console of Echo (entry "+key(twin)+") from Switch to PS5")
 	rig.ok("set_owned", `{"store":"physical","platform":"PS5","entry_ids":["`+key(twin)+`"]}`, "Platform: PS5")
+	rig.ok("start_pass", `{"entry_id":"`+key(twin)+`"}`, "Started Echo")
+	if ps, err := rig.st.Passes(ctx, rig.u.ID, twin); err != nil || len(ps) != 1 || ps[0].Service != "physical" || ps[0].Platform != "PS5" {
+		t.Errorf("started %+v, %v", ps, err)
+	}
 
 	// The first in the library, by its id with another by title; and as
 	// many as may be.

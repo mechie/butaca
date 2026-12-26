@@ -3,8 +3,8 @@ package store
 import (
 	"context"
 	"database/sql"
+	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/mechie/butaca/internal/fuzzy"
 )
@@ -23,24 +23,37 @@ type StorelessPass struct {
 	Stores            []string // those it may have been on
 }
 
-// computerStores sell only for computers; consoleStores only for their
-// own consoles.
-var (
-	computerStores = []string{ServiceSteam, "gog", "epic", "itch", "battlenet", "ea", "ubisoft", "humble", "amazon"}
-	consoleStores  = []string{"playstation", "nintendo"}
-)
+// platformKinds tell what a platform, as typed or as IGDB names it, is. A
+// PC's headset is a computer too.
+var platformKinds = map[string]*regexp.Regexp{
+	"computer":    regexp.MustCompile(`(?i)\b(pc|windows|mac|macos|linux|steam|steamos|steamvr|browser|index|rift|vive)\b`),
+	"mac":         regexp.MustCompile(`(?i)\b(mac|macos)\b`),
+	"playstation": regexp.MustCompile(`(?i)\b(ps[1-5p]?|ps ?vita|psvr2?|playstation|vita)\b`),
+	"nintendo":    regexp.MustCompile(`(?i)\b(nintendo|switch|wii|3?ds|gamecube|game ?boy|gba|s?nes|n64)\b`),
+	"xbox":        regexp.MustCompile(`(?i)\bxbox\b`),
+	"android":     regexp.MustCompile(`(?i)\bandroid\b`),
+	"ios":         regexp.MustCompile(`(?i)\b(ios|iphone|ipad|ipados)\b`),
+	"quest":       regexp.MustCompile(`(?i)\b(quest|oculus)\b`),
+	"pico":        regexp.MustCompile(`(?i)\bpico\b`),
+}
+
+// storeKinds are the platformKinds each store sells for. Those not here
+// sell for any.
+var storeKinds = map[string][]string{
+	ServiceSteam: {"computer"}, "gog": {"computer"}, "epic": {"computer"}, "itch": {"computer"}, "battlenet": {"computer"},
+	"ea": {"computer"}, "ubisoft": {"computer"}, "humble": {"computer"}, "amazon": {"computer"},
+	"xbox": {"xbox", "computer"}, "playstation": {"playstation"}, "nintendo": {"nintendo"},
+	"googleplay": {"android"}, "appstore": {"ios", "mac"},
+	"quest": {"quest"}, "pico": {"pico"}, "sidequest": {"quest", "pico"}, "viveport": {"computer"},
+}
 
 // mayBeOn says whether a playthrough on the platform, "" if not said, may
-// be on the service.
+// be on the service. On a platform it doesn't know, only a service that
+// sells for any may be: what this says is filled in.
 func mayBeOn(service, platform string) bool {
-	computer := slices.Contains(computers, strings.ToLower(platform))
-	switch {
-	case slices.Contains(computerStores, service):
-		return computer
-	case slices.Contains(consoleStores, service):
-		return platform == "" || !computer
-	}
-	return true
+	kinds, bound := storeKinds[service]
+	return !bound || platform == "" ||
+		slices.ContainsFunc(kinds, func(k string) bool { return platformKinds[k].MatchString(platform) })
 }
 
 // StorelessPasses lists the window w of the user's playthroughs on no

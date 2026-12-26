@@ -1015,7 +1015,8 @@ and the user would want it fixed:
   they still count play that was skipped. Under an hour long before or
   after the rest was only a look, not the start or the finish.
 - **No store**: a playthrough that doesn't say its store, of a game owned
-  on one its platform allows (a console's isn't Steam's). On "Other" it
+  on one that sells for its platform (`mayBeOn`: a Switch's isn't Steam's
+  nor PlayStation's); on a platform it doesn't know, no such store is guessed. On "Other" it
   has said. Owned on just one, Fill in gives it that, or all of them at
   once with one Undo; on several, the user picks.
 - **Breaks**: a finished playthrough with six months or more in a row

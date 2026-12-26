@@ -74,7 +74,7 @@ func (s *Store) OwnedOf(ctx context.Context, userID int64, entries []int64) (map
 			o.ByHand, o.Platform = true, x.platform
 		case "pass":
 			o.Played = true
-			if !o.ByHand && o.Platform == "" {
+			if o.Platform == "" {
 				o.Platform = x.platform
 			}
 		default:
@@ -130,11 +130,19 @@ func (s *Store) SetOwned(ctx context.Context, userID, entryID int64, edit OwnedE
 			}
 			return have[i], true
 		}
+		console := ""
+		if edit.Platform != nil {
+			console = strings.TrimSpace(*edit.Platform)
+		}
 		for _, v := range Services {
 			o, owned := of(v)
+			platform := ""
+			if v == ServicePhysical {
+				platform = console
+			}
 			switch {
 			case slices.Contains(edit.Add, v) && !owned:
-				if err := addOwned(ctx, tx, entryID, v); err != nil {
+				if err := addOwned(ctx, tx, entryID, v, platform); err != nil {
 					return err
 				}
 			case !slices.Contains(edit.Add, v) && slices.Contains(edit.Remove, v) && owned && !o.Synced:
@@ -153,9 +161,8 @@ func (s *Store) SetOwned(ctx context.Context, userID, entryID int64, edit OwnedE
 		if have, err = s.OwnedOn(ctx, userID, entryID); err != nil {
 			return err
 		}
-		platform := strings.TrimSpace(*edit.Platform)
-		if o, ok := of(ServicePhysical); ok && o.Platform != platform {
-			return sayOwned(ctx, tx, entryID, ServicePhysical, "owned", platform)
+		if o, ok := of(ServicePhysical); ok && o.Platform != console {
+			return sayOwned(ctx, tx, entryID, ServicePhysical, "owned", console)
 		}
 		return nil
 	})
@@ -173,14 +180,15 @@ func sayOwned(ctx context.Context, tx *sql.Tx, entryID int64, service, state, pl
 	return err
 }
 
-// addOwned makes an entry owned on a service. Taking back that it isn't is
+// addOwned makes an entry owned on a service, a physical copy on the
+// platform if it's known. Taking back that it isn't is
 // enough where a playthrough says so.
-func addOwned(ctx context.Context, tx *sql.Tx, entryID int64, service string) error {
+func addOwned(ctx context.Context, tx *sql.Tx, entryID int64, service, platform string) error {
 	if err := playedOn(ctx, tx, entryID, service); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO entry_owned (entry_id, service, state) SELECT ?1, ?2, 'owned'
-		WHERE NOT EXISTS (SELECT 1 FROM v_owned WHERE entry_id = ?1 AND service = ?2)`, entryID, service)
+	_, err := tx.ExecContext(ctx, `INSERT INTO entry_owned (entry_id, service, state, platform) SELECT ?1, ?2, 'owned', ?3
+		WHERE NOT EXISTS (SELECT 1 FROM v_owned WHERE entry_id = ?1 AND service = ?2)`, entryID, service, nullString(platform))
 	return err
 }
 

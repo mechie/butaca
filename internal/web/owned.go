@@ -100,19 +100,19 @@ func (s *server) entryOwned(w http.ResponseWriter, r *http.Request) {
 	redirect(w, r, s.entryURL(id))
 }
 
-// startsOn is the service starting a game is on unless the user says
-// otherwise: Steam when it's in their library there, else the one store
-// they own it on. "" for none, or several.
-func startsOn(owned []store.Owned) string {
+// startsOn is where starting a game is unless the user says otherwise:
+// Steam when it's in their library there, else the one store they own it
+// on. The zero Owned for none, or several.
+func startsOn(owned []store.Owned) store.Owned {
 	for _, o := range owned {
 		if o.Synced {
-			return o.Service
+			return o
 		}
 	}
 	if len(owned) == 1 {
-		return owned[0].Service
+		return owned[0]
 	}
-	return ""
+	return store.Owned{}
 }
 
 // nowOwned is the toast (its message and title) of a playthrough just

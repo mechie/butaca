@@ -310,12 +310,12 @@ func TestBacklog(t *testing.T) {
 		lines[3] != "2 in the backlog." {
 		t.Errorf("backlog:\n%s", got)
 	}
-	if got := call(t, l, "backlog", `{"type":"book"}`, false); got != "The backlog is empty." {
+	if got := call(t, l, "backlog", `{"type":"book"}`, false); got != "Nothing in the backlog matches." {
 		t.Errorf("book backlog: %q", got)
 	}
 	wantLines(t, call(t, l, "backlog", `{"limit":1}`, false), "First 1 of 2 in the backlog; narrow the filters or raise limit.")
 	// Games have no length: none fits a limit on it.
-	if got := call(t, l, "backlog", `{"max_minutes":90}`, false); got != "The backlog is empty." {
+	if got := call(t, l, "backlog", `{"max_minutes":90}`, false); got != "Nothing in the backlog matches." {
 		t.Errorf("backlog under 90 minutes: %q", got)
 	}
 	call(t, l, "backlog", `{"max_minutes":-5}`, true)

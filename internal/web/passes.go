@@ -190,10 +190,10 @@ func (s *server) logSheet(w http.ResponseWriter, r *http.Request, start bool) {
 	// On Steam from its inbox; started, where they own it.
 	if r.URL.Query().Get("service") == store.ServiceSteam {
 		f.Set("service", store.ServiceSteam)
-	} else if on := startsOn(data.owned); start && on != "" {
-		f.Set("service", on)
-		if i := slices.Index(data.Owned, on); f.Get("platform") == "" && data.owned[i].Platform != "" {
-			f.Set("platform", data.owned[i].Platform)
+	} else if on := startsOn(data.owned); start && on.Service != "" {
+		f.Set("service", on.Service)
+		if f.Get("platform") == "" {
+			f.Set("platform", on.Platform)
 		}
 	}
 	date := "started"
@@ -316,12 +316,11 @@ func (s *server) logPass(w http.ResponseWriter, r *http.Request, start bool) {
 	var t toast
 	if err == nil {
 		t, err = s.undoToast(r, id, "", func() error {
-			_, err := s.store.AddPass(ctx, u, id, in)
-			return err
+			if _, err := s.store.AddPass(ctx, u, id, in); err != nil || strings.TrimSpace(r.PostForm.Get("recommender")) == "" {
+				return err
+			}
+			return s.store.AddRecommendation(ctx, u, id, r.PostForm.Get("recommender"), "", "", "")
 		})
-	}
-	if err == nil && strings.TrimSpace(r.PostForm.Get("recommender")) != "" {
-		err = s.store.AddRecommendation(ctx, u, id, r.PostForm.Get("recommender"), "", "", "")
 	}
 	if err != nil {
 		if perr := s.previousPass(r, d, id, in.SeasonID, 0, ""); perr != nil {

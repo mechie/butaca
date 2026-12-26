@@ -175,7 +175,7 @@ func (a *Assistant) Tools(g Grant) []mcp.Tool {
 				"store":     map[string]any{"type": "string", "enum": store.Services, "description": "physical: a disc or cartridge."},
 				"titles":    map[string]any{"type": "array", "maxItems": maxOwned, "items": map[string]any{"type": "string"}, "description": "Full titles."},
 				"entry_ids": map[string]any{"type": "array", "maxItems": maxOwned, "items": map[string]any{"type": "string"}, "description": "Entry ids, as another tool showed them."},
-				"platform":  map[string]any{"type": "string", "description": "Only for physical: the console, e.g. Switch."},
+				"platform":  map[string]any{"type": "string", "description": "Only for physical: the console, e.g. Switch. Replaces the one known, if any."},
 				"dry_run":   map[string]any{"type": "boolean"},
 			}, "store"),
 			Annotations: mcp.Writes(false, true, false),

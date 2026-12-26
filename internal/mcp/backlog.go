@@ -48,6 +48,9 @@ func (l *Library) backlog(ctx context.Context, raw json.RawMessage) (string, err
 		return "", err
 	}
 	if len(rows) == 0 {
+		if a.Type != "" || a.MaxMinutes > 0 || len(a.OwnedOn) > 0 {
+			return "Nothing in the backlog matches.", nil
+		}
 		return "The backlog is empty.", nil
 	}
 	var ids []string

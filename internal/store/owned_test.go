@@ -250,9 +250,19 @@ func TestMayBeOn(t *testing.T) {
 		service, platform string
 		want              bool
 	}{
-		{"steam", "", true}, {"steam", "PC", true}, {"gog", "Mac", true}, {"gog", "Switch", false},
-		{"nintendo", "", true}, {"nintendo", "Switch", true}, {"nintendo", "pc", false}, {"playstation", "PS5", true},
-		{"xbox", "PC", true}, {"physical", "PC", true}, {"physical", "Switch", true}, {"other", "Vita", true},
+		{"steam", "", true}, {"steam", "PC", true}, {"gog", "Mac", true}, {"steam", "PC (Microsoft Windows)", true}, {"steam", "Steam Deck", true},
+		{"gog", "Switch", false}, {"steam", "Quest 3", false}, {"steam", "Valve Index", true},
+		{"nintendo", "", true}, {"nintendo", "Switch", true}, {"nintendo", "Nintendo Switch 2", true}, {"nintendo", "3DS", true},
+		{"nintendo", "pc", false}, {"nintendo", "PlayStation 5", false}, {"nintendo", "PS5", false},
+		{"playstation", "PS5", true}, {"playstation", "PlayStation 4", true}, {"playstation", "PS Vita", true}, {"playstation", "PSP", true},
+		{"playstation", "Switch", false}, {"playstation", "Xbox Series X|S", false},
+		{"xbox", "PC", true}, {"xbox", "Xbox One", true}, {"xbox", "PS5", false}, {"xbox", "Switch", false},
+		{"googleplay", "Android", true}, {"googleplay", "iOS", false}, {"googleplay", "PC", false},
+		{"appstore", "iPad", true}, {"appstore", "macOS", true}, {"appstore", "PC", false}, {"appstore", "Android", false},
+		{"quest", "Meta Quest 2", true}, {"quest", "Pico 4", false}, {"pico", "PICO 4", true}, {"pico", "Quest", false},
+		{"sidequest", "Oculus Quest", true}, {"sidequest", "PSVR2", false}, {"viveport", "HTC Vive", true}, {"viveport", "Switch", false},
+		{"physical", "PC", true}, {"physical", "Switch", true}, {"other", "Vita", true},
+		{"steam", "Tabletop cabinet", false}, {"nintendo", "Tabletop cabinet", false}, {"physical", "Tabletop cabinet", true},
 	} {
 		if got := mayBeOn(x.service, x.platform); got != x.want {
 			t.Errorf("%s on %q: %v", x.service, x.platform, got)
@@ -355,6 +365,23 @@ func TestOwnedConsole(t *testing.T) {
 	ps5 := "PS5"
 	check(t, s.SetOwned(ctx, u, id, OwnedEdit{Add: []string{ServicePhysical}, Platform: &ps5}))
 	console("PS5")
+
+	// Ticked without one, the playthrough's shows.
+	none := ""
+	check(t, s.SetOwned(ctx, u, id, OwnedEdit{Platform: &none}))
+	console("Switch")
+
+	// Ticked with one, it's one change.
+	other := ownGame(t, s, u, "B", "")
+	var before, after int
+	count := `SELECT count(*) FROM change_log WHERE table_name = 'entry_owned'`
+	check(t, s.DB.QueryRowContext(ctx, count).Scan(&before))
+	check(t, s.SetOwned(ctx, u, other, OwnedEdit{Add: []string{ServicePhysical, "gog"}, Platform: &ps5}))
+	check(t, s.DB.QueryRowContext(ctx, count).Scan(&after))
+	o := must[[]Owned](t)(s.OwnedOn(ctx, u, other))
+	if after-before != 2 || len(o) != 2 || o[0].Platform != "" || o[1].Platform != "PS5" {
+		t.Errorf("%d changes, owned %+v", after-before, o)
+	}
 }
 
 // Once a playthrough is on Steam, the play that waited goes to it.
@@ -366,4 +393,23 @@ func TestFillStoreTakesPlay(t *testing.T) {
 	c.want("on no store", "mark 45", map[int64]int64{p: 300})
 	check(t, c.onClock(func() error { return c.s.FillStore(c.ctx, c.u, p, ServiceSteam) }))
 	c.want("on Steam", "", map[int64]int64{p: 345})
+}
+
+func TestStoreKinds(t *testing.T) {
+	t.Parallel()
+	for v, kinds := range storeKinds {
+		if !slices.Contains(Services, v) {
+			t.Errorf("%s is no service", v)
+		}
+		for _, k := range kinds {
+			if platformKinds[k] == nil {
+				t.Errorf("%s sells for %s, which is no kind", v, k)
+			}
+		}
+	}
+	for _, v := range Services {
+		if _, bound := storeKinds[v]; !bound && v != ServicePhysical && v != "other" {
+			t.Errorf("%s: say in storeKinds what it sells for", v)
+		}
+	}
 }

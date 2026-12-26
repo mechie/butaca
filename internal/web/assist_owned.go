@@ -62,6 +62,11 @@ func (t *toolset) setOwned(ctx context.Context, raw json.RawMessage) (string, er
 	})
 	if args.DryRun || len(games) == 0 {
 		for _, e := range games {
+			i := slices.IndexFunc(have[e.ID], func(o store.Owned) bool { return o.Service == args.Store && o.Platform != "" })
+			if i >= 0 {
+				fmt.Fprintf(&b, "would change the console of %s (entry %s) from %s to %s\n", e.Work.Shown(), t.a.s.IDs.Encode(e.ID), have[e.ID][i].Platform, *edit.Platform)
+				continue
+			}
 			fmt.Fprintf(&b, "would mark %s (entry %s) as owned on %s\n", e.Work.Shown(), t.a.s.IDs.Encode(e.ID), name)
 		}
 		if !args.DryRun {

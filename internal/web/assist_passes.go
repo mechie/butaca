@@ -63,7 +63,8 @@ func (t *toolset) startPass(ctx context.Context, raw json.RawMessage) (string, e
 		if err != nil {
 			return "", err
 		}
-		in.Service = startsOn(owned)
+		on := startsOn(owned)
+		in.Service, in.Platform = on.Service, on.Platform
 		_, err = t.st().AddPass(ctx, t.g.UserID, e.ID, in)
 		return e.Work.Shown(), err
 	})
