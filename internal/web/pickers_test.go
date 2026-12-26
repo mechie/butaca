@@ -130,6 +130,11 @@ func TestLibraryNone(t *testing.T) {
 			t.Errorf("%s saved as %s", tc.query, loc)
 		}
 	}
+	// A value still has its own chip, and None only the one.
+	contains(t, "values", c.get("/library?service=gog&platform=PC"), "Tin Harbor", `aria-label="Remove filter: GOG"`, `aria-label="Remove filter: PC"`)
+	if n := strings.Count(c.get("/library?service=none&platform=none"), `aria-label="Remove filter: `); n != 2 {
+		t.Errorf("%d chips for two filters", n)
+	}
 	contains(t, "service summary", c.get("/library?service=none"), `<summary data-hook="service"><span>None</span>`)
 
 	// With no value of a field in use its filter is hidden, but not while
