@@ -23,14 +23,14 @@ type StorelessPass struct {
 	Stores            []string // those it may have been on
 }
 
-// platformKinds tell what a platform, as typed or as IGDB names it, is. A
+// platformKinds tell what a platform is, by the names and short forms people type. A
 // PC's headset is a computer too.
 var platformKinds = map[string]*regexp.Regexp{
-	"computer":    regexp.MustCompile(`(?i)\b(pc|windows|mac|macos|linux|steam|steamos|steamvr|browser|index|rift|vive)\b`),
-	"mac":         regexp.MustCompile(`(?i)\b(mac|macos)\b`),
-	"playstation": regexp.MustCompile(`(?i)\b(ps[1-5p]?|ps ?vita|psvr2?|playstation|vita)\b`),
-	"nintendo":    regexp.MustCompile(`(?i)\b(nintendo|switch|wii|3?ds|gamecube|game ?boy|gba|s?nes|n64)\b`),
-	"xbox":        regexp.MustCompile(`(?i)\bxbox\b`),
+	"computer":    regexp.MustCompile(`(?i)\b(pc|windows|mac|macos|macbook|linux|steam|steamos|steamvr|browser|index|rift|vive)\b`),
+	"mac":         regexp.MustCompile(`(?i)\b(mac|macos|macbook)\b`),
+	"playstation": regexp.MustCompile(`(?i)\b(ps[1-5px]?|ps ?vita|psvr2?|playstation|vita)\b`),
+	"nintendo":    regexp.MustCompile(`(?i)\b(nintendo|switch|wiiu?|[3n]?ds|gamecube|ngc|game ?boy|gba|s?nes|n64)\b`),
+	"xbox":        regexp.MustCompile(`(?i)\b(xbox|x360|xone|series [xs])\b`),
 	"android":     regexp.MustCompile(`(?i)\bandroid\b`),
 	"ios":         regexp.MustCompile(`(?i)\b(ios|iphone|ipad|ipados)\b`),
 	"quest":       regexp.MustCompile(`(?i)\b(quest|oculus)\b`),

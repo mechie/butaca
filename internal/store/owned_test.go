@@ -262,6 +262,8 @@ func TestMayBeOn(t *testing.T) {
 		{"quest", "Meta Quest 2", true}, {"quest", "Pico 4", false}, {"pico", "PICO 4", true}, {"pico", "Quest", false},
 		{"sidequest", "Oculus Quest", true}, {"sidequest", "PSVR2", false}, {"viveport", "HTC Vive", true}, {"viveport", "Switch", false},
 		{"physical", "PC", true}, {"physical", "Switch", true}, {"other", "Vita", true},
+		{"xbox", "X360", true}, {"xbox", "XONE", true}, {"xbox", "Series X|S", true}, {"playstation", "PSX", true}, {"appstore", "MacBook", true},
+		{"gog", "MacBook", true}, {"nintendo", "WiiU", true}, {"nintendo", "NDS", true}, {"nintendo", "NGC", true},
 		{"steam", "Tabletop cabinet", false}, {"nintendo", "Tabletop cabinet", false}, {"physical", "Tabletop cabinet", true},
 	} {
 		if got := mayBeOn(x.service, x.platform); got != x.want {
@@ -371,10 +373,19 @@ func TestOwnedConsole(t *testing.T) {
 	check(t, s.SetOwned(ctx, u, id, OwnedEdit{Platform: &none}))
 	console("Switch")
 
-	// Ticked with one, it's one change.
-	other := ownGame(t, s, u, "B", "")
+	// Cleared again, nothing the user said is left to change.
 	var before, after int
 	count := `SELECT count(*) FROM change_log WHERE table_name = 'entry_owned'`
+	check(t, s.DB.QueryRowContext(ctx, count).Scan(&before))
+	check(t, s.SetOwned(ctx, u, id, OwnedEdit{Platform: &none}))
+	check(t, s.DB.QueryRowContext(ctx, count).Scan(&after))
+	if after != before {
+		t.Errorf("%d changes from clearing nothing", after-before)
+	}
+	console("Switch")
+
+	// Ticked with one, it's one change.
+	other := ownGame(t, s, u, "B", "")
 	check(t, s.DB.QueryRowContext(ctx, count).Scan(&before))
 	check(t, s.SetOwned(ctx, u, other, OwnedEdit{Add: []string{ServicePhysical, "gog"}, Platform: &ps5}))
 	check(t, s.DB.QueryRowContext(ctx, count).Scan(&after))

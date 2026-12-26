@@ -162,6 +162,14 @@ func (s *Store) SetOwned(ctx context.Context, userID, entryID int64, edit OwnedE
 			return err
 		}
 		if o, ok := of(ServicePhysical); ok && o.Platform != console {
+			if console == "" {
+				// A playthrough's console stays: only one said here goes.
+				var said bool
+				if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM entry_owned WHERE entry_id = ? AND service = ? AND platform IS NOT NULL)`,
+					entryID, ServicePhysical).Scan(&said); err != nil || !said {
+					return err
+				}
+			}
 			return sayOwned(ctx, tx, entryID, ServicePhysical, "owned", console)
 		}
 		return nil

@@ -357,6 +357,10 @@ func TestAssistantSetOwned(t *testing.T) {
 	rig.ok("set_owned", `{"store":"gog","titles":["Tidebound"],"entry_ids":["`+key(keep)+`"]}`, "Marked 2 games as owned on GOG")
 	rig.ok("set_owned", `{"store":"gog","titles":["x"`+strings.Repeat(`,"x"`, 199)+`]}`, "not in the library: x")
 
+	// One with no console known gets it: nothing is replaced.
+	rig.ok("set_owned", `{"store":"physical","entry_ids":["`+key(tide)+`"]}`, "Marked 1 game")
+	rig.ok("set_owned", `{"store":"physical","platform":"PS5","dry_run":true,"entry_ids":["`+key(tide)+`"]}`, "would mark Tidebound (entry "+key(tide)+")")
+
 	film, err := rig.st.AddEntry(ctx, rig.u.ID, store.NewEntry{Type: "movie", Title: "Northbound"})
 	if err != nil {
 		t.Fatal(err)
