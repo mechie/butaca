@@ -40,7 +40,11 @@ func TestLibraryNone(t *testing.T) {
 	add("movie", "Film, no format", PassInput{Status: "done"})
 	add("live_event", "Concert", PassInput{Status: "done", Finished: "2024", Format: "concert", City: "Lisbon"})
 	add("live_event", "Concert, no city", PassInput{Status: "done", Finished: "2024", Format: "concert", Venue: "The Barn"})
-	add("board_game", "Tiles")
+	add("live_event", "Concert, typed none", PassInput{Status: "done", Finished: "2024", Format: "None", City: "NONE"})
+	add("game", "Typed none", with(func(p *PassInput) { p.Platform = "none" }))
+	// Start and Done can give a board game a pass, which no page shows.
+	add("board_game", "Tiles", PassInput{Status: "done"})
+	add("show", "Two seasons", PassInput{Status: "done", Finished: "2010"}, PassInput{Status: "done", Finished: "2024", Format: "tv"})
 
 	for _, tc := range []struct {
 		name string
@@ -48,13 +52,15 @@ func TestLibraryNone(t *testing.T) {
 		want []string
 	}{
 		{"service", Filter{Service: None}, []string{"No service"}},
-		{"platform", Filter{Platform: None}, []string{"No platform"}},
+		{"platform", Filter{Platform: None}, []string{"No platform", "Typed none"}},
 		{"completion", Filter{Completion: None}, []string{"No completion"}},
-		{"format", Filter{Format: None}, []string{"Film, no format"}},
-		{"city", Filter{City: None}, []string{"Concert, no city"}},
+		{"format", Filter{Format: None}, []string{"Concert, typed none", "Film, no format", "Two seasons"}},
+		{"city", Filter{City: None}, []string{"Concert, no city", "Concert, typed none"}},
 		{"finish", Filter{NoFinish: true}, []string{"Film, no format", "Given up"}},
 		{"hours", Filter{NoHours: true}, []string{"Given up", "No hours"}},
 		{"both", Filter{Service: None, Platform: None}, nil},
+		// Any pass, not the one the year is of.
+		{"format, with a year", Filter{Format: None, FinishedFrom: 2024, Types: []string{"show"}}, []string{"Two seasons"}},
 	} {
 		tc.f.Sort = "title"
 		if got := rowTitles(must[[]Row](t)(s.Library(ctx, u, tc.f))); !slices.Equal(got, tc.want) {

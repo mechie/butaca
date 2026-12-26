@@ -137,11 +137,15 @@ func TestLibraryNone(t *testing.T) {
 	}
 	contains(t, "service summary", c.get("/library?service=none"), `<summary data-hook="service"><span>None</span>`)
 
-	// With no value of a field in use its filter is hidden, but not while
-	// it's the one filtering.
-	empty := newClient(t)
+	// Typed, "none" is the same choice, once.
+	add("game", "Pale Orchard", "platform", "None")
+	typed := c.get("/library?platform=none")
+	contains(t, "typed none", typed, "Pale Orchard", "Moss Circuit")
+	lacks(t, "typed none", typed, "<option>None</option>")
+
+	// None is there before any value of the field is.
+	empty := newClient(t).get("/library")
 	for _, name := range []string{"service", "platform", "format", "city"} {
-		lacks(t, name+" unused", empty.get("/library"), `name="`+name+`"`)
-		contains(t, name+" filtering", empty.get("/library?"+name+"=none"), `name="`+name+`"`)
+		contains(t, name+" unused", empty, `name="`+name+`"`)
 	}
 }

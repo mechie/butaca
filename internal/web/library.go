@@ -250,6 +250,10 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// Typed, "none" is what None finds: one choice for both.
+	typed := func(vals []string) []string {
+		return slices.DeleteFunc(vals, func(v string) bool { return strings.EqualFold(v, store.None) })
+	}
 	active := s.activeFilters(r, q, people, tags)
 	// A filter on one status says it for every row.
 	fixed := ""
@@ -262,7 +266,7 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 	s.renderPage(w, r, http.StatusOK, "library", &page{Nav: "library", Title: "library.title", Form: q, Data: libraryData{
 		Groups: groupRows(rows, f.Sort == "type", counts, g.From), Count: total, Grow: g, Ranked: f.Sort == "score" && f.Desc,
 		Fixed: fixed, Filter: f, Types: store.WorkTypes, Statuses: append(slices.Clone(store.Statuses), "backlog"), People: people,
-		Tags: tags, Genres: genreChoice(reqCtx(ctx).printer, genresByUse(reqCtx(ctx).printer, genres, f.Genres, peekGenres), f.Genres, peekGenres, "genre.more"), Formats: formats, Services: services, Platforms: platforms, Cities: cities, Completions: store.Completions,
+		Tags: tags, Genres: genreChoice(reqCtx(ctx).printer, genresByUse(reqCtx(ctx).printer, genres, f.Genres, peekGenres), f.Genres, peekGenres, "genre.more"), Formats: typed(formats), Services: services, Platforms: typed(platforms), Cities: typed(cities), Completions: store.Completions,
 		Sorts: sortLinks(q, f), Active: active, Views: views, Current: current, Query: query,
 	}})
 }

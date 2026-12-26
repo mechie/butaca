@@ -172,6 +172,12 @@ func TestMedals(t *testing.T) {
 	if rows, _ = s.Library(ctx, u, Filter{Completion: "beaten"}); len(rows) != 1 || rows[0].EntryID != beaten {
 		t.Errorf("beaten %+v", rows)
 	}
+	// No completion leaves out what Steam alone says is at 100%.
+	addDone(t, s, u, full, "2026-03", "")
+	addDone(t, s, u, part, "2026-03", "")
+	if rows, _ = s.Library(ctx, u, Filter{Completion: None}); len(rows) != 1 || rows[0].EntryID != part {
+		t.Errorf("no completion %+v", rows)
+	}
 	m, err := s.Medals(ctx, u)
 	if err != nil || !reflect.DeepEqual(m, Medals{Entries: map[int64]bool{full: true, hand: true}, IGDB: map[int64]bool{700: true, 900: true}}) {
 		t.Errorf("medals %+v, %v (part %d, book %d)", m, err, part, book)

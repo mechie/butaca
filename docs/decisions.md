@@ -710,7 +710,13 @@ Stats and Wrapped count the time on a year's games the same way
   field, whatever types are picked, and never what has no pass. A finish
   date and hours are missing once a pass is finished or given up,
   completion once it's finished, and not on a game with the 100% medal
-  (Library health has those).
+  (Library health lists those no playthrough marks). Board games are left
+  out: they have plays, and no page shows a pass one was given.
+- **Filters combine by entry, not by pass**, as the others do: Finished in
+  2024 with No service finds a title finished in 2024 with any pass that
+  has none.
+- **Always offered**, unlike values, which are only those in use: nothing
+  filled in is when None helps most. Typed, "none" counts as None.
 - **Rejected**: None for tags, people and notes, where empty is usually
   the right answer; and for genres, which mostly come from providers.
 
