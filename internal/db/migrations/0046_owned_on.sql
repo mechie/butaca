@@ -16,11 +16,13 @@ CREATE INDEX steam_games_synced ON steam_games(user_id, synced_at);
 -- Every reason to say an entry is owned on a service, one row each (via):
 -- sync (the store's own list), pass (a playthrough on it) or hand (the
 -- user said so). Use DISTINCT entry_id, service. A store that can be asked
--- what a user owns is one more branch like the first.
+-- what a user owns is one more branch like the first (which has no join:
+-- without statistics, as on a new server, SQLite would start from it).
 CREATE VIEW v_owned AS
 SELECT g.user_id, g.entry_id, 'steam' AS service, 'sync' AS via, NULL AS platform
-FROM v_steam_games g JOIN steam_games s ON s.user_id = g.user_id AND s.app_id = g.app_id
-WHERE s.synced_at = (SELECT max(m.synced_at) FROM steam_games m WHERE m.user_id = g.user_id)
+FROM v_steam_games g
+WHERE (SELECT s.synced_at FROM steam_games s WHERE s.user_id = g.user_id AND s.app_id = g.app_id)
+    = (SELECT max(m.synced_at) FROM steam_games m WHERE m.user_id = g.user_id)
 UNION ALL
 SELECT p.user_id, p.entry_id, p.service, 'pass', CASE WHEN p.service = 'physical' THEN p.platform END
 FROM v_passes p

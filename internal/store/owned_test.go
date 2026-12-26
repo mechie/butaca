@@ -266,7 +266,7 @@ func TestMayBeOn(t *testing.T) {
 		{"gog", "MacBook", true}, {"nintendo", "WiiU", true}, {"nintendo", "NDS", true}, {"nintendo", "NGC", true},
 		{"steam", "Tabletop cabinet", false}, {"nintendo", "Tabletop cabinet", false}, {"physical", "Tabletop cabinet", true},
 	} {
-		if got := mayBeOn(x.service, x.platform); got != x.want {
+		if got := mayBeOn(Owned{Service: x.service}, x.platform); got != x.want {
 			t.Errorf("%s on %q: %v", x.service, x.platform, got)
 		}
 	}
@@ -421,6 +421,66 @@ func TestStoreKinds(t *testing.T) {
 	for _, v := range Services {
 		if _, bound := storeKinds[v]; !bound && v != ServicePhysical && v != "other" {
 			t.Errorf("%s: say in storeKinds what it sells for", v)
+		}
+	}
+}
+
+// A physical copy plays on the consoles it's known for, and Other is no
+// answer to which store.
+func TestFillStoresPhysical(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	add := func(entry int64, service, platform string) int64 {
+		t.Helper()
+		return must[int64](t)(s.AddPass(ctx, u, entry, PassInput{Status: "done", Service: service, Platform: platform}))
+	}
+	want := map[int64]string{}
+	ticked := ownGame(t, s, u, "A", "")
+	sw := "Switch"
+	check(t, s.SetOwned(ctx, u, ticked, OwnedEdit{Add: []string{ServicePhysical}, Platform: &sw}))
+	want[add(ticked, "", "PC")] = ""
+	want[add(ticked, "", "switch")] = ServicePhysical
+	want[add(ticked, "", "")] = ServicePhysical
+
+	played := ownGame(t, s, u, "B", "")
+	add(played, ServicePhysical, "PS4")
+	add(played, ServicePhysical, "Tabletop cabinet")
+	want[add(played, "", "PC")] = ""
+	want[add(played, "", "PlayStation 5")] = ServicePhysical
+	want[add(played, "", "tabletop cabinet")] = ServicePhysical
+
+	other := ownGame(t, s, u, "C", "")
+	add(other, "other", "PC")
+	want[add(other, "", "Switch")] = ""
+
+	if done := must[Changed](t)(s.FillStores(ctx, u)); done.Entries != 4 {
+		t.Errorf("filled in %d", done.Entries)
+	}
+	for id, service := range want {
+		if p := must[Pass](t)(s.Pass(ctx, u, id)); p.Service != service {
+			t.Errorf("pass %d on %q: filled in %q, want %q", id, p.Platform, p.Service, service)
+		}
+	}
+	if o := must[[]Owned](t)(s.OwnedOn(ctx, u, played)); len(o) != 1 || o[0].Platform != "PS4" {
+		t.Errorf("owned %+v", o)
+	}
+}
+
+// Without statistics, as on a server that has only just been filled, the
+// planner still starts from the user's entries.
+func TestOwnedPlan(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	rows := must[[]string](t)(queryList(t.Context(), s.DB, func(r scanner) (string, error) {
+		var id, parent, x int
+		var detail string
+		return detail, r.Scan(&id, &parent, &x, &detail)
+	}, `EXPLAIN QUERY PLAN SELECT DISTINCT service FROM v_owned WHERE user_id = 1`))
+	for _, d := range rows {
+		if strings.HasPrefix(d, "SCAN steam_games") || strings.HasPrefix(d, "SEARCH s ") && !strings.Contains(d, "app_id=?") {
+			t.Errorf("plan reads Steam's list whole:\n%s", strings.Join(rows, "\n"))
 		}
 	}
 }

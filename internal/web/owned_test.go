@@ -210,7 +210,7 @@ func TestLibraryOwned(t *testing.T) {
 	r.game("Cartridge", "nintendo")
 	r.game("Nowhere")
 	page := r.get("/library?type=game&owned=gog&owned=nintendo")
-	contains(t, "on either", page, ">Both</a>", ">Cartridge</a>", "Owned on GOG or Nintendo eShop", `name="owned" value="gog" checked>`, `name="owned" value="epic">`,
+	contains(t, "on either", page, ">Both</a>", ">Cartridge</a>", "Owned on: GOG or Nintendo eShop", `name="owned" value="gog" checked>`, `name="owned" value="epic">`,
 		`name="query" value="owned=gog&amp;owned=nintendo&amp;type=game"`)
 	if strings.Contains(page, ">Nowhere</a>") {
 		t.Error("one owned nowhere is listed")
@@ -237,13 +237,13 @@ func TestOwnedLabel(t *testing.T) {
 	t.Parallel()
 	p := i18n.For("en")
 	for want, on := range map[string][]string{
-		"Owned on GOG":                           {"gog"},
-		"Owned on Steam or GOG":                  {"gog", "steam"},
-		"Owned on any of 3 stores":               {"gog", "steam", "epic"},
-		"Owned on any of 3 stores, or nowhere":   {"gog", "steam", "epic", "none"},
-		"Owned on GOG or Epic Games, or nowhere": {"gog", "epic", "none"},
-		"Owned on GOG, or nowhere":               {"none", "gog"},
-		"Not owned anywhere":                     {"none"},
+		"Owned on: GOG":                           {"gog"},
+		"Owned on: Steam or GOG":                  {"gog", "steam"},
+		"Owned on any of 3 stores":                {"gog", "steam", "epic"},
+		"Owned on any of 3 stores, or nowhere":    {"gog", "steam", "epic", "none"},
+		"Owned on: GOG or Epic Games, or nowhere": {"gog", "epic", "none"},
+		"Owned on: GOG, or nowhere":               {"none", "gog"},
+		"Not owned anywhere":                      {"none"},
 	} {
 		if got := ownedLabel(p, on); got != want {
 			t.Errorf("%v: %q, want %q", on, got, want)
@@ -269,14 +269,15 @@ func TestHealthNoStore(t *testing.T) {
 	one, also := pass(r.game("One", "gog"), ""), pass(r.game("Also", "epic"), "")
 	two := pass(r.game("Two", "gog", "epic"), "")
 	pass(r.game("Elsewhere", "gog"), "other")
+	unnamed := pass(r.game("Unnamed", "other"), "")
 
 	page := r.get("/health")
-	contains(t, "health", page, `href="/health?show=no_store">No store <span class="n">3</span>`, "2 playthroughs of games you own on just one store",
+	contains(t, "health", page, `href="/health?show=no_store">No store <span class="n">4</span>`, "2 playthroughs of games you own on just one store",
 		`action="/passes/`+r.id(one)+`/service"`, `href="/passes/`+r.id(two)+`/edit?back=%2fhealth"`)
 	if strings.Contains(page, "Elsewhere") {
 		t.Error("one on another store counts as none")
 	}
-	contains(t, "the check alone", r.get("/health?show=no_store"), `/edit?back=%2fhealth%3fshow%3dno_store"`)
+	contains(t, "the check alone", r.get("/health?show=no_store"), `href="/passes/`+r.id(unnamed)+`/edit?`, `/edit?back=%2fhealth%3fshow%3dno_store"`)
 
 	fill := func(id int64, on string) *httptest.ResponseRecorder {
 		return r.req(http.MethodPost, "/passes/"+r.id(id)+"/service", form("service", on, "show", "no_store"))

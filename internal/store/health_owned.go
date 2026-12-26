@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/mechie/butaca/internal/fuzzy"
 )
@@ -20,7 +21,17 @@ type StorelessPass struct {
 	Title, Cover      string
 	Status            string
 	Started, Finished fuzzy.Date
+	Platform          string
 	Stores            []string // those it may have been on
+}
+
+// Only is the one store it can have been on, "" when there are several.
+// Other names none, so it's never the answer.
+func (p StorelessPass) Only() string {
+	if len(p.Stores) != 1 || p.Stores[0] == "other" {
+		return ""
+	}
+	return p.Stores[0]
 }
 
 // platformKinds tell what a platform is, by the names and short forms people type. A
@@ -48,12 +59,32 @@ var storeKinds = map[string][]string{
 }
 
 // mayBeOn says whether a playthrough on the platform, "" if not said, may
-// be on the service. On a platform it doesn't know, only a service that
-// sells for any may be: what this says is filled in.
-func mayBeOn(service, platform string) bool {
-	kinds, bound := storeKinds[service]
-	return !bound || platform == "" ||
-		slices.ContainsFunc(kinds, func(k string) bool { return platformKinds[k].MatchString(platform) })
+// be on where the game is owned. On a platform it doesn't know, only a
+// service that sells for any may be: what this says is filled in. A
+// physical copy plays on the consoles it's known for, if any is.
+func mayBeOn(o Owned, platform string) bool {
+	kinds, bound := storeKinds[o.Service]
+	switch {
+	case platform == "":
+		return true
+	case bound:
+		return slices.ContainsFunc(kinds, func(k string) bool { return platformKinds[k].MatchString(platform) })
+	}
+	return len(o.Platforms) == 0 || slices.ContainsFunc(o.Platforms, func(p string) bool { return samePlatform(p, platform) })
+}
+
+// samePlatform says whether two platforms are one, or of one kind: a PS4's
+// disc plays on a PS5.
+func samePlatform(a, b string) bool {
+	if strings.EqualFold(a, b) {
+		return true
+	}
+	for _, kind := range platformKinds {
+		if kind.MatchString(a) && kind.MatchString(b) {
+			return true
+		}
+	}
+	return false
 }
 
 // StorelessPasses lists the window w of the user's playthroughs on no
@@ -77,14 +108,10 @@ func (s *Store) StorelessPasses(ctx context.Context, userID int64, dismissed boo
 
 // storeless is every such playthrough.
 func (s *Store) storeless(ctx context.Context, userID int64) ([]StorelessPass, error) {
-	type found struct {
-		StorelessPass
-		platform string
-	}
-	rows, err := queryList(ctx, s.q(ctx), func(r scanner) (found, error) {
-		var x found
+	rows, err := queryList(ctx, s.q(ctx), func(r scanner) (StorelessPass, error) {
+		var x StorelessPass
 		var started, finished string
-		err := r.Scan(&x.PassID, &x.EntryID, &x.Title, &x.Cover, &x.Status, &started, &finished, &x.platform)
+		err := r.Scan(&x.PassID, &x.EntryID, &x.Title, &x.Cover, &x.Status, &started, &finished, &x.Platform)
 		x.Started, x.Finished = fuzzy.Date(started), fuzzy.Date(finished)
 		return x, err
 	}, `SELECT p.id, p.entry_id, `+shownTitle(ctx, "w")+`, coalesce(w.cover_path, ''), p.status,
@@ -106,9 +133,9 @@ func (s *Store) storeless(ctx context.Context, userID int64) ([]StorelessPass, e
 	}
 	var out []StorelessPass
 	for _, x := range rows {
-		x.Stores = slices.DeleteFunc(Stores(owned[x.EntryID]), func(v string) bool { return !mayBeOn(v, x.platform) })
+		x.Stores = Stores(slices.DeleteFunc(slices.Clone(owned[x.EntryID]), func(o Owned) bool { return !mayBeOn(o, x.Platform) }))
 		if len(x.Stores) > 0 {
-			out = append(out, x.StorelessPass)
+			out = append(out, x)
 		}
 	}
 	return out, nil
@@ -123,7 +150,7 @@ func (s *Store) onlyStore(ctx context.Context, userID int64, all []StorelessPass
 	}
 	return slices.DeleteFunc(slices.Clone(all), func(p StorelessPass) bool {
 		_, no := gone[pairKey(p.PassID, 0)]
-		return no || len(p.Stores) != 1
+		return no || p.Only() == ""
 	}), nil
 }
 
@@ -145,7 +172,7 @@ func (s *Store) FillStores(ctx context.Context, userID int64) (Changed, error) {
 			return err
 		}
 		for _, p := range fill {
-			if err := s.setPassStore(ctx, tx, userID, p, p.Stores[0]); err != nil {
+			if err := s.setPassStore(ctx, tx, userID, p, p.Only()); err != nil {
 				return err
 			}
 		}

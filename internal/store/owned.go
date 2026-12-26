@@ -22,9 +22,12 @@ const ServicePhysical = "physical"
 type Owned struct {
 	Service  string
 	Platform string // a physical copy's console, "" if not said
-	Synced   bool   // the store says so, and only it can say otherwise
-	Played   bool   // a playthrough is on it
-	ByHand   bool   // the user said so
+	// Platforms are all the consoles there are physical copies for, those
+	// of playthroughs too.
+	Platforms []string
+	Synced    bool // the store says so, and only it can say otherwise
+	Played    bool // a playthrough is on it
+	ByHand    bool // the user said so
 }
 
 // Stores names the services of what's owned.
@@ -69,6 +72,9 @@ func (s *Store) OwnedOf(ctx context.Context, userID int64, entries []int64) (map
 			i, list = len(list), append(list, Owned{Service: x.service})
 		}
 		o := &list[i]
+		if x.platform != "" && !slices.Contains(o.Platforms, x.platform) {
+			o.Platforms = append(o.Platforms, x.platform)
+		}
 		switch x.via {
 		case "hand": // first of an entry's rows
 			o.ByHand, o.Platform = true, x.platform

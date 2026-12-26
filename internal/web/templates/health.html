@@ -191,7 +191,7 @@
 {{end}}
 <ul class="rows health">
   {{$back := "/health"}}{{if $d.Show}}{{$back = "/health?show=no_store"}}{{end}}
-  {{range $p := .}}{{$id := printf "health-no-store-%s" (pid .PassID)}}{{$one := eq (len .Stores) 1}}
+  {{range $p := .}}{{$id := printf "health-no-store-%s" (pid .PassID)}}{{$one := .Only}}
   <li class="row">
     {{template "thumb" dict "Cover" .Cover "Type" "game" "Title" .Title}}
     <span class="row-main">
@@ -201,7 +201,7 @@
     </span>
     <span class="trail">
       {{if $d.Dismissed}}
-      {{else if $one}}{{with index .Stores 0}}<form method="post" action="/passes/{{pid $p.PassID}}/service">
+      {{else if $one}}{{with $one}}<form method="post" action="/passes/{{pid $p.PassID}}/service">
         {{with $d.Show}}<input type="hidden" name="show" value="{{.}}"><input type="hidden" name="n" value="{{$d.Grow.Shown}}">{{end}}
         <button class="small" name="service" value="{{.}}" title="{{serviceName .}}" aria-describedby="{{$id}}">{{serviceLogo .}}{{t "health.fill_in"}}<span class="sr">: {{serviceName .}}</span></button>
       </form>{{end}}
