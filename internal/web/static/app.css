@@ -448,6 +448,9 @@ summary.tool .count { min-width: 20px; height: 20px; font-size: 0.6875rem; backg
   padding-top: var(--s-2); border-radius: var(--r-sheet) var(--r-sheet) 0 0; background: var(--sheet); box-shadow: var(--shadow-2);
   animation: sheet 0.2s ease-out;
 }
+/* A form around the body and foot passes the panel's height on: the body
+   scrolls, Save stays. */
+.panel > form:has(> .panel-body) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .panel-title { margin: 0; padding: 0 var(--s-5) var(--s-2); font-size: 1.25rem; }
 .panel-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: var(--s-1) var(--s-5) var(--s-4); }
 .panel-body legend, .panel-body > .pair label, .panel-body > label { font-size: 0.8125rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }

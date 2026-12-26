@@ -38,10 +38,10 @@ func (p StorelessPass) Only() string {
 // platformKinds tell what a platform is, by the names and short forms
 // people type. A PC's headset is a computer too.
 var platformKinds = map[string]*regexp.Regexp{
-	"computer":    regexp.MustCompile(`(?i)\b(pc|windows|mac|macos|macbook|linux|steam|steamos|steamvr|browser|index|rift|vive)\b`),
+	"computer":    regexp.MustCompile(`(?i)\b(pc|windows|mac|macos|macbook|linux|steam|steam ?deck|deck|steamos|steamvr|browser|index|rift|vive)\b`),
 	"mac":         regexp.MustCompile(`(?i)\b(mac|macos|macbook)\b`),
 	"playstation": regexp.MustCompile(`(?i)\b(ps[1-5px]?|ps ?vita|psvr2?|playstation|vita)\b`),
-	"nintendo":    regexp.MustCompile(`(?i)\b(nintendo|switch|wiiu?|[3n]?ds|gamecube|ngc|game ?boy|gba|s?nes|n64)\b`),
+	"nintendo":    regexp.MustCompile(`(?i)\b(nintendo|switch|wiiu?|[23n]?ds|gamecube|ngc|game ?boy|gb[ac]|s?nes|n64)\b`),
 	"xbox":        regexp.MustCompile(`(?i)\b(xbox|x360|xone|series [xs])\b`),
 	"android":     regexp.MustCompile(`(?i)\bandroid\b`),
 	"ios":         regexp.MustCompile(`(?i)\b(ios|iphone|ipad|ipados)\b`),

@@ -264,6 +264,7 @@ func TestMayBeOn(t *testing.T) {
 		{"physical", "PC", true}, {"physical", "Switch", true}, {"other", "Vita", true},
 		{"xbox", "X360", true}, {"xbox", "XONE", true}, {"xbox", "Series X|S", true}, {"playstation", "PSX", true}, {"appstore", "MacBook", true},
 		{"gog", "MacBook", true}, {"nintendo", "WiiU", true}, {"nintendo", "NDS", true}, {"nintendo", "NGC", true},
+		{"steam", "SteamDeck", true}, {"steam", "Deck", true}, {"nintendo", "2DS", true}, {"nintendo", "GBC", true},
 		{"steam", "Tabletop cabinet", false}, {"nintendo", "Tabletop cabinet", false}, {"physical", "Tabletop cabinet", true},
 	} {
 		if got := mayBeOn(Owned{Service: x.service}, x.platform); got != x.want {

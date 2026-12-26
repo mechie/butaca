@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -49,6 +50,28 @@ func TestOwned(t *testing.T) {
 	}
 	if got := s.value(`input[name=platform]`); got != "Switch" {
 		t.Errorf("started on the platform %q", got)
+	}
+}
+
+// On a short screen the sheet's stores scroll, and Save stays in reach.
+func TestOwnedShortScreens(t *testing.T) {
+	for _, size := range [][2]int64{{320, 568}, {360, 640}, {844, 390}, {1366, 650}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			s := start(t, seeded, withViewport(size[0], size[1]))
+			s.open("/library?type=game&owned=none")
+			s.tapToLoad(`main li a[href^="/entries/"]`)
+			s.tap(ownedLine + ` > summary`)
+			s.tap(storeTick + `physical])`)
+			s.settle()
+			if below := s.numbers(`[document.querySelector("[data-hook=save-owned]").getBoundingClientRect().bottom - innerHeight]`)[0]; below > 0 {
+				t.Errorf("Save is %v px below the screen", below)
+			}
+			s.typeIn(`.owned-pick input[name=platform]`, "Switch")
+			s.tapToLoad(`[data-hook=save-owned]`)
+			if got := s.attrs(owned, "title"); len(got) != 1 {
+				t.Errorf("owned on %q", got)
+			}
+		})
 	}
 }
 
