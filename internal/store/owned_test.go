@@ -448,20 +448,31 @@ func TestFillStoresPhysical(t *testing.T) {
 	add(played, ServicePhysical, "PS4")
 	add(played, ServicePhysical, "Tabletop cabinet")
 	want[add(played, "", "PC")] = ""
-	want[add(played, "", "PlayStation 5")] = ServicePhysical
+	want[add(played, "", "ps4")] = ServicePhysical
+	newer := add(played, "", "PlayStation 5") // may be, so it's asked
+	want[newer] = ""
 	want[add(played, "", "tabletop cabinet")] = ServicePhysical
+
+	unsaid := ownGame(t, s, u, "D", "")
+	check(t, s.SetOwned(ctx, u, unsaid, OwnedEdit{Add: []string{ServicePhysical}}))
+	want[add(unsaid, "", "Wii U")] = ServicePhysical
 
 	other := ownGame(t, s, u, "C", "")
 	add(other, "other", "PC")
 	want[add(other, "", "Switch")] = ""
 
-	if done := must[Changed](t)(s.FillStores(ctx, u)); done.Entries != 4 {
+	if done := must[Changed](t)(s.FillStores(ctx, u)); done.Entries != 5 {
 		t.Errorf("filled in %d", done.Entries)
 	}
 	for id, service := range want {
 		if p := must[Pass](t)(s.Pass(ctx, u, id)); p.Service != service {
 			t.Errorf("pass %d on %q: filled in %q, want %q", id, p.Platform, p.Service, service)
 		}
+	}
+	list, _, _, err := s.StorelessPasses(ctx, u, false, Window{})
+	check(t, err)
+	if i := slices.IndexFunc(list, func(p StorelessPass) bool { return p.PassID == newer }); i < 0 || !slices.Equal(list[i].Stores, []string{ServicePhysical}) {
+		t.Errorf("a PS5's playthrough isn't asked about: %+v", list)
 	}
 	if o := must[[]Owned](t)(s.OwnedOn(ctx, u, played)); len(o) != 1 || o[0].Platform != "PS4" {
 		t.Errorf("owned %+v", o)
@@ -482,5 +493,34 @@ func TestOwnedPlan(t *testing.T) {
 		if strings.HasPrefix(d, "SCAN steam_games") || strings.HasPrefix(d, "SEARCH s ") && !strings.Contains(d, "app_id=?") {
 			t.Errorf("plan reads Steam's list whole:\n%s", strings.Join(rows, "\n"))
 		}
+	}
+}
+
+// Where a game was owned isn't put back on an entry that's another type by
+// now.
+func TestUndoOwnedAfterTypeChange(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	e := ownGame(t, s, u, "Tidebreaker", "")
+	check(t, s.SetOwned(ctx, u, e, OwnedEdit{Add: []string{"gog"}}))
+	check(t, s.SetOwned(ctx, u, e, OwnedEdit{Remove: []string{"gog"}}))
+	gone := must[int64](t)(s.LastChange(ctx, u, e))
+	retype := func(typ, notes string) {
+		t.Helper()
+		must[*QueuedMatch](t)(s.UpdateEntry(ctx, u, e, EntryEdit{Title: "Tidebreaker", Type: typ, Notes: notes}))
+	}
+	retype("book", "slow start")
+	noted := must[int64](t)(s.LastChange(ctx, u, e))
+	var verr *ValidationError
+	if err := s.UndoChange(ctx, u, e, gone); !errors.As(err, &verr) || verr.Msg != "error.undo_changed" {
+		t.Errorf("owned again, as a book: %v", err)
+	}
+	check(t, s.UndoChange(ctx, u, e, noted))
+	retype("game", "")
+	check(t, s.UndoChange(ctx, u, e, gone))
+	if o := must[[]Owned](t)(s.OwnedOn(ctx, u, e)); len(o) != 1 {
+		t.Errorf("a game again, owned %+v", o)
 	}
 }

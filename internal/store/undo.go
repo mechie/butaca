@@ -76,18 +76,20 @@ func (s *Store) UndoChange(ctx context.Context, userID, entryID, changeID int64)
 // a work that's gone or more of its live passes off its work's live
 // seasons than before (a Fix match undone after a pass was logged on the
 // new work's season, or back onto a work merged away since), or that
-// gives it a board game's rating though it's another type by now.
+// gives it a board game's rating, or a store a game is owned on, though
+// it's another type by now.
 func undoLeavingEntryWhole(ctx context.Context, tx *sql.Tx, entryID int64, undo func() error) error {
 	type state struct {
-		merged, gone, misrated bool
-		off                    int
+		merged, gone, misrated, misowned bool
+		off                              int
 	}
 	check := func() (st state, err error) {
 		err = tx.QueryRowContext(ctx, `SELECT e.merged_into IS NOT NULL, w.deleted_at IS NOT NULL,
 			w.type <> 'board_game' AND (e.score IS NOT NULL OR e.score_declined = 1),
+			w.type <> 'game' AND EXISTS (SELECT 1 FROM entry_owned o WHERE o.entry_id = e.id),
 			(SELECT count(*) FROM passes p WHERE p.entry_id = e.id AND p.deleted_at IS NULL AND p.season_work_id IS NOT NULL
 				AND NOT EXISTS (SELECT 1 FROM works sw WHERE sw.id = p.season_work_id AND sw.parent_id = e.work_id AND sw.deleted_at IS NULL))
-			FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.id = ?`, entryID).Scan(&st.merged, &st.gone, &st.misrated, &st.off)
+			FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.id = ?`, entryID).Scan(&st.merged, &st.gone, &st.misrated, &st.misowned, &st.off)
 		return st, err
 	}
 	before, err := check()
@@ -104,7 +106,7 @@ func undoLeavingEntryWhole(ctx context.Context, tx *sql.Tx, entryID int64, undo 
 	if err != nil {
 		return err
 	}
-	if after.gone && !before.gone || after.misrated && !before.misrated || after.off > before.off {
+	if after.gone && !before.gone || after.misrated && !before.misrated || after.misowned && !before.misowned || after.off > before.off {
 		return invalid("undo", "error.undo_changed")
 	}
 	return nil

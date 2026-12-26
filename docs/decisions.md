@@ -1016,10 +1016,11 @@ and the user would want it fixed:
   after the rest was only a look, not the start or the finish.
 - **No store**: a playthrough that doesn't say its store, of a game owned
   on one that sells for its platform (`mayBeOn`: a Switch's isn't Steam's
-  nor PlayStation's, and a physical copy plays on the consoles it's known
-  for); on a platform it doesn't know, no such store is guessed, and "Other" never is. On "Other" it
-  has said. Owned on just one, Fill in gives it that, or all of them at
-  once with one Undo; on several, the user picks.
+  nor PlayStation's; a physical copy is for the consoles it's known on).
+  On a platform it doesn't know, no such store is guessed. On "Other" it
+  has said. When it can only be one, Fill in gives it that, or all of them
+  at once with one Undo; owned on several, on "Other" alone, or on a disc
+  for another console of the same maker, the user picks.
 - **Breaks**: a finished playthrough with six months or more in a row
   without play, and an hour or more on each side, may be two. It suggests, and the user splits: a long
   break isn't always a new playthrough. One in progress or paused is

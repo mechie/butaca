@@ -23,19 +23,20 @@ type StorelessPass struct {
 	Started, Finished fuzzy.Date
 	Platform          string
 	Stores            []string // those it may have been on
+	unsure            bool     // on another console than the physical copy's, of the same maker
 }
 
-// Only is the one store it can have been on, "" when there are several.
-// Other names none, so it's never the answer.
+// Only is the one store it can have been on, "" when there are several
+// or it isn't sure. Other names none, so it's never the answer.
 func (p StorelessPass) Only() string {
-	if len(p.Stores) != 1 || p.Stores[0] == "other" {
+	if len(p.Stores) != 1 || p.Stores[0] == "other" || p.unsure && p.Stores[0] == ServicePhysical {
 		return ""
 	}
 	return p.Stores[0]
 }
 
-// platformKinds tell what a platform is, by the names and short forms people type. A
-// PC's headset is a computer too.
+// platformKinds tell what a platform is, by the names and short forms
+// people type. A PC's headset is a computer too.
 var platformKinds = map[string]*regexp.Regexp{
 	"computer":    regexp.MustCompile(`(?i)\b(pc|windows|mac|macos|macbook|linux|steam|steamos|steamvr|browser|index|rift|vive)\b`),
 	"mac":         regexp.MustCompile(`(?i)\b(mac|macos|macbook)\b`),
@@ -74,7 +75,8 @@ func mayBeOn(o Owned, platform string) bool {
 }
 
 // samePlatform says whether two platforms are one, or of one kind: a PS4's
-// disc plays on a PS5.
+// disc plays on a PS5, though a PS5's doesn't on a PS4, so it only says
+// that it may.
 func samePlatform(a, b string) bool {
 	if strings.EqualFold(a, b) {
 		return true
@@ -134,6 +136,9 @@ func (s *Store) storeless(ctx context.Context, userID int64) ([]StorelessPass, e
 	var out []StorelessPass
 	for _, x := range rows {
 		x.Stores = Stores(slices.DeleteFunc(slices.Clone(owned[x.EntryID]), func(o Owned) bool { return !mayBeOn(o, x.Platform) }))
+		i := slices.IndexFunc(owned[x.EntryID], func(o Owned) bool { return o.Service == ServicePhysical })
+		x.unsure = i >= 0 && x.Platform != "" && len(owned[x.EntryID][i].Platforms) > 0 &&
+			!slices.ContainsFunc(owned[x.EntryID][i].Platforms, func(p string) bool { return strings.EqualFold(p, x.Platform) })
 		if len(x.Stores) > 0 {
 			out = append(out, x)
 		}
