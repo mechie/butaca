@@ -47,7 +47,7 @@ type Grant struct {
 }
 
 // WriteTools lists the write tools' names, for the server's instructions.
-var WriteTools = []string{"find_work", "add_work", "import_works", "start_pass", "finish_pass", "edit_pass", "delete_pass", "take_off_backlog", "undo_action"}
+var WriteTools = []string{"find_work", "add_work", "import_works", "start_pass", "finish_pass", "edit_pass", "delete_pass", "take_off_backlog", "set_owned", "undo_action"}
 
 // Tools returns the write tools acting for g.
 func (a *Assistant) Tools(g Grant) []mcp.Tool {
@@ -165,6 +165,21 @@ func (a *Assistant) Tools(g Grant) []mcp.Tool {
 				"title": map[string]any{"type": "string", "description": "The entry's full title, when there's no id."}}),
 			Annotations: mcp.Writes(false, true, false),
 			Call:        t.takeOffBacklog,
+		},
+		{
+			Name: "set_owned", Title: "Say where games are owned",
+			Description: fmt.Sprintf("Mark up to %d games in the library as owned on a store, as when the user lists what they have there. "+
+				"Those already owned there stay as they are. A title that isn't in the library, or that several games have, is listed and left out: "+
+				"call again with their entry_ids. dry_run says what would change.", maxOwned),
+			InputSchema: mcp.Schema(map[string]any{
+				"store":     map[string]any{"type": "string", "enum": store.Services, "description": "physical: a disc or cartridge."},
+				"titles":    map[string]any{"type": "array", "maxItems": maxOwned, "items": map[string]any{"type": "string"}, "description": "Full titles."},
+				"entry_ids": map[string]any{"type": "array", "maxItems": maxOwned, "items": map[string]any{"type": "string"}, "description": "Entry ids, as another tool showed them."},
+				"platform":  map[string]any{"type": "string", "description": "Only for physical: the console, e.g. Switch."},
+				"dry_run":   map[string]any{"type": "boolean"},
+			}, "store"),
+			Annotations: mcp.Writes(false, true, false),
+			Call:        t.setOwned,
 		},
 		{
 			Name: "undo_action", Title: "Undo an action",

@@ -68,6 +68,7 @@ type entryData struct {
 	Play            *playOffer // Steam play waiting for an answer
 	PlayHistory     *playHistory
 	Still           *store.StalledPass // a playthrough Steam hasn't seen played for months
+	Owned           *ownedPicker       // a game's
 }
 
 // entryPage gathers what an entry's page shows.
@@ -170,8 +171,18 @@ func (s *server) entryPage(r *http.Request, id int64) (*entryData, error) {
 	var achievements *achievementsView
 	var play *playOffer
 	var still *store.StalledPass
+	var owned *ownedPicker
 	var history *playHistory
 	if e.Work.Type == "game" {
+		on, err := s.store.OwnedOn(ctx, u, id)
+		if err != nil {
+			return nil, err
+		}
+		platforms, err := s.store.Platforms(ctx, u)
+		if err != nil {
+			return nil, err
+		}
+		owned = ownedPickerOf(on, platforms)
 		if history, err = s.playHistory(r, e, passes); err != nil {
 			return nil, err
 		}
@@ -192,7 +203,7 @@ func (s *server) entryPage(r *http.Request, id int64) (*entryData, error) {
 		}
 	}
 	return &entryData{
-		Achievements: achievements, Play: play, PlayHistory: history, Still: still,
+		Achievements: achievements, Play: play, PlayHistory: history, Still: still, Owned: owned,
 		RefreshFrom: refreshFrom, Fetched: fetched, Rematch: s.canRematch(e.Work),
 		Collections: collections, MyCollections: mine, MyTags: myTags,
 		Entry: e, Passes: passes, Activity: activity, Recommendations: recs, Tags: tags,
@@ -567,6 +578,7 @@ type entryFormData struct {
 var entryForms = map[string]string{
 	"activity":        "activity.title",
 	"collections":     "collections.add",
+	"owned":           "owned.title",
 	"plays":           "plays.add",
 	"recommendations": "recommendations.title",
 	"tags":            "tags.add",
@@ -584,6 +596,9 @@ func (s *server) entryFormError(w http.ResponseWriter, r *http.Request, id int64
 	if derr != nil {
 		s.fail(w, r, derr)
 		return
+	}
+	if kind == "owned" && d.Owned != nil {
+		d.Owned = d.Owned.sent(r.PostForm)
 	}
 	s.formError(w, r, err, "entry_form", &page{Title: entryForms[kind], Data: entryFormData{d, kind}})
 }

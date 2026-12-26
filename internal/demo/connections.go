@@ -84,6 +84,14 @@ func (sd *seeder) assistantActions() {
 	dropped := act("take_off_backlog", func(ctx context.Context) (string, error) {
 		return "Ferryman's Song", s.SetBacklog(ctx, u, ferry, false)
 	})
+	act("set_owned", func(ctx context.Context) (string, error) {
+		for _, title := range []string{"Orbit Gardener", "Tidebound"} {
+			if err := s.SetOwned(ctx, u, sd.entries[title], store.OwnedEdit{Add: []string{"nintendo"}}); err != nil {
+				return "", err
+			}
+		}
+		return "nintendo", nil
+	})
 	sd.do("undoing an assistant's action", func() error { return s.UndoAction(ctx, u, dropped, store.UndoneByUser) })
 
 	sd.do("finding the revoked assistant's grant", func() error {

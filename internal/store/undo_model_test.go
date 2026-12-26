@@ -316,7 +316,7 @@ func undoStep(ctx context.Context, t *testing.T, s *Store, u, e int64, p *undoPr
 			Status: pickOf(p, Statuses), Ongoing: p.pick(4) == 0,
 			Started: pickOf(p, undoDates), Finished: pickOf(p, undoDates),
 			Score: rating.Score, ScoreDeclined: rating.Declined, Notes: pickOf(p, undoNotes),
-			Format: pickOf(p, []string{"", "cinema", "4K", "paperback"}), Service: pickOf(p, []string{"", "steam", "gog"}), Platform: pickOf(p, []string{"", "PC", "Switch"}),
+			Format: pickOf(p, []string{"", "cinema", "4K", "paperback"}), Service: pickOf(p, []string{"", "steam", "gog", "physical"}), Platform: pickOf(p, []string{"", "PC", "Switch"}),
 			Completion: pickOf(p, append([]string{""}, Completions...)), Hours: float64(p.pick(5)) * 1.5,
 			Progress: pickOf(p, []string{"", "p. 120", "S2E3"}), IsRepeat: p.pick(5) == 0,
 			Venue: pickOf(p, []string{"", "The Old Hall"}), City: pickOf(p, []string{"", "Lisbon", "Porto"}),
@@ -331,7 +331,7 @@ func undoStep(ctx context.Context, t *testing.T, s *Store, u, e int64, p *undoPr
 	// The backlog's moves and drags come up more often: their undo
 	// depends on the taps around them.
 	op := p.pick(27)
-	if op > 24 {
+	if op == 25 {
 		op = 14
 	}
 	switch op {
@@ -397,6 +397,10 @@ func undoStep(ctx context.Context, t *testing.T, s *Store, u, e int64, p *undoPr
 			return "skip Steam play", s.SkipSteamPlay(ctx, u, e)
 		}
 		return "add Steam play", s.AddSteamPlay(ctx, u, e, pickID(livePass), p.pick(2) == 0)
+	case 26:
+		platform := pickOf(p, []string{"", "Switch", "PS5"})
+		return "say where it's owned", s.SetOwned(ctx, u, e, OwnedEdit{Add: some(p, []string{"steam", "gog", "physical"}),
+			Remove: some(p, []string{"steam", "gog", "physical"}), Platform: &platform})
 	default:
 		before := pickID(`SELECT id FROM library_entries WHERE user_id = (SELECT user_id FROM library_entries WHERE id = ?1) AND in_backlog = 1 AND deleted_at IS NULL ORDER BY backlog_rank, id`)
 		return "drag in the backlog", s.PlaceBacklog(ctx, u, e, before)

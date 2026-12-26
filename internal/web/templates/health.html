@@ -180,6 +180,38 @@
   {{end}}
 </ul>
 {{end}}
+{{with $d.Storeless}}
+{{if not $d.Show}}{{template "health_head" dict "Check" "no_store" "Data" $d}}{{end}}
+{{if and $d.FillStore (not $d.Dismissed) (not $d.Grow.From)}}
+<form class="card health-fill" method="post" action="/health/stores">
+  {{with $d.Show}}<input type="hidden" name="show" value="{{.}}"><input type="hidden" name="n" value="{{$d.Grow.Shown}}">{{end}}
+  <span><strong>{{tn "health.fill_stores" $d.FillStore}}</strong>{{if not $d.Show}}<a href="/health?show=no_store">{{t "health.fill_see"}}</a>{{end}}</span>
+  <button class="small primary">{{t "health.fill_all"}}</button>
+</form>
+{{end}}
+<ul class="rows health">
+  {{$back := "/health"}}{{if $d.Show}}{{$back = "/health?show=no_store"}}{{end}}
+  {{range $p := .}}{{$id := printf "health-no-store-%s" (pid .PassID)}}{{$one := eq (len .Stores) 1}}
+  <li class="row">
+    {{template "thumb" dict "Cover" .Cover "Type" "game" "Title" .Title}}
+    <span class="row-main">
+      <a class="title" data-hook="title" id="{{$id}}" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
+      <span class="meta">{{if .Finished}}{{t "health.finished" (date .Finished)}}{{else if .Started}}{{t "pass.started_on" (date .Started)}}{{else}}<span class="status status-{{.Status}}">{{status .Status}}</span>{{end}}
+        {{- if or $d.Dismissed (not $one)}} · {{template "service_logos" .Stores}}{{end}}</span>
+    </span>
+    <span class="trail">
+      {{if $d.Dismissed}}
+      {{else if $one}}{{with index .Stores 0}}<form method="post" action="/passes/{{pid $p.PassID}}/service">
+        {{with $d.Show}}<input type="hidden" name="show" value="{{.}}"><input type="hidden" name="n" value="{{$d.Grow.Shown}}">{{end}}
+        <button class="small" name="service" value="{{.}}" title="{{serviceName .}}" aria-describedby="{{$id}}">{{serviceLogo .}}{{t "health.fill_in"}}<span class="sr">: {{serviceName .}}</span></button>
+      </form>{{end}}
+      {{else}}<a class="button small" href="/passes/{{pid .PassID}}/edit?back={{$back}}" aria-describedby="{{$id}}">{{t "health.choose"}}</a>{{end}}
+      {{template "health_menu" dict "Check" "no_store" "A" .PassID "Title" .Title "Data" $d}}
+    </span>
+  </li>
+  {{end}}
+</ul>
+{{end}}
 {{if $d.Show}}{{template "grow" $d.Grow}}{{end}}
 </div>
 {{else if $d.Dismissed}}{{template "empty" dict "Text" (t "health.dismissed.empty")}}

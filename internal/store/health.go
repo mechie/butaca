@@ -40,10 +40,13 @@ const (
 	// HealthSteamDates: games whose playthrough lacks a month Steam knows.
 	HealthSteamDates = "steam_dates"
 	HealthSplit      = "split" // playthroughs with a long break
+	// HealthNoStore: playthroughs that don't say their store, of games
+	// owned on one.
+	HealthNoStore = "no_store"
 )
 
 // HealthChecks are the checks, in the page's order.
-var HealthChecks = []string{HealthDates, HealthPeople, HealthTwice, HealthCovers, HealthUnmarked, HealthUnlogged, HealthPlaytime, HealthSteamDates, HealthSplit}
+var HealthChecks = []string{HealthDates, HealthPeople, HealthTwice, HealthCovers, HealthUnmarked, HealthUnlogged, HealthPlaytime, HealthSteamDates, HealthSplit, HealthNoStore}
 
 // HealthCount is how many problems a check found: Open, and Dismissed,
 // those the user said aren't ones.
@@ -541,6 +544,7 @@ func fingerprint(parts ...string) string {
 // subject: the one, or the pair's two.
 var healthSubjects = map[string][2]string{
 	HealthDates:    {"pass_id", ""},
+	HealthNoStore:  {"pass_id", ""},
 	HealthCovers:   {"entry_id", ""},
 	HealthUnmarked: {"entry_id", ""},
 	HealthUnlogged: {"entry_id", ""},
@@ -660,6 +664,16 @@ func (s *Store) healthProblem(ctx context.Context, userID int64, today fuzzy.Dat
 		if g, ok := games[a]; ok && g.has(check) {
 			e, err := s.Entry(ctx, userID, a)
 			return []string{e.Work.Shown()}, fingerprint(), err
+		}
+	case HealthNoStore:
+		all, err := s.storeless(ctx, userID)
+		if err != nil {
+			return nil, "", err
+		}
+		for _, p := range all {
+			if p.PassID == a {
+				return []string{p.Title}, fingerprint(), nil
+			}
 		}
 	case HealthTwice:
 		pairs, err := s.samePairs(ctx, userID)

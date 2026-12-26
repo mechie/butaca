@@ -11,9 +11,10 @@ import (
 
 func (l *Library) backlog(ctx context.Context, raw json.RawMessage) (string, error) {
 	var a struct {
-		Type       string `json:"type"`
-		MaxMinutes int    `json:"max_minutes"`
-		Limit      int    `json:"limit"`
+		Type       string   `json:"type"`
+		MaxMinutes int      `json:"max_minutes"`
+		Limit      int      `json:"limit"`
+		OwnedOn    []string `json:"owned_on"`
 	}
 	if err := mcp.DecodeArgs(raw, &a); err != nil {
 		return "", err
@@ -28,6 +29,10 @@ func (l *Library) backlog(ctx context.Context, raw json.RawMessage) (string, err
 	if a.MaxMinutes < 0 {
 		return "", errors.New("max_minutes must be positive")
 	}
+	on, err := ownedArg(a.OwnedOn)
+	if err != nil {
+		return "", err
+	}
 	type row struct {
 		Pos, EntryID, Title, Type, ReleaseYear, Status, Ongoing, Recommenders, Added, Minutes, Total string
 	}
@@ -36,13 +41,22 @@ func (l *Library) backlog(ctx context.Context, raw json.RawMessage) (string, err
 		  l.status, l.ongoing, l.recommenders, substr(l.added_at, 1, 10) AS added, w.minutes, count(*) OVER () AS total
 		FROM v_library l JOIN works w ON w.id = l.work_id
 		WHERE l.user_id = ?1 AND l.in_backlog = 1 AND (?2 = '' OR l.type = ?2) AND (?4 = 0 OR w.minutes <= ?4)
+		  AND `+ownedWhere+`
 		ORDER BY l.backlog_rank, l.entry_id
-		LIMIT ?3`, l.User.ID, a.Type, limit, a.MaxMinutes)
+		LIMIT ?3`, l.User.ID, a.Type, limit, a.MaxMinutes, on, l.User.ID, on, on, l.User.ID)
 	if err != nil {
 		return "", err
 	}
 	if len(rows) == 0 {
 		return "The backlog is empty.", nil
+	}
+	var ids []string
+	for _, r := range rows {
+		ids = append(ids, r.EntryID)
+	}
+	owned, err := l.ownedOn(ctx, ids)
+	if err != nil {
+		return "", err
 	}
 	out := make([][]string, len(rows))
 	for i, r := range rows {
@@ -50,10 +64,10 @@ func (l *Library) backlog(ctx context.Context, raw json.RawMessage) (string, err
 		if r.Status != "" {
 			st = status(r.Status, r.Ongoing)
 		}
-		out[i] = []string{r.Pos, l.shown(r.EntryID), r.Title, r.Type, r.ReleaseYear, st, r.Recommenders, r.Added, r.Minutes}
+		out[i] = []string{r.Pos, l.shown(r.EntryID), r.Title, r.Type, r.ReleaseYear, st, r.Recommenders, r.Added, r.Minutes, owned[r.EntryID]}
 	}
 	var b strings.Builder
-	table(&b, []string{"#", "entry", "title", "type", "released", "status", "recommended by", "added", "minutes"}, out)
+	table(&b, []string{"#", "entry", "title", "type", "released", "status", "recommended by", "added", "minutes", "owned on"}, out)
 	footer(&b, len(rows), rows[0].Total, "in the backlog")
 	return b.String(), nil
 }

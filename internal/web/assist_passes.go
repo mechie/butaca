@@ -59,13 +59,11 @@ func (t *toolset) startPass(ctx context.Context, raw json.RawMessage) (string, e
 		}) {
 			return "", err
 		}
-		onSteam, err := t.st().OnSteam(ctx, t.g.UserID, e.ID)
+		owned, err := t.st().OwnedOn(ctx, t.g.UserID, e.ID)
 		if err != nil {
 			return "", err
 		}
-		if onSteam {
-			in.Service = store.ServiceSteam
-		}
+		in.Service = startsOn(owned)
 		_, err = t.st().AddPass(ctx, t.g.UserID, e.ID, in)
 		return e.Work.Shown(), err
 	})

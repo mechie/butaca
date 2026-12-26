@@ -41,7 +41,7 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 	var b strings.Builder
 	writeEntryHeader(&b, l, e)
 	for _, write := range []func(context.Context, *strings.Builder, entryRow) error{
-		l.writeRecommendations, l.writeCollections, l.writeActivity, l.writePlays, l.writeSeasons, l.writePasses,
+		l.writeRecommendations, l.writeCollections, l.writeOwned, l.writeActivity, l.writePlays, l.writeSeasons, l.writePasses,
 	} {
 		if err := write(ctx, &b, e); err != nil {
 			return "", err
@@ -170,6 +170,12 @@ func (l *Library) writeCollections(ctx context.Context, b *strings.Builder, e en
 	}
 	writeField(b, "collections", strings.Join(colls, ", "))
 	return nil
+}
+
+func (l *Library) writeOwned(ctx context.Context, b *strings.Builder, e entryRow) error {
+	owned, err := l.ownedOn(ctx, []string{e.EntryID})
+	writeField(b, "owned on", owned[e.EntryID])
+	return err
 }
 
 func (l *Library) writeActivity(ctx context.Context, b *strings.Builder, e entryRow) error {

@@ -233,7 +233,36 @@ form.done { display: flex; flex-direction: column; gap: var(--s-4); }
 .logo-pick .options label:has(:checked) { background: var(--accent-soft); color: var(--accent-soft-fg); }
 .logo-pick .options label:has(:focus-visible) { outline: 2px solid var(--accent); }
 .logo-pick .options input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.logo-pick .options .group { grid-column: 1 / -1; margin: 0; padding: 8px 10px 2px; font-size: 0.75rem; font-weight: 700; color: var(--muted); }
+.logo-pick .options .group:not(:first-child) { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
 svg.service { flex: none; width: 18px; height: 18px; fill: currentColor; }
+.chip span svg.service { width: 16px; height: 16px; margin-right: 7px; vertical-align: -3px; }
+.trail svg.service { width: 15px; height: 15px; margin-right: 6px; vertical-align: -2px; }
+/* The stores a game is owned on: their logos, on its page and in a row,
+   and the sheet to pick them. */
+.logos { display: inline-flex; flex-wrap: wrap; gap: 6px 10px; }
+.logos .service-tag { display: inline-flex; }
+.row .logos { gap: 4px 7px; vertical-align: -2px; }
+.row .logos svg.service { width: 14px; height: 14px; }
+.row .play-on { margin-top: 3px; line-height: 1; }
+.owned-line > summary { position: relative; display: inline-flex; align-items: center; gap: 10px; min-height: 28px; list-style: none; cursor: pointer; font-size: 0.875rem; color: var(--muted); }
+.owned-line > summary::-webkit-details-marker { display: none; }
+.owned-line > summary::after { content: ""; position: absolute; inset: -8px 0; }
+.owned-line > summary .logos { color: var(--fg); }
+.owned-line > summary svg.service { width: 19px; height: 19px; }
+.owned-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; margin: 0; padding: 0; border: 0; }
+.owned-pick label { position: relative; display: flex; flex-direction: row; align-items: center; gap: 12px; min-height: 46px; padding: 0 10px; border-radius: var(--r-sm); font-size: 0.9375rem; font-weight: 500; cursor: pointer; }
+.owned-pick label > span { flex: 1; min-width: 0; }
+.owned-pick label:has(:checked) { background: var(--accent-soft); color: var(--accent-soft-fg); }
+.owned-pick label:has(:disabled) { cursor: default; }
+.owned-pick label:has(:focus-visible) { outline: 2px solid var(--accent); }
+.owned-pick label input, .owned-pick label input:disabled { position: absolute; inset: 0; opacity: 0; cursor: inherit; }
+.owned-pick label svg.icon { flex: none; width: 18px; height: 18px; }
+.owned-pick label:not(:has(:checked)) svg.icon { display: none; }
+.owned-pick small { display: block; font-size: 0.6875rem; opacity: 0.85; }
+.owned-pick .which { grid-column: 1 / -1; padding: 4px 0 6px; }
+.owned-pick label:not(:has(:checked)) + .which { display: none; }
+@media (max-width: 23rem) { .owned-pick label { gap: 8px; padding: 0 8px; } }
 svg.service.disc { fill: none; stroke: currentColor; stroke-width: 2; }
 legend.how { font-size: 1.125rem; font-weight: 700; margin-bottom: 10px; }
 form.done > .link { align-self: center; }

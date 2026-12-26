@@ -48,7 +48,7 @@ func TestService(t *testing.T) {
 	}
 }
 
-func TestOnSteam(t *testing.T) {
+func TestOwnedOnSteam(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
@@ -58,7 +58,11 @@ func TestOnSteam(t *testing.T) {
 		return must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Game " + app, ExternalIDs: map[string]any{"steam": app}}))
 	}
 	owned, not, theirs := add(u, "1"), add(u, "2"), add(other, "1")
-	if must[bool](t)(s.OnSteam(ctx, u, owned)) {
+	onSteam := func(u, entry int64) bool {
+		t.Helper()
+		return slices.Contains(Stores(must[[]Owned](t)(s.OwnedOn(ctx, u, entry))), ServiceSteam)
+	}
+	if onSteam(u, owned) {
 		t.Error("on Steam before any sync")
 	}
 	check(t, s.SaveSteamGames(ctx, u, []SteamOwned{{AppID: 1, Name: "Game 1"}}, time.Now()))
@@ -67,12 +71,12 @@ func TestOnSteam(t *testing.T) {
 		user, entry int64
 		want        bool
 	}{{"owned, never played", u, owned, true}, {"not owned", u, not, false}, {"another user's", other, theirs, false}} {
-		if got := must[bool](t)(s.OnSteam(ctx, c.user, c.entry)); got != c.want {
+		if got := onSteam(c.user, c.entry); got != c.want {
 			t.Errorf("%s: %v", c.name, got)
 		}
 	}
 	check(t, s.SaveSteamGames(ctx, u, []SteamOwned{{AppID: 2, Name: "Game 2"}}, time.Now().Add(time.Hour)))
-	if must[bool](t)(s.OnSteam(ctx, u, owned)) || !must[bool](t)(s.OnSteam(ctx, u, not)) {
+	if onSteam(u, owned) || !onSteam(u, not) {
 		t.Error("a game gone from the library counts, or a new one doesn't")
 	}
 }

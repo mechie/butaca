@@ -208,6 +208,9 @@ func (s *Store) addPass(ctx context.Context, tx *sql.Tx, userID, entryID int64, 
 	if err != nil {
 		return 0, err
 	}
+	if err := playedOn(ctx, tx, entryID, in.Service); err != nil {
+		return 0, err
+	}
 	return id, setCompanions(ctx, tx, userID, id, in.Companions)
 }
 
@@ -237,8 +240,14 @@ func (s *Store) UpdatePass(ctx context.Context, userID, id int64, in PassInput) 
 			return err
 		}
 		var had sql.NullFloat64
-		if err := tx.QueryRowContext(ctx, `SELECT hours FROM passes WHERE id = ?`, id).Scan(&had); err != nil {
+		var moved bool // to another service
+		if err := tx.QueryRowContext(ctx, `SELECT hours, service IS NOT ? FROM passes WHERE id = ?`, nullString(in.Service), id).Scan(&had, &moved); err != nil {
 			return err
+		}
+		if moved {
+			if err := playedOn(ctx, tx, entryID, in.Service); err != nil {
+				return err
+			}
 		}
 		typed := had.Float64 != in.Hours
 		steams, err := s.steamsHours(ctx, tx, userID, entryID, in)

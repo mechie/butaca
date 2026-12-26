@@ -61,6 +61,14 @@
           {{range .Data.People}}<option value="{{pid .ID}}"{{if eq (pid .ID) $comp}} selected{{end}}>{{.Name}}</option>{{end}}
         </select></label>
       </div>
+      {{if $d.Owned}}
+      <fieldset class="chips" data-types="{{forTypes "owned"}}"{{if not (fits "owned" $types)}} hidden{{end}}>
+        <legend class="label">{{t "owned.title"}}</legend>
+        {{$on := index $f "owned"}}
+        {{range $d.Owned}}<label class="chip"><input type="checkbox" name="owned" value="{{.}}"{{if inList . $on}} checked{{end}}><span>{{serviceLogo .}}{{serviceName .}}</span></label>{{end}}
+        <label class="chip"><input type="checkbox" name="owned" value="none"{{if inList "none" $on}} checked{{end}}><span>{{t "format.none"}}</span></label>
+      </fieldset>
+      {{end}}
       <details class="more-filters"{{if or ($f.Get "tag") ($f.Get "format") ($f.Get "service") ($f.Get "platform") ($f.Get "hours_min") ($f.Get "no_hours") ($f.Get "no_finish") ($f.Get "completion") ($f.Get "city") ($f.Get "notes") ($f.Get "repeated") ($f.Get "open_seasons")}} open{{end}}>
         <summary>{{t "library.more_filters"}}</summary>
         <div class="stack">
@@ -80,7 +88,7 @@
           {{range .Data.Formats}}<option value="{{.}}"{{if eq . $fm}} selected{{end}}>{{format .}}</option>{{end}}
         </select></label>
       <div data-types="{{forTypes "service"}}"{{if not (fits "service" $types)}} hidden{{end}}>
-        {{template "service_field" dict "Services" .Data.Services "Cur" ($f.Get "service") "None" "library.any" "Missing" true}}
+        {{template "service_field" dict "Services" .Data.Services "Cur" ($f.Get "service") "None" "library.any" "Missing" true "Label" "library.played_on"}}
       </div>
       <label data-types="{{forTypes "platform"}}"{{if not (fits "platform" $types)}} hidden{{end}}>{{t "pass.platform"}}
         <select name="platform">

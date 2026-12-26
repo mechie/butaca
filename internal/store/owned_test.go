@@ -1,0 +1,329 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mechie/butaca/internal/fuzzy"
+)
+
+// ownedText is where an entry is owned, with what says so.
+func ownedText(t *testing.T, s *Store, u, entry int64) string {
+	t.Helper()
+	var out []string
+	for _, o := range must[[]Owned](t)(s.OwnedOn(t.Context(), u, entry)) {
+		v := o.Service
+		if o.Platform != "" {
+			v += "/" + o.Platform
+		}
+		for _, x := range []struct {
+			on   bool
+			mark string
+		}{{o.Synced, "s"}, {o.Played, "p"}, {o.ByHand, "h"}} {
+			if x.on {
+				v += " " + x.mark
+			}
+		}
+		out = append(out, v)
+	}
+	return strings.Join(out, ", ")
+}
+
+func ownGame(t *testing.T, s *Store, u int64, title, app string) int64 {
+	t.Helper()
+	n := NewEntry{Type: "game", Title: title}
+	if app != "" {
+		n.ExternalIDs = map[string]any{"steam": app}
+	}
+	return must[int64](t)(s.AddEntry(t.Context(), u, n))
+}
+
+func TestOwned(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u, other := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
+	id := ownGame(t, s, u, "Lantern Keep", "7")
+	is := func(what, want string) {
+		t.Helper()
+		if got := ownedText(t, s, u, id); got != want {
+			t.Errorf("%s: owned on %q, want %q", what, got, want)
+		}
+	}
+	set := func(add, remove []string, platform string) {
+		t.Helper()
+		check(t, s.SetOwned(ctx, u, id, OwnedEdit{Add: add, Remove: remove, Platform: &platform}))
+	}
+	is("new", "")
+	set([]string{"physical", "gog"}, nil, " Switch ")
+	is("said by hand", "gog h, physical/Switch h")
+	set(nil, nil, "PS5")
+	is("another console", "gog h, physical/PS5 h")
+	check(t, s.SetOwned(ctx, u, id, OwnedEdit{Remove: []string{"gog"}}))
+	is("taken back, the console left alone", "physical/PS5 h")
+	set(nil, []string{"physical"}, "PS5")
+	is("nothing", "")
+
+	// A playthrough says it's owned where it was played.
+	pass := must[int64](t)(s.AddPass(ctx, u, id, PassInput{Status: "done", Service: "epic"}))
+	is("played", "epic p")
+	set([]string{"epic"}, nil, "")
+	is("already so", "epic p")
+	set(nil, []string{"epic"}, "")
+	is("sold", "")
+	set([]string{"epic"}, nil, "")
+	is("owned after all", "epic p")
+	set(nil, []string{"epic"}, "")
+	in := must[Pass](t)(s.Pass(ctx, u, pass)).Input()
+	in.Notes = "Good"
+	check(t, s.UpdatePass(ctx, u, pass, in))
+	is("sold, its playthrough edited", "")
+	in.Service = "itch"
+	check(t, s.UpdatePass(ctx, u, pass, in))
+	is("its playthrough moved", "itch p")
+	in.Service = "epic"
+	check(t, s.UpdatePass(ctx, u, pass, in))
+	is("moved back to the store it was sold on", "epic p")
+	set(nil, []string{"epic"}, "")
+	again := must[int64](t)(s.AddPass(ctx, u, id, PassInput{Status: "done", Service: "epic"}))
+	is("played there again", "epic p")
+	check(t, s.TrashPass(ctx, u, again))
+	check(t, s.TrashPass(ctx, u, pass))
+	is("never played there", "")
+	cart := must[int64](t)(s.AddPass(ctx, u, id, PassInput{Status: "done", Service: "physical", Platform: "Switch"}))
+	is("played on a cartridge", "physical/Switch p")
+	set(nil, nil, "Switch 2")
+	is("on another console", "physical/Switch 2 p h")
+	set(nil, []string{"physical"}, "Switch 2")
+	is("sold", "")
+	check(t, s.TrashPass(ctx, u, cart))
+	set([]string{"physical"}, nil, "")
+
+	// What Steam says can't be taken back, until it stops.
+	at := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	check(t, s.SaveSteamGames(ctx, u, []SteamOwned{{AppID: 7, Name: "Lantern Keep"}, {AppID: 8, Name: "Tidebound"}}, at))
+	is("synced", "steam s, physical h")
+	set(nil, []string{"steam"}, "")
+	is("synced still", "steam s, physical h")
+	check(t, s.SaveSteamGames(ctx, u, []SteamOwned{{AppID: 8, Name: "Tidebound"}}, at.Add(time.Hour)))
+	is("gone from Steam", "physical h")
+
+	if got := must[[]Owned](t)(s.OwnedOn(ctx, other, id)); len(got) != 0 {
+		t.Errorf("someone else owns %v", got)
+	}
+	if err := s.SetOwned(ctx, other, id, OwnedEdit{Add: []string{"gog"}}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("someone else's: %v", err)
+	}
+	var v *ValidationError
+	for _, edit := range []OwnedEdit{{Add: []string{"corner shop"}}, {Remove: []string{"corner shop"}}} {
+		if err := s.SetOwned(ctx, u, id, edit); !errors.As(err, &v) || v.Field != "store" {
+			t.Errorf("an unknown store: %v", err)
+		}
+	}
+	film := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Northbound"}))
+	if err := s.SetOwned(ctx, u, film, OwnedEdit{Add: []string{"gog"}}); !errors.As(err, &v) {
+		t.Errorf("a film: %v", err)
+	}
+	check(t, s.TrashEntry(ctx, u, id))
+	is("in the Trash", "")
+}
+
+func TestOwnedOf(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u, other := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
+	a, b, c, d := ownGame(t, s, u, "A", ""), ownGame(t, s, u, "B", ""), ownGame(t, s, u, "C", ""), ownGame(t, s, u, "D", "")
+	film := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Northbound"}))
+	theirs := ownGame(t, s, other, "A", "")
+	for id, on := range map[int64][]string{a: {"xbox", "gog"}, b: {"gog"}, c: {"other"}} {
+		check(t, s.SetOwned(ctx, u, id, OwnedEdit{Add: on}))
+	}
+	check(t, s.SetOwned(ctx, other, theirs, OwnedEdit{Add: []string{"epic"}}))
+
+	got := must[map[int64][]Owned](t)(s.OwnedOf(ctx, u, []int64{a, c, d, theirs}))
+	if ids := slices.Sorted(maps.Keys(got)); !slices.Equal(ids, []int64{a, c}) || !slices.Equal(Stores(got[a]), []string{"gog", "xbox"}) {
+		t.Errorf("owned %v", got)
+	}
+	if got := must[[]string](t)(s.OwnedServices(ctx, u)); !slices.Equal(got, []string{"gog", "xbox", "other"}) {
+		t.Errorf("services %v", got)
+	}
+	for _, x := range []struct {
+		on   []string
+		want []int64
+	}{
+		{nil, []int64{a, b, c, d, film}}, {[]string{"corner shop"}, []int64{a, b, c, d, film}},
+		{[]string{"gog"}, []int64{a, b}}, {[]string{"xbox", "other"}, []int64{a, c}}, {[]string{"epic"}, nil},
+		{[]string{None}, []int64{d}}, {[]string{"xbox", None}, []int64{a, d}},
+	} {
+		var ids []int64
+		for _, r := range must[[]Row](t)(s.Library(ctx, u, Filter{Owned: x.on, Sort: "added"})) {
+			ids = append(ids, r.EntryID)
+		}
+		if slices.Sort(ids); !slices.Equal(ids, x.want) {
+			t.Errorf("owned on %v: entries %v, want %v", x.on, ids, x.want)
+		}
+	}
+}
+
+// What the user said is undone as a tap and change by change, replaced
+// since or not.
+func TestOwnedUndo(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	id := ownGame(t, s, u, "Lantern Keep", "")
+	platform := func(p string) {
+		t.Helper()
+		check(t, s.SetOwned(ctx, u, id, OwnedEdit{Add: []string{"physical"}, Platform: &p}))
+	}
+	platform("Switch")
+	first := must[int64](t)(s.LastChange(ctx, u, id))
+	platform("PS5")
+	var said, taken Change // the first row, and its replacing
+	for _, c := range must[[]Change](t)(s.History(ctx, u, id)) {
+		switch {
+		case c.ID == first:
+			said = c
+		case c.ID > first && c.Op == "delete":
+			taken = c
+		}
+	}
+	if !said.Superseded || !taken.Superseded || said.Label != "physical" {
+		t.Errorf("replaced since: %+v and %+v", said, taken)
+	}
+	for _, c := range []Change{said, taken} {
+		var v *ValidationError
+		if err := s.UndoChange(ctx, u, id, c.ID); !errors.As(err, &v) || v.Msg != "error.undo_changed" {
+			t.Errorf("undoing %+v: %v", c, err)
+		}
+	}
+	check(t, s.UndoChanges(ctx, u, id, first+1, must[int64](t)(s.LastChange(ctx, u, id))))
+	if got := ownedText(t, s, u, id); got != "physical/Switch h" {
+		t.Errorf("undone: %q", got)
+	}
+}
+
+func TestOwnedMerge(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	into, from := ownGame(t, s, u, "Lantern Keep", ""), ownGame(t, s, u, "Lantern Keep: Remastered", "")
+	pass := func(id int64, on ...string) {
+		t.Helper()
+		for _, v := range on {
+			must[int64](t)(s.AddPass(ctx, u, id, PassInput{Status: "done", Service: v}))
+		}
+	}
+	set := func(id int64, platform string, remove []string, add ...string) {
+		t.Helper()
+		check(t, s.SetOwned(ctx, u, id, OwnedEdit{Add: add, Remove: remove, Platform: &platform}))
+	}
+	// Sold on into's Epic and from's Xbox, each owned by the other; sold on
+	// GOG by both, and on itch.io by from alone.
+	pass(into, "epic", "gog", "xbox")
+	pass(from, "epic", "gog", "xbox", "itch")
+	set(into, "", []string{"epic", "gog"}, "physical")
+	set(from, "Switch", []string{"xbox", "gog", "itch"}, "physical", "humble")
+	check(t, withTx(ctx, s.DB, func(ctx context.Context, tx *sql.Tx) error { return mergeEntry(ctx, tx, into, from) }))
+	if got := ownedText(t, s, u, into); got != "epic p, xbox p, humble h, physical/Switch h" {
+		t.Errorf("owned on %q", got)
+	}
+	var left int
+	check(t, s.DB.QueryRowContext(ctx, `SELECT count(*) FROM entry_owned WHERE entry_id = ?`, from).Scan(&left))
+	if left != 0 {
+		t.Errorf("%d rows left behind", left)
+	}
+}
+
+func TestMayBeOn(t *testing.T) {
+	t.Parallel()
+	for _, x := range []struct {
+		service, platform string
+		want              bool
+	}{
+		{"steam", "", true}, {"steam", "PC", true}, {"gog", "Mac", true}, {"gog", "Switch", false},
+		{"nintendo", "", true}, {"nintendo", "Switch", true}, {"nintendo", "pc", false}, {"playstation", "PS5", true},
+		{"xbox", "PC", true}, {"physical", "PC", true}, {"physical", "Switch", true}, {"other", "Vita", true},
+	} {
+		if got := mayBeOn(x.service, x.platform); got != x.want {
+			t.Errorf("%s on %q: %v", x.service, x.platform, got)
+		}
+	}
+}
+
+func TestStorelessPasses(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u, other := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
+	game := func(u int64, title, service, platform string, on ...string) (pass int64) {
+		t.Helper()
+		id := ownGame(t, s, u, title, "")
+		pass = must[int64](t)(s.AddPass(ctx, u, id, PassInput{Status: "done", Finished: "2024", Service: service, Platform: platform}))
+		check(t, s.SetOwned(ctx, u, id, OwnedEdit{Add: on}))
+		return pass
+	}
+	one := game(u, "A", "", "", "gog")
+	two := game(u, "B", "", "", "gog", "epic")
+	disc := game(u, "C", "", "Switch", "gog", "physical")
+	no := game(u, "D", "", "", "itch")
+	game(u, "E", "other", "", "gog") // says where: somewhere else
+	game(u, "F", "", "Switch", "gog")
+	game(u, "G", "", "")
+	game(u, "H", "gog", "")
+	theirs := game(other, "A", "", "", "gog")
+
+	today := fuzzy.Date("2026-03-01")
+	must[[]string](t)(s.DismissHealth(ctx, u, today, HealthNoStore, no, 0))
+	list, n, fill, err := s.StorelessPasses(ctx, u, false, Window{})
+	check(t, err)
+	var got []string
+	for _, p := range list {
+		got = append(got, p.Title+" "+strings.Join(p.Stores, "+"))
+	}
+	if want := []string{"A gog", "B gog+epic", "C physical"}; !slices.Equal(got, want) || n != (HealthCount{Open: 3, Dismissed: 1}) || fill != 2 {
+		t.Errorf("found %v, %+v, %d to fill in", got, n, fill)
+	}
+	if list[0].Finished != "2024" || list[0].Status != "done" {
+		t.Errorf("the first is %+v", list[0])
+	}
+	gone, _, _, err := s.StorelessPasses(ctx, u, true, Window{})
+	check(t, err)
+	if len(gone) != 1 || gone[0].PassID != no {
+		t.Errorf("dismissed %+v", gone)
+	}
+
+	for _, x := range []struct {
+		pass    int64
+		service string
+	}{{theirs, "gog"}, {two, "xbox"}, {disc, "gog"}, {0, "gog"}} {
+		if err := s.FillStore(ctx, u, x.pass, x.service); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%d on %s: %v", x.pass, x.service, err)
+		}
+	}
+	done := must[Changed](t)(s.FillStores(ctx, u))
+	service := func(pass int64) string { return must[Pass](t)(s.Pass(ctx, u, pass)).Service }
+	if done.Entries != 2 || service(one) != "gog" || service(disc) != "physical" || service(two) != "" || service(no) != "" {
+		t.Errorf("filled in %+v: %q, %q, %q, %q", done, service(one), service(disc), service(two), service(no))
+	}
+	if again := must[Changed](t)(s.FillStores(ctx, u)); again != (Changed{}) {
+		t.Errorf("filled in again: %+v", again)
+	}
+	check(t, s.UndoRange(ctx, u, done.From, done.To))
+	if service(one) != "" || service(disc) != "" {
+		t.Error("not undone")
+	}
+	check(t, s.FillStore(ctx, u, two, "epic"))
+	if service(two) != "epic" {
+		t.Errorf("filled in %q", service(two))
+	}
+}

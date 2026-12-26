@@ -553,16 +553,33 @@ func (sd *seeder) games() {
 		sd.do("adding a game of one's own", func() error {
 			id, err := sd.s.AddEntry(sd.ctx, sd.u, store.NewEntry{Type: "game", Title: g.title, ReleaseDate: sd.year(800)})
 			if err == nil {
+				sd.entries[g.title] = id
 				sd.pass(id, g.in)
 			}
 			return err
 		})
 	}
+	sd.owns(orbit, "", "gog", "epic")
+	// Sold on, though its playthrough was there; bought again elsewhere.
+	sd.do("saying a game was sold", func() error {
+		platform := "Switch"
+		return sd.s.SetOwned(sd.ctx, sd.u, tide, store.OwnedEdit{Add: []string{"playstation"}, Remove: []string{"physical"}, Platform: &platform})
+	})
+	// Owned, on playthroughs that don't say where they were.
+	sd.owns(moth, "", "epic")
+	sd.owns(sd.entries["Attic Arcade"], "Switch", "physical")
 	sd.tag(orbit, "cosy")
 	sd.tag(lantern, "cosy")
 	sd.tag(pastures, "cosy")
 	sd.do("adding a recommendation", func() error {
 		return sd.s.AddRecommendation(sd.ctx, sd.u, tide, "Jordan", "", "", sd.month(320))
+	})
+}
+
+// owns says the user owns a game on stores, the physical copy for a console.
+func (sd *seeder) owns(entry int64, platform string, stores ...string) {
+	sd.do("saying where a game is owned", func() error {
+		return sd.s.SetOwned(sd.ctx, sd.u, entry, store.OwnedEdit{Add: stores, Platform: &platform})
 	})
 }
 
@@ -637,10 +654,11 @@ func (sd *seeder) backlog() {
 		Overview: "A sequel nobody expected to the film nobody saw."}.movie(), true)
 	sd.catalog(openLibraryBook{Key: "OL999800003W", Title: "Orchards of the North", Author: "June Okafor", Year: sd.yearsAgo(2), Cover: 999800003,
 		Description: "Three generations tend the same apple orchard while the valley around it empties."}.work(), true)
-	sd.catalog(igdbGame{ID: 9910005, Name: "Clockwork Lighthouse", Released: sd.date(0, 90), Steam: 3910005,
+	clockwork, _ := sd.catalog(igdbGame{ID: 9910005, Name: "Clockwork Lighthouse", Released: sd.date(0, 90), Steam: 3910005,
 		Platforms: [][2]string{{"PC (Microsoft Windows)", "PC"}}, Summary: "Wind the lighthouse, or the sea wins."}.work(), true)
 	sd.catalog(igdbGame{ID: 9910006, Name: "Paper Comet", Released: strconv.Itoa(sd.now.Year() + 2),
 		Platforms: [][2]string{{"PC (Microsoft Windows)", "PC"}}, Summary: "Fold a comet and see how far it flies."}.work(), true)
+	sd.owns(clockwork, "", "gog", "epic", "itch")
 	sd.catalog(tmdbWork{ID: 930004, Title: "Kites over Lisbon", Original: "Papagaios sobre Lisboa", Lang: "pt",
 		Released: sd.date(1, 70), Status: "Returning Series", Catalan: "Estels sobre Lisboa",
 		Overview: "A kite-maker's family, three generations, one shop.",

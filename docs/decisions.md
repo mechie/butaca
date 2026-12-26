@@ -694,12 +694,39 @@ Stats and Wrapped count the time on a year's games the same way
   the eShop on Switch. Services are a fixed list (`store.Services`), as the sync
   has to know which playthroughs are Steam's; platforms stay as typed.
 - **Steam is the default** for a game started from the inbox or that's in
-  the user's Steam library. The sync leaves a playthrough on another
+  the user's Steam library, else the one store a game is owned on
+  (decision "Owned on"). The sync leaves a playthrough on another
   service, or none, alone.
 - **A tag is the logo alone**, named for screen readers and on hover
   ("Other" has no logo, so its tag is its name). A
   `<select>` can't show logos, so the dropdown is radio buttons in a
   `<details>` (`service_field`).
+
+### Owned on (2026-12-26)
+- **A game is owned on any number of stores**, kept apart from its
+  playthroughs: owning says where it can be played, a playthrough where
+  it was.
+- **Most of it is worked out, not stored** (`v_owned`): Steam's list as
+  last synced, and any store with a playthrough on it. Only what the user
+  says besides is a row (`entry_owned`), so games logged before this
+  needed no migration, and a game that leaves Steam's list leaves here too.
+- **A playthrough counts as owning.** Unticking its store says otherwise
+  (`not_owned`: sold, borrowed), until another playthrough goes on it.
+  Adding one somewhere new says so in its toast.
+- **What a store says itself is locked** in the sheet: the next sync would
+  bring it back.
+- **Another store that can be asked** what a user owns is one more branch
+  of `v_owned`, `via` `sync`, over its own synced table, as Steam's is.
+  Pages and tools read the view, so they need no change.
+- **A subscription isn't owning** (Game Pass, a monthly vault): what it
+  offers changes, and nothing says when. `state` has no fixed list, so
+  "available" can join `owned` later.
+- **Only games** for now: that's the pages' rule, as neither the table nor
+  the view names a type.
+- **Shown as logos alone**, under the genres and on backlog
+  rows. The log form lists the stores it's owned on first.
+- **Library's filter is any of the stores ticked**, with None for games
+  owned nowhere. Its chip names two at most, then counts.
 
 ### Library finds what's missing (2026-12-26)
 - **None sits next to Any** for a pass's service, platform, completion,
@@ -987,6 +1014,10 @@ and the user would want it fixed:
   before 2022 there are none, so the first one may not be the start, and
   they still count play that was skipped. Under an hour long before or
   after the rest was only a look, not the start or the finish.
+- **No store**: a playthrough that doesn't say its store, of a game owned
+  on one its platform allows (a console's isn't Steam's). On "Other" it
+  has said. Owned on just one, Fill in gives it that, or all of them at
+  once with one Undo; on several, the user picks.
 - **Breaks**: a finished playthrough with six months or more in a row
   without play, and an hour or more on each side, may be two. It suggests, and the user splits: a long
   break isn't always a new playthrough. One in progress or paused is

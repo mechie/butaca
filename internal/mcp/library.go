@@ -186,8 +186,8 @@ func (l *Library) Tools() []mcp.Tool {
 		{
 			Name:  "search_library",
 			Title: "Search the library",
-			Description: "Find entries in the library by title, type, status, year, score, tag or backlog. " +
-				"Returns one line per entry: entry id, title, type, release year, status, score, the years it was consumed in, whether it's in the backlog, and minutes (a film's runtime; a show's aired episodes in all; empty when unknown). " +
+			Description: "Find entries in the library by title, type, status, year, score, tag, backlog or the stores a game is owned on. " +
+				"Returns one line per entry: entry id, title, type, release year, status, score, the years it was consumed in, whether it's in the backlog, and minutes (a film's runtime; a show's aired episodes in all; empty when unknown), and the stores a game is owned on. " +
 				"year means consumed in that year (started, finished, in progress, or logged activity). status none = never started.",
 			InputSchema: mcp.Schema(map[string]any{
 				"title":       map[string]any{"type": "string", "description": "Part of any of its titles (as shown, original, or in another language), case-insensitive."},
@@ -197,6 +197,7 @@ func (l *Library) Tools() []mcp.Tool {
 				"min_score":   map[string]any{"type": "integer", "minimum": 1, "maximum": 10},
 				"tag":         map[string]any{"type": "string"},
 				"in_backlog":  map[string]any{"type": "boolean"},
+				"owned_on":    ownedProp,
 				"max_minutes": map[string]any{"type": "integer", "minimum": 1, "description": "Only films and shows this long or shorter (a show's aired episodes in all)."},
 				"sort":        map[string]any{"type": "string", "enum": searchSort, "description": "score (default, best first), title, recent (last consumed first), added (newest first), length (shortest first, unknown last)."},
 				"limit":       map[string]any{"type": "integer", "minimum": 1, "maximum": maxListRows, "description": fmt.Sprintf("Default %d.", defaultListRows)},
@@ -206,7 +207,7 @@ func (l *Library) Tools() []mcp.Tool {
 		{
 			Name:  "entry",
 			Title: "One entry in detail",
-			Description: "Everything about one library entry: status, score, notes, tags, who recommended it, collections, its length (a film's runtime; a show's episodes and minutes aired, per season), " +
+			Description: "Everything about one library entry: status, score, notes, tags, who recommended it, collections, the stores a game is owned on, its length (a film's runtime; a show's episodes and minutes aired, per season), " +
 				"and each pass (each time it was consumed: dates, score (\"no score\": the user chose to give none; empty: not rated yet), companions, format, service (the store or launcher), platform (the device), hours, venue, notes). " +
 				"Give id (from another tool) or title; an ambiguous title lists the matches.",
 			InputSchema: mcp.Schema(map[string]any{
@@ -243,10 +244,11 @@ func (l *Library) Tools() []mcp.Tool {
 		{
 			Name:        "backlog",
 			Title:       "The backlog",
-			Description: "The backlog (want to watch, read or play) in the user's priority order, top first, with who recommended each and how long each film or show is (minutes; a show's aired episodes in all).",
+			Description: "The backlog (want to watch, read or play) in the user's priority order, top first, with who recommended each and how long each film or show is (minutes; a show's aired episodes in all), and the stores each game is owned on.",
 			InputSchema: mcp.Schema(map[string]any{
 				"type":        typeProp,
 				"max_minutes": map[string]any{"type": "integer", "minimum": 1, "description": "Only films and shows this long or shorter."},
+				"owned_on":    ownedProp,
 				"limit":       map[string]any{"type": "integer", "minimum": 1, "maximum": maxListRows, "description": fmt.Sprintf("Default %d.", defaultListRows)},
 			}),
 			Call: l.backlog,

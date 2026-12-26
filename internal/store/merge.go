@@ -64,8 +64,8 @@ func mergeWorks(ctx context.Context, tx *sql.Tx, into, from int64) error {
 
 // mergeEntry moves everything hanging off entry from (one user's) into
 // entry into, the way a person merge does: passes, activity,
-// recommendations (each recommender once), plays, tags and year ranks
-// move (into keeps its own rank in a year both are ranked in, unless
+// recommendations (each recommender once), plays, tags, where it's
+// owned and year ranks move (into keeps its own rank in a year both are ranked in, unless
 // its own is hidden there and from's shown); both notes join (past the
 // limit, the entry's form asks to shorten them); into keeps its own score
 // and backlog place, taking from's where it has none; from is
@@ -81,6 +81,14 @@ func mergeEntry(ctx context.Context, tx *sql.Tx, into, from int64) error {
 			AND year NOT IN (SELECT year FROM v_entry_years WHERE entry_id = :into)`,
 		`UPDATE OR IGNORE year_ranks SET entry_id = :into, updated_at = ` + nowSQL + ` WHERE entry_id = :from`,
 		`DELETE FROM year_ranks WHERE entry_id = :from`,
+		// Where it's owned, while each entry's playthroughs are its own:
+		// owned on a service by either is owned, with the console either
+		// says.
+		`DELETE FROM entry_owned WHERE entry_id = :into AND (state = 'not_owned' AND service IN (SELECT service FROM v_owned WHERE entry_id = :from)
+			OR state = 'owned' AND platform IS NULL AND service IN (SELECT service FROM entry_owned WHERE entry_id = :from AND platform IS NOT NULL))`,
+		`INSERT OR IGNORE INTO entry_owned (entry_id, service, state, platform) SELECT :into, service, state, platform FROM entry_owned
+			WHERE entry_id = :from AND (state <> 'not_owned' OR service NOT IN (SELECT service FROM v_owned WHERE entry_id = :into))`,
+		`DELETE FROM entry_owned WHERE entry_id = :from`,
 		`UPDATE passes SET entry_id = :into, updated_at = ` + nowSQL + ` WHERE entry_id = :from`,
 		`UPDATE steam_playtime SET entry_id = :into, updated_at = ` + nowSQL + ` WHERE entry_id = :from`,
 		`UPDATE health_dismissals SET entry_id = :into WHERE entry_id = :from AND problem IN ('playtime', 'steam_dates', 'split')`,

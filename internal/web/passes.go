@@ -23,7 +23,9 @@ type passData struct {
 	Statuses, Completions      []string
 	People                     store.PeopleChoices
 	Formats, Platforms, Cities []string
-	Services                   []string // those used first
+	Services                   []string // those used first, but for Owned
+	Owned                      []string // where the user owns the game
+	owned                      []store.Owned
 	Recommenders               []string // the entry's, on the log sheet
 	Start                      bool     // starting a pass rather than logging one
 	Back                       string
@@ -73,6 +75,14 @@ func (s *server) passPage(r *http.Request, e store.Entry, title string) (*page, 
 		Entry:  e, Statuses: store.Statuses, Completions: store.Completions,
 		People: names, Formats: suggestions(defaultFormats[e.Work.Type], formats),
 		Platforms: platforms, Services: suggestions(used, store.Services),
+	}
+	if e.Work.Type == "game" {
+		owned, err := s.store.OwnedOn(ctx, u, e.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		d.owned, d.Owned = owned, store.Stores(owned)
+		d.Services = slices.DeleteFunc(d.Services, func(v string) bool { return slices.Contains(d.Owned, v) })
 	}
 	return &page{Title: title, Data: d}, d, nil
 }
@@ -177,16 +187,14 @@ func (s *server) logSheet(w http.ResponseWriter, r *http.Request, start bool) {
 	if p := strings.TrimSpace(r.URL.Query().Get("platform")); p != "" && len(p) <= 40 {
 		f.Set("platform", p)
 	}
-	// On Steam: from its inbox, or started and in the Steam library.
-	fromSteam := r.URL.Query().Get("service") == store.ServiceSteam
-	if start && !fromSteam && e.Work.Type == "game" {
-		if fromSteam, err = s.store.OnSteam(r.Context(), userID(r), e.ID); err != nil {
-			s.fail(w, r, err)
-			return
-		}
-	}
-	if fromSteam {
+	// On Steam from its inbox; started, where they own it.
+	if r.URL.Query().Get("service") == store.ServiceSteam {
 		f.Set("service", store.ServiceSteam)
+	} else if on := startsOn(data.owned); start && on != "" {
+		f.Set("service", on)
+		if i := slices.Index(data.Owned, on); f.Get("platform") == "" && data.owned[i].Platform != "" {
+			f.Set("platform", data.owned[i].Platform)
+		}
 	}
 	date := "started"
 	if status == "done" || status == "dropped" {
@@ -305,8 +313,12 @@ func (s *server) logPass(w http.ResponseWriter, r *http.Request, start bool) {
 		r.PostForm.Set("status", "in_progress")
 	}
 	in, err := s.passInput(r.PostForm)
+	var t toast
 	if err == nil {
-		_, err = s.store.AddPass(ctx, u, id, in)
+		t, err = s.undoToast(r, id, "", func() error {
+			_, err := s.store.AddPass(ctx, u, id, in)
+			return err
+		})
 	}
 	if err == nil && strings.TrimSpace(r.PostForm.Get("recommender")) != "" {
 		err = s.store.AddRecommendation(ctx, u, id, r.PostForm.Get("recommender"), "", "", "")
@@ -322,6 +334,11 @@ func (s *server) logPass(w http.ResponseWriter, r *http.Request, start bool) {
 		}
 		s.formError(w, r, err, "pass_form", p)
 		return
+	}
+	if e.Work.Type == "game" {
+		if t.Msg, t.Title = nowOwned(reqCtx(ctx).printer, d.owned, in.Service, start); t.Msg != "" {
+			s.setToast(w, t)
+		}
 	}
 	redirect(w, r, s.entryURL(id))
 }

@@ -80,7 +80,10 @@ const (
 		AND w.is_custom = 1 AND w.cover_path IS NULL AND w.type NOT IN ('live_event', 'other')
 		AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.work_id = w.id AND m.status IN ('pending', 'review'))
 		AND NOT EXISTS (SELECT 1 FROM health_dismissals d WHERE d.entry_id = e.id AND d.deleted_at IS NULL) ORDER BY e.id LIMIT 1`
-	dismissed    = `SELECT entry_id AS a FROM health_dismissals WHERE user_id = ?1 AND problem = 'covers' AND deleted_at IS NULL ORDER BY id LIMIT 1`
+	dismissed = `SELECT entry_id AS a FROM health_dismissals WHERE user_id = ?1 AND problem = 'covers' AND deleted_at IS NULL ORDER BY id LIMIT 1`
+	// A playthrough on no store, of a game owned on several, Epic too.
+	storeless = `SELECT p.id FROM v_passes p WHERE p.user_id = ?1 AND p.service IS NULL AND p.entry_id IN
+		(SELECT entry_id FROM entry_owned WHERE service = 'epic' AND state = 'owned') ORDER BY p.id LIMIT 1`
 	stillPlaying = `SELECT p.id FROM passes p JOIN library_entries e ON e.id = p.entry_id JOIN works w ON w.id = e.work_id
 		WHERE e.user_id = ?1 AND p.status = 'in_progress' AND p.deleted_at IS NULL AND w.external_ids ->> '$.steam' IS NOT NULL LIMIT 1`
 	// A finished playthrough with no hours or dates, and a long break.
@@ -150,6 +153,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /entries/{id}/still", ids: anyEntry},
 	{pattern: "POST /entries/{id}/activity", ids: anyEntry, form: "date_y=2026&note=Again", invalid: "date_y=2026&date_m=13&note=Again"},
 	{pattern: "POST /entries/{id}/recommendations", ids: anyEntry, form: "people=Sam&date_y=2026", invalid: "people=&free_text=&note=Sweep+note"},
+	{pattern: "POST /entries/{id}/owned", ids: brokenPlay, form: "store=gog&store=physical&platform=Switch", invalid: "store=gog&store=corner+shop&platform=Sweep+console"},
 	{pattern: "POST /entries/{id}/tags", ids: anyEntry, form: "tag=sweep", invalid: "tag="},
 	{pattern: "POST /entries/{id}/tags/{tag}/remove", ids: entryTag},
 	{pattern: "GET /entries/{id}/match", ids: providerFilm, form: "q=Northbound&src=tmdb"},
@@ -227,6 +231,8 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /health/dismiss", ids: coverless, form: "check=covers&a={a}&show=covers"},
 	{pattern: "POST /health/restore", ids: dismissed, form: "check=covers&a={a}&dismissed=1"},
 	{pattern: "POST /health/hours", form: "show=playtime"},
+	{pattern: "POST /health/stores", form: "show=no_store"},
+	{pattern: "POST /passes/{id}/service", ids: storeless, form: "service=epic&show=no_store"},
 	{pattern: "POST /undo", ids: filledHours, form: "from={change}&to={change}"},
 	{pattern: "POST /entries/{id}/steam-dates", ids: brokenPlay, form: "show=steam_dates"},
 	{pattern: "GET /entries/{id}/split", ids: brokenPlay},

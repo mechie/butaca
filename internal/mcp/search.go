@@ -11,16 +11,17 @@ import (
 
 func (l *Library) searchLibrary(ctx context.Context, raw json.RawMessage) (string, error) {
 	var a struct {
-		Title      string `json:"title"`
-		Type       string `json:"type"`
-		Status     string `json:"status"`
-		Year       int    `json:"year"`
-		MinScore   int    `json:"min_score"`
-		Tag        string `json:"tag"`
-		InBacklog  *bool  `json:"in_backlog"`
-		MaxMinutes int    `json:"max_minutes"`
-		Sort       string `json:"sort"`
-		Limit      int    `json:"limit"`
+		Title      string   `json:"title"`
+		Type       string   `json:"type"`
+		Status     string   `json:"status"`
+		Year       int      `json:"year"`
+		MinScore   int      `json:"min_score"`
+		Tag        string   `json:"tag"`
+		InBacklog  *bool    `json:"in_backlog"`
+		MaxMinutes int      `json:"max_minutes"`
+		Sort       string   `json:"sort"`
+		Limit      int      `json:"limit"`
+		OwnedOn    []string `json:"owned_on"`
 	}
 	if err := mcp.DecodeArgs(raw, &a); err != nil {
 		return "", err
@@ -72,6 +73,13 @@ func (l *Library) searchLibrary(ctx context.Context, raw json.RawMessage) (strin
 	if a.MaxMinutes > 0 {
 		add("w.minutes <= ?", a.MaxMinutes)
 	}
+	if len(a.OwnedOn) > 0 {
+		on, err := ownedArg(a.OwnedOn)
+		if err != nil {
+			return "", err
+		}
+		add(ownedWhere, on, l.User.ID, on, on, l.User.ID)
+	}
 	order := "l.score DESC NULLS LAST, " + l.title() + " COLLATE NOCASE, l.entry_id"
 	switch a.Sort {
 	case "title":
@@ -100,16 +108,24 @@ func (l *Library) searchLibrary(ctx context.Context, raw json.RawMessage) (strin
 	if len(rows) == 0 {
 		return "No entries match.", nil
 	}
+	var ids []string
+	for _, r := range rows {
+		ids = append(ids, r.EntryID)
+	}
+	owned, err := l.ownedOn(ctx, ids)
+	if err != nil {
+		return "", err
+	}
 	out := make([][]string, len(rows))
 	for i, r := range rows {
 		backlog := ""
 		if r.InBacklog == "1" {
 			backlog = "yes"
 		}
-		out[i] = []string{l.shown(r.EntryID), r.Title, r.Type, r.ReleaseYear, status(r.Status, r.Ongoing), r.Score, span(r.FirstYear, r.LastYear), backlog, r.Minutes}
+		out[i] = []string{l.shown(r.EntryID), r.Title, r.Type, r.ReleaseYear, status(r.Status, r.Ongoing), r.Score, span(r.FirstYear, r.LastYear), backlog, r.Minutes, owned[r.EntryID]}
 	}
 	var b strings.Builder
-	table(&b, []string{"entry", "title", "type", "released", "status", "score", "consumed", "backlog", "minutes"}, out)
+	table(&b, []string{"entry", "title", "type", "released", "status", "score", "consumed", "backlog", "minutes", "owned on"}, out)
 	footer(&b, len(rows), rows[0].Total, "entries")
 	return b.String(), nil
 }

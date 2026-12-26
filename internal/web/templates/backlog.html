@@ -16,6 +16,7 @@
     <span class="row-main">
       {{template "row_title" $r}}
       <span class="meta">{{typ $r.Type}}{{with $r.ReleaseYear}} · {{.}}{{end}}{{with $r.Recommenders}} · {{t "backlog.rec_by" .}}{{end}}</span>
+      {{with index $.Data.Owned $r.EntryID}}<span class="meta play-on" data-hook="play-on"><span class="sr">{{t "owned.title"}} </span>{{template "service_logos" .}}</span>{{end}}
     </span>
     <span class="trail">
       {{if eq $r.Type "live_event"}}<a class="button small" href="/entries/{{pid $r.EntryID}}/log?status=done">{{t "action.log_it"}}</a>

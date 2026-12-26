@@ -107,34 +107,34 @@ func TestSearchLibrary(t *testing.T) {
 	l := library(t, d, "alex@example.com")
 
 	got := call(t, l, "search_library", `{"type":"book"}`, false)
-	want := "entry\ttitle\ttype\treleased\tstatus\tscore\tconsumed\tbacklog\tminutes\n" +
-		"3\tA Quiet Engine\tbook\t\tdone\t10\t2021\t\t\n" +
-		"1\tThe Long Orbit\tbook\t2019\tdone\t9\t2023\t\t\n" +
-		"2\tSalt and Static\tbook\t2021\tdone\t8\t2024-2026\t\t\n" +
-		"19\tLanterns at Sea\tbook\t\tdropped\t5\t2024\t\t\n" +
+	want := "entry\ttitle\ttype\treleased\tstatus\tscore\tconsumed\tbacklog\tminutes\towned on\n" +
+		"3\tA Quiet Engine\tbook\t\tdone\t10\t2021\t\t\t\n" +
+		"1\tThe Long Orbit\tbook\t2019\tdone\t9\t2023\t\t\t\n" +
+		"2\tSalt and Static\tbook\t2021\tdone\t8\t2024-2026\t\t\t\n" +
+		"19\tLanterns at Sea\tbook\t\tdropped\t5\t2024\t\t\t\n" +
 		"4 entries.\n"
 	if got != want {
 		t.Errorf("books:\n%s\nwant:\n%s", got, want)
 	}
 
 	got = call(t, l, "search_library", `{"title":"LANTERN","sort":"title"}`, false)
-	wantLines(t, got, "4\tHollow Lanterns\tgame\t2020\tdone\t8\t2022-2025\t\t", "19\tLanterns at Sea\tbook\t\tdropped\t5\t2024\t\t", "2 entries.")
+	wantLines(t, got, "4\tHollow Lanterns\tgame\t2020\tdone\t8\t2022-2025\t\t\tsteam", "19\tLanterns at Sea\tbook\t\tdropped\t5\t2024\t\t\t", "2 entries.")
 	if strings.Index(got, "Hollow") > strings.Index(got, "Lanterns at Sea") {
 		t.Errorf("sort by title:\n%s", got)
 	}
 
 	got = call(t, l, "search_library", `{"year":2025,"type":"podcast"}`, false)
-	wantLines(t, got, "13\tSmall Hours\tpodcast\t\tdone\t\t2025\t\t", "14\tDeep Field\tpodcast\t\tpaused\t\t2025\t\t", "2 entries.")
+	wantLines(t, got, "13\tSmall Hours\tpodcast\t\tdone\t\t2025\t\t\t", "14\tDeep Field\tpodcast\t\tpaused\t\t2025\t\t\t", "2 entries.")
 
 	wantLines(t, call(t, l, "search_library", `{"status":"in_progress","type":"comic"}`, false),
-		"10\tIron Garden\tcomic\t\tin_progress (ongoing)\t\t2022-2025\t\t")
-	wantLines(t, call(t, l, "search_library", `{"in_backlog":true}`, false), "16\tQuiet Valley\tgame\t\tnone\t\t\tyes\t", "2 entries.")
-	wantLines(t, call(t, l, "search_library", `{"status":"none","in_backlog":false}`, false), "11\tHarbor Lights\tboard_game\t\tnone\t7\t2025-2026\t\t")
-	wantLines(t, call(t, l, "search_library", `{"tag":"Comfort"}`, false), "1\tThe Long Orbit\tbook\t2019\tdone\t9\t2023\t\t", "1 entries.")
+		"10\tIron Garden\tcomic\t\tin_progress (ongoing)\t\t2022-2025\t\t\t")
+	wantLines(t, call(t, l, "search_library", `{"in_backlog":true}`, false), "16\tQuiet Valley\tgame\t\tnone\t\t\tyes\t\t", "2 entries.")
+	wantLines(t, call(t, l, "search_library", `{"status":"none","in_backlog":false}`, false), "11\tHarbor Lights\tboard_game\t\tnone\t7\t2025-2026\t\t\t")
+	wantLines(t, call(t, l, "search_library", `{"tag":"Comfort"}`, false), "1\tThe Long Orbit\tbook\t2019\tdone\t9\t2023\t\t\t", "1 entries.")
 	wantLines(t, call(t, l, "search_library", `{"min_score":9}`, false), "3 entries.")
 	// Lengths: a film's runtime, a show's aired episodes in all.
 	wantLines(t, call(t, l, "search_library", `{"sort":"length","limit":2}`, false),
-		"9\tNorthbound\tmovie\t2024\tdone\t6\t2024\t\t132", "6\tPaper Moons\tshow\t2022\tin_progress\t8\t2024-2026\t\t175")
+		"9\tNorthbound\tmovie\t2024\tdone\t6\t2024\t\t132\t", "6\tPaper Moons\tshow\t2022\tin_progress\t8\t2024-2026\t\t175\t")
 	wantLines(t, call(t, l, "search_library", `{"max_minutes":150}`, false), "1 entries.")
 	call(t, l, "search_library", `{"max_minutes":-1}`, true)
 	if got := call(t, l, "search_library", `{"title":"100%_"}`, false); got != "No entries match." {
@@ -304,7 +304,7 @@ func TestBacklog(t *testing.T) {
 	l := library(t, d, "alex@example.com")
 	got := call(t, l, "backlog", `{"type":"game"}`, false)
 	lines := strings.Split(got, "\n")
-	if len(lines) != 5 || lines[0] != "#\tentry\ttitle\ttype\treleased\tstatus\trecommended by\tadded\tminutes" ||
+	if len(lines) != 5 || lines[0] != "#\tentry\ttitle\ttype\treleased\tstatus\trecommended by\tadded\tminutes\towned on" ||
 		!strings.HasPrefix(lines[1], "1\t16\tQuiet Valley\tgame\t\t\t\t") ||
 		!strings.HasPrefix(lines[2], "2\t15\tStarfall Tactics\tgame\t\t\t\t") ||
 		lines[3] != "2 in the backlog." {
@@ -327,7 +327,7 @@ func TestUserScoping(t *testing.T) {
 	t.Parallel()
 	_, d := seeded(t)
 	l := library(t, d, "robin@example.com")
-	if got := call(t, l, "search_library", `{}`, false); got != "entry\ttitle\ttype\treleased\tstatus\tscore\tconsumed\tbacklog\tminutes\n18\tNorthbound\tmovie\t2024\tdone\t2\t2024\t\t132\n1 entries.\n" {
+	if got := call(t, l, "search_library", `{}`, false); got != "entry\ttitle\ttype\treleased\tstatus\tscore\tconsumed\tbacklog\tminutes\towned on\n18\tNorthbound\tmovie\t2024\tdone\t2\t2024\t\t132\t\n1 entries.\n" {
 		t.Errorf("search:\n%s", got)
 	}
 	got := call(t, l, "year_summary", `{"year":2024}`, false)
@@ -503,14 +503,14 @@ func TestTitlesInUserLanguage(t *testing.T) {
 		t.Fatalf("lang %q", l.User.Lang)
 	}
 	// In English, the canonical title; the Catalan one still finds it.
-	wantLines(t, call(t, l, "search_library", `{"title":"rumb"}`, false), "9\tNorthbound\tmovie\t2024\tdone\t6\t2024\t\t132", "1 entries.")
+	wantLines(t, call(t, l, "search_library", `{"title":"rumb"}`, false), "9\tNorthbound\tmovie\t2024\tdone\t6\t2024\t\t132\t", "1 entries.")
 	got := call(t, l, "entry", `{"title":"Rumb al Nord"}`, false)
 	if !strings.HasPrefix(got, "Northbound (movie, 2024), entry 9\n") || strings.Contains(got, "title in English") {
 		t.Errorf("English entry:\n%s", got)
 	}
 
 	l.User.Lang = "ca"
-	wantLines(t, call(t, l, "search_library", `{"title":"north"}`, false), "9\tRumb al Nord\tmovie\t2024\tdone\t6\t2024\t\t132")
+	wantLines(t, call(t, l, "search_library", `{"title":"north"}`, false), "9\tRumb al Nord\tmovie\t2024\tdone\t6\t2024\t\t132\t")
 	got = call(t, l, "entry", `{"id":9}`, false)
 	if !strings.HasPrefix(got, "Rumb al Nord (movie, 2024), entry 9\n") {
 		t.Errorf("Catalan entry:\n%s", got)
@@ -519,7 +519,7 @@ func TestTitlesInUserLanguage(t *testing.T) {
 	wantLines(t, call(t, l, "year_summary", `{"year":2024,"type":"movie"}`, false), "\t9\tRumb al Nord\tdone\t6\t2024-06-14")
 	// A language Butaca doesn't have: the canonical title.
 	l.User.Lang = "xx"
-	wantLines(t, call(t, l, "search_library", `{"title":"rumb"}`, false), "9\tNorthbound\tmovie\t2024\tdone\t6\t2024\t\t132")
+	wantLines(t, call(t, l, "search_library", `{"title":"rumb"}`, false), "9\tNorthbound\tmovie\t2024\tdone\t6\t2024\t\t132\t")
 }
 
 // TestOpaqueIDs: with a codec (remote MCP), the tools show and take
@@ -535,7 +535,7 @@ func TestOpaqueIDs(t *testing.T) {
 	l.IDs = ids
 	opera := ids.Encode(12)
 
-	wantLines(t, call(t, l, "search_library", `{"title":"glass opera"}`, false), opera+"\tThe Glass Opera\tlive_event\t\tdone\t9\t2025\t\t")
+	wantLines(t, call(t, l, "search_library", `{"title":"glass opera"}`, false), opera+"\tThe Glass Opera\tlive_event\t\tdone\t9\t2025\t\t\t")
 	got := call(t, l, "entry", `{"id":"`+opera+`"}`, false)
 	if want := "The Glass Opera (live_event), entry " + opera + "\n"; !strings.HasPrefix(got, want) {
 		t.Errorf("got:\n%s\nwant prefix:\n%s", got, want)

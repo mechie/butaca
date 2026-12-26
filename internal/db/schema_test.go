@@ -298,6 +298,7 @@ func TestChangeLog(t *testing.T) {
 	mustExec(t, db, `INSERT INTO year_ranks (user_id, year, entry_id, rank) SELECT user_id, 2998, id, 'a' FROM library_entries LIMIT 1`)
 	mustExec(t, db, `INSERT INTO steam_playtime (user_id, steam_id, app_id, minutes, since, seen_at) SELECT id, steam_id, 1, 5, '2026-01-01', '2026-01-02' FROM users WHERE id = 1;
 		UPDATE steam_playtime SET state = 'skipped', entry_id = (SELECT min(id) FROM library_entries WHERE user_id = 1)`)
+	mustExec(t, db, `INSERT INTO entry_owned (entry_id, service, state) SELECT id, 'gog', 'owned' FROM library_entries WHERE user_id = 1 LIMIT 1`)
 	for _, table := range slices.Sorted(maps.Keys(auditEntries)) {
 		if auditEntries[table] == "NULL" {
 			continue // kept out of the entry's history on purpose
@@ -422,9 +423,11 @@ func TestSchemaDocExamples(t *testing.T) {
 		17: {"Paper Moons", "Rumb al Nord"},
 		18: {"2024"},
 		19: {"drama", "mystery", "science_fiction"},
+		20: {"Quiet Valley", "Starfall Tactics"},
 	}
 	section := regexp.MustCompile("(?s)\n### (\\d+)\\. [^\n]*\n.*?```sql\n(.*?)```")
 	db := seeded(t)
+	mustExec(t, db, `INSERT INTO entry_owned (entry_id, service, state) VALUES (16, 'gog', 'owned'), (15, 'epic', 'owned'), (15, 'gog', 'not_owned')`)
 	found := 0
 	for _, m := range section.FindAllStringSubmatch(string(doc), -1) {
 		var n int

@@ -16,9 +16,7 @@ func (s *server) healthFill(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if done.Entries > 0 {
-		s.setToast(w, toast{Msg: "toast.hours_filled", Title: reqCtx(r.Context()).printer.N("health.playthroughs", done.Entries), From: done.From, To: done.To})
-	}
+	s.filledToast(w, r, "toast.hours_filled", done)
 	s.healthBack(w, r)
 }
 

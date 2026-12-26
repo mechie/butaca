@@ -26,6 +26,7 @@ var undoTables = map[string]bool{
 	"recommendations": true,
 	"plays":           true,
 	"entry_tags":      false,
+	"entry_owned":     false,
 	"pass_people":     false,
 	"steam_playtime":  true,
 }
@@ -217,8 +218,9 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 	case c.Op == "delete":
 		// A link removed: put it back, unless it's been added again.
 		keys := linkKeys(before.String, cols)
+		held := linkKeys(before.String, linkID(c.Table, cols))
 		var n int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM `+t+` WHERE `+keys.where, keys.args...).Scan(&n); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM `+t+` WHERE `+held.where, held.args...).Scan(&n); err != nil {
 			return err
 		}
 		if n > 0 {
@@ -284,6 +286,15 @@ func withRating(fields []string) []string {
 		return append(slices.Clone(fields), "score")
 	}
 	return fields
+}
+
+// linkID is which of a link table's columns tell its rows apart: all of
+// them, but for entry_owned, whose rows say something of their link too.
+func linkID(table string, cols []string) []string {
+	if table == "entry_owned" {
+		return []string{"entry_id", "service"}
+	}
+	return cols
 }
 
 type linkRow struct {
