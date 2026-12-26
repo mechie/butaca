@@ -143,6 +143,13 @@ func TestLibraryNone(t *testing.T) {
 	contains(t, "typed none", typed, "Pale Orchard", "Moss Circuit")
 	lacks(t, "typed none", typed, "<option>None</option>")
 
+	// Any and None are one choice each.
+	for query, value := range map[string]string{"": "", "?service=none": "none"} {
+		if n := strings.Count(c.get("/library"+query), `name="service" value="`+value+`"`); n != 1 {
+			t.Errorf("service %q is listed %d times", value, n)
+		}
+	}
+
 	// None is there before any value of the field is.
 	empty := newClient(t).get("/library")
 	for _, name := range []string{"service", "platform", "format", "city"} {
