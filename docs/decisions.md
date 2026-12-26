@@ -585,7 +585,8 @@ listened (`docs/research/antennapod.md` has the format).
   only totals, so telling one day's play from the next's takes several a day. A private profile or
   refused key gives up at once and Settings says why.
 - **Inbox covers are IGDB's** (2026-12-07), and Steam's own where IGDB
-  has none (2026-12-24), which the game keeps when it's added. IGDB's are
+  has none (2026-12-24), which the game keeps when it's added; one at a new
+  URL replaces the one downloaded. IGDB's are
   named in the same request that maps apps to games and downloaded like
   any cover, one job each. A game without one shows no thumbnail, only its
   width kept blank so the text lines up: a placeholder ticket would claim

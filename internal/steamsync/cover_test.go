@@ -2,15 +2,20 @@ package steamsync
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/png"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/mechie/butaca/internal/provider/igdb"
+	"github.com/mechie/butaca/internal/provider/steam"
+	"github.com/mechie/butaca/internal/store"
 )
 
 const imageBase = "https://images.igdb.com/igdb/image/upload/t_cover_big_2x/"
@@ -101,5 +106,71 @@ func TestSyncCovers(t *testing.T) {
 	}
 	if g, _ := s.Store.SteamGame(ctx, u, 10); g.Cover == "" {
 		t.Error("no cover after asking again")
+	}
+}
+
+// A cover that turns up at another URL replaces the one downloaded; no
+// answer, or none, leaves it.
+func TestReplacedCovers(t *testing.T) {
+	t.Parallel()
+	s, fs, fi, r, u := setup(t)
+	ctx := t.Context()
+	const account = "76561190000000001"
+	now := time.Now()
+	s.Now = func() time.Time { return now }
+	fs.wishes = []steam.Wish{{AppID: 30}, {AppID: 40}}
+	for _, app := range []int64{20, 30, 40} {
+		fs.items = append(fs.items, steam.StoreItem{AppID: app, Name: "Moss Circuit", Release: "2020", Cover: imageBase + "good.jpg"})
+	}
+	if err := errors.Join(s.Store.SetSteamID(ctx, u, account), s.Store.SetSteamWishlist(ctx, u, true), s.SyncNow(ctx, u)); err != nil {
+		t.Fatal(err)
+	}
+	runAll(t, r)
+	covers := func() [3]string {
+		t.Helper()
+		owned, err := s.Store.SteamGame(ctx, u, 20)
+		a, errA := s.Store.SteamWish(ctx, u, 30)
+		b, errB := s.Store.SteamWish(ctx, u, 40)
+		if err := errors.Join(err, errA, errB); err != nil {
+			t.Fatal(err)
+		}
+		return [3]string{owned.Cover, a.Cover, b.Cover}
+	}
+	first := covers()
+	if first[0] == "" || first[1] == "" || first[2] == "" {
+		t.Fatalf("covers %v", first)
+	}
+	sync := func(when string, want [3]string) {
+		t.Helper()
+		now = now.Add(2 * recheck)
+		if err := s.sync(ctx, []byte(`{"user_id":1}`)); err != nil {
+			t.Fatal(err)
+		}
+		if got := covers(); got != want {
+			t.Errorf("%s: covers %v, want %v", when, got, want)
+		}
+		for i, f := range first {
+			if _, err := os.Stat(filepath.Join(s.Covers.Dir, f)); errors.Is(err, os.ErrNotExist) != (want[i] == "") {
+				t.Errorf("%s: file %d: %v", when, i, err)
+			}
+		}
+	}
+	items := fs.items
+	sync("the same", first)
+	fs.itemsErr = errors.New("down")
+	sync("the store down", first)
+	fs.items, fs.itemsErr = nil, nil
+	sync("no cover", first)
+	fs.items = items
+	fi.known[20] = igdb.SteamGame{ID: 7020, CoverURL: imageBase + "owned.jpg"}
+	fi.known[30] = igdb.SteamGame{ID: 7030, CoverURL: imageBase + "wished.jpg"}
+	sync("IGDB's", [3]string{"", "", first[2]})
+	owned, err := s.Store.SteamCoversToFetch(ctx, u)
+	wished, errW := s.Store.SteamWishCoversToFetch(ctx, u, account)
+	if err := errors.Join(err, errW); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(owned, []store.SteamCover{{AppID: 20, URL: imageBase + "owned.jpg"}}) || !slices.Equal(wished, []store.SteamCover{{AppID: 30, URL: imageBase + "wished.jpg"}}) {
+		t.Errorf("to fetch %v, %v", owned, wished)
 	}
 }

@@ -204,6 +204,45 @@ func (s *Store) SteamCoversToFetch(ctx context.Context, userID int64) ([]SteamCo
 	}, `SELECT app_id, cover_url FROM steam_games WHERE user_id = ? AND cover_url <> '' AND cover_path IS NULL ORDER BY app_id`, userID)
 }
 
+// DropSteamCovers forgets the downloaded covers of the user's Steam games
+// whose cover's URL is now another, by app, so that one is downloaded; a
+// wishlist's games with its account, owned ones with "". It returns the
+// files, for the caller to delete.
+func (s *Store) DropSteamCovers(ctx context.Context, userID int64, wishlist string, urls map[int64]string) ([]string, error) {
+	find := `SELECT cover_path FROM steam_games WHERE user_id = ? AND app_id = ? AND cover_path IS NOT NULL AND cover_url IS NOT ? AND ? = ''`
+	drop := `UPDATE steam_games SET cover_path = NULL WHERE user_id = ? AND app_id = ?`
+	if wishlist != "" {
+		find = `SELECT cover_path FROM steam_wishlist WHERE user_id = ? AND app_id = ? AND cover_path IS NOT NULL AND cover_url IS NOT ? AND steam_id = ?`
+		drop = `UPDATE steam_wishlist SET cover_path = NULL WHERE user_id = ? AND app_id = ? AND steam_id = ?`
+	}
+	var files []string
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		for app, url := range urls {
+			if url == "" {
+				continue
+			}
+			var file string
+			err := tx.QueryRowContext(ctx, find, userID, app, url, wishlist).Scan(&file)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			args := []any{userID, app}
+			if wishlist != "" {
+				args = append(args, wishlist)
+			}
+			if _, err := tx.ExecContext(ctx, drop, args...); err != nil {
+				return err
+			}
+			files = append(files, file)
+		}
+		return nil
+	})
+	return files, err
+}
+
 // SetSteamCover records a Steam game's downloaded cover file, or with ""
 // that its cover couldn't be had (it's tried again when IGDB is next
 // asked about the app). It returns the file it replaces, if any, for the

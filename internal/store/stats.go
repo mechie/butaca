@@ -338,8 +338,7 @@ func (s *Store) Stalled(ctx context.Context, userID int64, now time.Time) ([]Sta
 			at = time.Time{}
 		}
 		untouched := x.LastYear > 0 && max(x.LastYear, at.Year(), x.still.Year()) <= now.Year()-StalledYears
-		x.unplayed = x.Status == "in_progress" && !at.IsZero() && at.Before(since) &&
-			x.started < fuzzy.DayOf(since) && fuzzy.DayOf(at) > x.still
+		x.unplayed = x.Status == "in_progress" && !at.IsZero() && at.Before(since) && fuzzy.DayOf(at) > x.still
 		if !untouched && !x.unplayed {
 			continue
 		}

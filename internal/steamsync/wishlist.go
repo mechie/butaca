@@ -38,6 +38,13 @@ func (s *Syncer) wishlist(ctx context.Context, userID int64, steamID string, now
 	}
 	if len(apps) > 0 {
 		found, left, askErr := s.wishDetails(ctx, apps)
+		urls := make(map[int64]string, len(found))
+		for app, d := range found {
+			urls[app] = d.CoverURL
+		}
+		if err := s.dropCovers(ctx, userID, steamID, urls); err != nil {
+			return err
+		}
 		apps = slices.DeleteFunc(apps, func(app int64) bool { return slices.Contains(left, app) })
 		if err := s.Store.SetSteamWishDetails(ctx, userID, steamID, apps, found, now); err != nil {
 			return err

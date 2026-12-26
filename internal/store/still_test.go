@@ -11,7 +11,7 @@ import (
 func TestStillPlaying(t *testing.T) {
 	t.Parallel()
 	const played = "2035-03-01T12:00:00Z"
-	now := func(day string) time.Time { return parseTS(day + "T12:00:00Z") }
+	now := func(day string) time.Time { return parseTS((day + "T12")[:13] + ":00:00Z") }
 	in := func(change func(*PassInput)) PassInput {
 		p := PassInput{Status: "in_progress", Service: ServiceSteam, Hours: 5}
 		change(&p)
@@ -36,6 +36,7 @@ func TestStillPlaying(t *testing.T) {
 		"ongoing":                            {in(func(p *PassInput) { p.Ongoing = true }), "2035-05-02", false, false},
 		"paused":                             {in(func(p *PassInput) { p.Status = "paused" }), "2035-05-02", false, false},
 		"paused years ago":                   {in(func(p *PassInput) { p.Status, p.Started = "paused", "2033" }), "2037-01-01", false, true},
+		"started the day it was last played": {in(func(p *PassInput) { p.Started = "2035-03-01" }), "2035-05-01T13", true, true},
 		"started years before":               {in(func(p *PassInput) { p.Started = "2033" }), "2035-04-01", false, false},
 	} {
 		c := newPlayClock(t, 6000)

@@ -229,6 +229,13 @@ func (s *Syncer) match(ctx context.Context, userID int64, now time.Time) (int, e
 		}
 		matches[app] = m
 	}
+	urls := make(map[int64]string, len(matches))
+	for app, m := range matches {
+		urls[app] = m.CoverURL
+	}
+	if err := s.dropCovers(ctx, userID, "", urls); err != nil {
+		return 0, err
+	}
 	return len(found), s.Store.SetSteamMatches(ctx, userID, apps, matches, now)
 }
 
@@ -239,6 +246,19 @@ type coverJob struct {
 	// Wishlist is the account on whose wishlist the game is; "" for an
 	// owned one.
 	Wishlist string `json:"wishlist,omitempty"`
+}
+
+// dropCovers deletes the covers downloaded from other URLs than the ones
+// the games have now, by app.
+func (s *Syncer) dropCovers(ctx context.Context, userID int64, wishlist string, urls map[int64]string) error {
+	if s.Covers == nil {
+		return nil
+	}
+	files, err := s.Store.DropSteamCovers(ctx, userID, wishlist, urls)
+	for _, f := range files {
+		err = errors.Join(err, s.Covers.Remove(f))
+	}
+	return err
 }
 
 // queueCovers queues a download for each of the user's games whose IGDB
