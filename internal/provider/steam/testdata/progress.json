@@ -1,0 +1,9 @@
+{"response": {"games": [
+  {"appid": 999001, "total_achievements": 3, "achievements": [
+    {"statid": 1, "bit": 0, "name": "First Tide", "desc": "Set sail.", "icon": "aa01.jpg", "icon_gray": "bb01.jpg", "hidden": false, "player_percent_unlocked": "71.4"},
+    {"statid": 1, "bit": 1, "name": " Lamplighter ", "desc": "Light every lamp.", "icon": "aa02.jpg", "icon_gray": "bb02.jpg", "hidden": true, "player_percent_unlocked": "0.8"},
+    {"statid": 1, "bit": 2, "name": "Storm", "icon": "../../secret"}
+  ]},
+  {"appid": 999002, "total_achievements": 12},
+  {"appid": 999003}
+]}}

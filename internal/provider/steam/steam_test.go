@@ -1,6 +1,7 @@
 package steam
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -49,8 +50,19 @@ func fake(t *testing.T) *API {
 		w.Write(b)
 	}))
 	t.Cleanup(srv.Close)
-	a := New(provider.NewClient("steam", "Butaca/test", provider.Limits{}, nil, slog.New(slog.DiscardHandler)), key)
-	a.Base = srv.URL
+	return at(srv.URL)
+}
+
+func at(base string) *API {
+	client := func(name string) *provider.Client {
+		c := provider.NewClient(name, "Butaca/test", provider.Limits{}, nil, slog.New(slog.DiscardHandler))
+		now := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
+		c.Now = func() time.Time { return now }
+		c.Sleep = func(_ context.Context, d time.Duration) error { now = now.Add(d); return nil }
+		return c
+	}
+	a := New(client("steam"), client("steam-icons"), key)
+	a.Base, a.IconBase = base, base
 	return a
 }
 
@@ -93,6 +105,15 @@ func TestOwnedGamesErrors(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "wrong-key") || strings.Contains(err.Error(), steamID) {
 		t.Errorf("error leaks the key or ID: %v", err)
+	}
+}
+
+func TestLimits(t *testing.T) {
+	t.Parallel()
+	for name, l := range map[string]provider.Limits{"the Web API": Limits, "icons": IconLimits} {
+		if l.Interval < 100*time.Millisecond || l.MaxInFlight != 1 {
+			t.Errorf("%s: %+v", name, l)
+		}
 	}
 }
 

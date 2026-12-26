@@ -102,7 +102,7 @@
 {{define "result_row"}}{{with .R}}
 {{template "pic" dict "Src" .Thumb "Type" .Type "Title" .Title}}
 <span class="row-main">
-  {{if $.Href}}<a class="title" data-hook="title" href="{{$.Href}}">{{else}}<span class="title" data-hook="title">{{end}}{{.Title}}{{with .ReleaseDate}} <span class="muted">{{.Year}}</span>{{end}}{{if $.Href}}</a>{{else}}</span>{{end}}
+  {{if $.Href}}<a class="title" data-hook="title" href="{{$.Href}}">{{else}}<span class="title" data-hook="title">{{end}}{{.Title}}{{with .ReleaseDate}} <span class="muted">{{.Year}}</span>{{end}}{{if .Medal}}&#8288;{{template "medal" t "medal.label"}}{{end}}{{if $.Href}}</a>{{else}}</span>{{end}}
   {{with .Overview}}<span class="overview">{{.}}</span>{{end}}
 </span>
 {{if .EntryID}}<span class="trail pill good">{{t "add.in_library_pill"}}</span>{{end}}

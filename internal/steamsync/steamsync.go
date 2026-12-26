@@ -1,9 +1,9 @@
 // Package steamsync keeps each user's Steam library in step: a job pulls
 // the owned games and lifetime playtime, asks IGDB which games the new
-// apps are (and their covers, which it then downloads), and copies
-// playtime onto the passes of tracked games. The
-// daily chores queue it for every user with a Steam ID; Settings queues
-// it on demand. See docs/decisions.md, "Steam import".
+// apps are (and their covers, which it then downloads), copies playtime
+// onto the passes of tracked games, and reads achievements
+// (achievements.go). The daily chores queue it for every user with a Steam
+// ID; Settings queues it on demand. See docs/decisions.md, "Steam import".
 package steamsync
 
 import (
@@ -33,9 +33,13 @@ const (
 // about again (IGDB keeps adding games).
 const recheck = 30 * 24 * time.Hour
 
-// Owned is the Steam API (steam.API in the app; a fake in tests).
-type Owned interface {
+// API is the Steam API (steam.API in the app; a fake in tests).
+type API interface {
 	OwnedGames(ctx context.Context, steamID string) ([]steam.Game, error)
+	Progress(ctx context.Context, steamID string, apps []int64) ([]steam.Progress, error)
+	Unlocks(ctx context.Context, steamID string, app int64) ([]steam.Unlock, error)
+	Achievements(ctx context.Context, app int64) ([]steam.Achievement, error)
+	Icon(ctx context.Context, app int64, icon string) ([]byte, error)
 }
 
 // Matcher maps Steam app IDs to IGDB games (igdb.Source).
@@ -47,7 +51,7 @@ type Syncer struct {
 	Store  *store.Store
 	Shared *store.Shared
 	Queue  *jobs.Queue
-	Steam  Owned
+	Steam  API
 	IGDB   Matcher       // nil: games stay unmatched and are tracked as custom works
 	Covers *covers.Store // nil: no covers
 	Log    *slog.Logger
@@ -69,7 +73,10 @@ func key(userID int64) string { return "user:" + strconv.FormatInt(userID, 10) }
 
 // Handlers returns the job handlers to register with a jobs.Runner.
 func (s *Syncer) Handlers() map[string]jobs.Handler {
-	return map[string]jobs.Handler{Kind: s.sync, KindCover: s.cover}
+	return map[string]jobs.Handler{
+		Kind: s.sync, KindCover: s.cover,
+		KindUnlocks: s.unlocks, KindAchievements: s.describe, KindIcons: s.icons,
+	}
 }
 
 // Schedule queues a sync for every user with a Steam ID. Run it daily.
@@ -160,6 +167,13 @@ func (s *Syncer) sync(ctx context.Context, payload json.RawMessage) error {
 		if err := s.queueCovers(ctx, j.UserID); err != nil {
 			return err
 		}
+	}
+	if err := s.countAchievements(ctx, j.UserID, steamID, owned); err != nil {
+		// Undocumented calls: without them the rest of the sync still counts.
+		s.Log.Warn("steam sync: counting achievements failed", "user", j.UserID, "err", err)
+	}
+	if err := s.QueueAchievements(ctx, j.UserID, 0); err != nil {
+		return err
 	}
 	changed, err := s.Store.SyncSteamHours(ctx, j.UserID)
 	if err != nil {

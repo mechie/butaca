@@ -67,6 +67,12 @@ func Rejected(err error) bool {
 	return errors.As(err, &se) && (se.Status == http.StatusBadRequest || se.Status == http.StatusUnprocessableEntity)
 }
 
+// Forbidden reports whether the provider refused access (HTTP 403).
+func Forbidden(err error) bool {
+	var se *StatusError
+	return errors.As(err, &se) && se.Status == http.StatusForbidden
+}
+
 // Limits is a provider's request budget.
 type Limits struct {
 	Interval    time.Duration // minimum time between request starts
@@ -165,6 +171,9 @@ type Request struct {
 	// BeforeBody, if set, sees the response's Content-Length (-1 when
 	// unknown) before the body is read; an error stops the request.
 	BeforeBody func(contentLength int64) error
+	// Forbids says a 403 answers this request alone (one private game of
+	// many), not the key: it doesn't count towards the breaker.
+	Forbids bool
 }
 
 type freshKey struct{}
@@ -247,7 +256,7 @@ func (c *Client) fetch(ctx context.Context, req Request) ([]byte, error) {
 		if wait < 0 || attempt == maxRetries {
 			// Not worth retrying (or out of tries): a 404 or a rejected
 			// request isn't a failure of the provider.
-			if !errors.Is(err, ErrNotFound) && !Rejected(err) {
+			if !errors.Is(err, ErrNotFound) && !Rejected(err) && !(req.Forbids && Forbidden(err)) {
 				c.failed()
 			}
 			return nil, err

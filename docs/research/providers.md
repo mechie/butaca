@@ -18,7 +18,7 @@ import) takes minutes at these rates, as a background job.
 | ComicVine | 200 req per resource per hour + "velocity detection" (temporary blocks) | 1 per 20 s for each of two clients, `comicvine:search` and `comicvine:volume` | `api_key` query param; custom User-Agent |
 | Podcast Index | no published number; ToS reserves the right to limit | 1 req/s | `X-Auth-Key`, `X-Auth-Date`, `Authorization: sha1(key+secret+date)`, `User-Agent` |
 | BoardGameGeek | no official number; usage visible per app at /applications; 202 = queued (collections), 429/503 = back off | 1 per 5 s, 1 in flight; a search is `search` + one batched `thing` (10 IDs) | `Authorization: Bearer <app token>` (registration + approval) |
-| Steam Web API | 100,000 calls/day | 1 req/s, 1 in flight; a sync is 1 call per user per day | `key` query param + SteamID64 |
+| Steam Web API | 100,000 calls/day | 1 req/s, 1 in flight; a sync is 1 call per user per day, 1 per 100 played games and 1 per game with something new unlocked. Icons (a CDN): 10 req/s | `key` query param + SteamID64 |
 | Wikidata query service (SPARQL) | 60 s of query time per 60 s per User-Agent and IP, 5 parallel, 30 errors/min; 429 + `Retry-After`, then a temporary ban | 1 query per 5 s, 1 in flight; a linking run is 1 query per ≤ 200 AniList IDs | none; a User-Agent with a contact (403 without) |
 
 ## Rules every client follows
@@ -379,7 +379,11 @@ Checked 2026-10-27 ([terms](https://steamcommunity.com/dev/apiterms),
 
 - Limit: 100,000 calls/day per key. No rate headers (only `X-eresult`);
   responses say `Cache-Control: no-cache`. Butaca: 1 req/s, one in flight,
-  and a sync is one call per user per day (plus "Sync now").
+  and a sync is one call per user per day (plus "Sync now"), one per 100
+  played games for their achievement counts, and one per game whose count
+  changed (again weekly, with a second call for one in a library, while
+  Steam won't give its dates). Each game in a library is described again
+  monthly (one call).
 - `GET https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?key=…&steamid=<SteamID64>&include_appinfo=1&include_played_free_games=1&skip_unvetted_apps=false`
   returns `{"response": {"game_count": N, "games": [...]}}`, every owned
   game in one call (no paging): `appid`, `name` (with `include_appinfo`),
@@ -389,6 +393,22 @@ Checked 2026-10-27 ([terms](https://steamcommunity.com/dev/apiterms),
   0 if never, 86400 if played but Steam doesn't know when), `img_icon_url`.
   Without `skip_unvetted_apps=false` some owned games are left out. DLC isn't listed (games only). `appids_filter` narrows
   the result to given apps.
+- Achievements, checked 2026-12-22:
+  - `IPlayerService/GetTopAchievementsForGames/v1/?key=…&steamid=…&language=english&max_achievements=…&appids[0]=…`,
+    undocumented, up to 100 apps a call: `total_achievements`, and
+    `achievements`, those unlocked (name, icon, `hidden`,
+    `player_percent_unlocked`), with neither dates nor internal names.
+  - `ISteamUserStats/GetPlayerAchievements/v1/?key=…&steamid=…&appid=…`,
+    documented, a game a call: every achievement's `apiname`, `achieved`
+    and `unlocktime` (Unix seconds; 0 for some from 2009). HTTP 403 when
+    the game's details are private to the key's owner, 400 for a game
+    with no achievements.
+  - `IPlayerService/GetGameAchievements/v1/?key=…&appid=…&language=english`,
+    undocumented: every achievement's `internal_name`, name, description
+    (hidden ones' too), icon and `player_percent_unlocked`. Steam shows
+    those under 10% as rare.
+  - Icons are at `https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/<appid>/<icon>`,
+    64 pixels square; Butaca downloads each once.
 - Privacy: games come back only if the profile's game details are visible
   to the key's owner. A private profile gets `{"response": {}}` with HTTP
   200, not an error (widely reported; not measured here, so the client

@@ -9,6 +9,7 @@ import (
 	"image/draw"
 	"image/png"
 	"math"
+	"slices"
 	"strings"
 
 	"golang.org/x/image/vector"
@@ -72,13 +73,60 @@ func fillAttr(c color.NRGBA) string {
 	return fmt.Sprintf(`fill="%s" fill-opacity="%.3f"`, colorAttr(c), float64(c.A)/255)
 }
 
+// svg starts one over the whole card.
+func (d Drawing) svg(s *strings.Builder) {
+	fmt.Fprintf(s, `<svg class="wrapbg" viewBox="0 0 %d %d" aria-hidden="true" focusable="false">`, W, d.H)
+}
+
+// Layer is the art right under picture i, over those before it, or, past
+// the last picture, over them all; "" for none.
+func (d Drawing) Layer(i int) template.HTML {
+	if !d.layered(i) {
+		return ""
+	}
+	var s strings.Builder
+	d.svg(&s)
+	for _, g := range d.groups {
+		if g.layer == i+1 {
+			for _, x := range g.shapes {
+				fmt.Fprintf(&s, `<path d="%s" %s/>`, x.d.svg(), fillAttr(x.fill))
+			}
+		}
+	}
+	s.WriteString(`</svg>`)
+	return template.HTML(s.String()) // #nosec G203 -- built here from numbers
+}
+
+// DrawLayer is Layer for the share image; nil for none.
+func (d Drawing) DrawLayer(i int) func(*image.RGBA) {
+	if !d.layered(i) {
+		return nil
+	}
+	return func(img *image.RGBA) {
+		for _, g := range d.groups {
+			if g.layer == i+1 {
+				for _, x := range g.shapes {
+					fill(img, x)
+				}
+			}
+		}
+	}
+}
+
+func (d Drawing) layered(i int) bool {
+	return slices.ContainsFunc(d.groups, func(g group) bool { return g.layer == i+1 })
+}
+
 // SVG is the art for the page, over the card's ground and grain (its
 // CSS, with GrainPNG): shapes, and the art's own words. The page says
 // those elsewhere to a screen reader.
 func (d Drawing) SVG() template.HTML {
 	var s strings.Builder
-	fmt.Fprintf(&s, `<svg class="wrapbg" viewBox="0 0 %d %d" aria-hidden="true" focusable="false">`, W, d.H)
+	d.svg(&s)
 	for i, g := range d.groups {
+		if g.layer > 0 {
+			continue
+		}
 		if len(g.at) < 2 {
 			to := pt{}
 			if len(g.at) == 1 {
@@ -130,6 +178,9 @@ func (d Drawing) Image() *image.RGBA {
 	img := image.NewRGBA(image.Rect(0, 0, W, H))
 	draw.Draw(img, img.Bounds(), image.NewUniform(d.Ground), image.Point{}, draw.Src)
 	for _, g := range d.groups {
+		if g.layer > 0 {
+			continue
+		}
 		at := g.at
 		if len(at) == 0 {
 			at = []pt{{}}

@@ -18,6 +18,9 @@ const (
 	minRecommendScored = 3  // scored picks for a recommender's average
 	statsListLimit     = 5  // people and games in a year's review
 	stalledShown       = 4  // stalled passes before "All N"
+	closestShown       = 3  // games close to 100%
+	rarestShown        = 5  // rarest achievements, all time
+	rarestYearShown    = 3  // and in a year
 	topPerType         = 1  // covers in a type's best of the year
 )
 
@@ -210,6 +213,10 @@ type statsAllData struct {
 	StalledAll          int
 	Watched             store.Watched
 	Pages               store.Pages
+	Unlocked            int // achievements
+	Perfect             int // games taken to 100%
+	Closest             []store.AlmostPerfect
+	Rarest              []achievementRow
 }
 
 // statsAll is Stats over all time: totals, each year by type, how
@@ -244,6 +251,27 @@ func (s *server) statsAll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	unlocks, err := s.store.UnlocksByGame(ctx, u, store.Period{})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	perfect, err := s.store.PerfectGames(ctx, u, s.today(r).Location())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	closest, err := s.store.ClosestToPerfect(ctx, u, closestShown)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	rarest, err := s.store.RarestUnlocks(ctx, u, store.Period{}, rarestShown)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
 	recMax, recAverages := 0, false
 	for _, rec := range recs {
 		recMax = max(recMax, rec.Recommended)
@@ -265,7 +293,17 @@ func (s *server) statsAll(w http.ResponseWriter, r *http.Request) {
 		Recommenders: recs, RecommendMax: recMax, RecommendAverages: recAverages, MinRecommendScored: minRecommendScored,
 		Stalled: stalled, StalledAll: stalledAll,
 		Watched: watched, Pages: pages,
+		Unlocked: unlocked(unlocks), Perfect: len(perfect), Closest: closest, Rarest: s.gameAchievements(r, rarest),
 	})
+}
+
+// unlocked is how many achievements games add up to.
+func unlocked(games []store.GameUnlocks) int {
+	n := 0
+	for _, g := range games {
+		n += g.N
+	}
+	return n
 }
 
 // topItems is a type's best of a year: its ranking's top, else its best
@@ -323,6 +361,10 @@ type statsYearData struct {
 	Streak                      streakView
 	TypeScores                  []typeScore
 	Pages                       store.Pages
+	Unlocked                    int // achievements
+	Unlocks                     []store.GameUnlocks
+	Perfect                     []store.PerfectGame // games taken to 100%
+	Rarest                      []achievementRow
 	scores                      store.Scores // the spread and averages Spread and TypeScores show
 	streak                      store.Streak // the run Streak shows, and the year's weeks up to today
 }
@@ -437,6 +479,20 @@ func (s *server) yearReview(r *http.Request, year int) (statsYearData, error) {
 	if err != nil {
 		return statsYearData{}, err
 	}
+	period := yearPeriod(year, now.Location())
+	unlocks, err := s.store.UnlocksByGame(ctx, u, period)
+	if err != nil {
+		return statsYearData{}, err
+	}
+	rarest, err := s.store.RarestUnlocks(ctx, u, period, rarestYearShown)
+	if err != nil {
+		return statsYearData{}, err
+	}
+	perfect, err := s.store.PerfectGames(ctx, u, now.Location())
+	if err != nil {
+		return statsYearData{}, err
+	}
+	perfect = slices.DeleteFunc(perfect, func(g store.PerfectGame) bool { return g.Day.Year() != year })
 	var finished, scored int
 	for _, c := range coverage {
 		finished += c.Finished
@@ -470,6 +526,7 @@ func (s *server) yearReview(r *http.Request, year int) (statsYearData, error) {
 		Watched: watched,
 		Months:  monthColumns(months), MonthCounts: months, Busiest: months.Busiest(),
 		Streak: newStreakView(streak, now), TypeScores: typeScores(scores.Types), Pages: pages,
+		Unlocked: unlocked(unlocks), Unlocks: unlocks, Perfect: perfect, Rarest: s.gameAchievements(r, rarest),
 		scores: scores, streak: weeksSoFar(streak, year, now),
 	}, nil
 }

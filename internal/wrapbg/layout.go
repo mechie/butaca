@@ -316,10 +316,11 @@ func (a *art) tally(n int, top, bottom float64) {
 	// A bundle of m marks, drawn by hand in one of a few ways.
 	bundle := func(m int) []shape {
 		var shadows, sheets []shape
+		shade := a.shade()
 		lay := func(t tile, x, y float64, fill color.NRGBA) {
 			d, in := t.shape(x, y)
 			if t.drop > 0 {
-				shadows = append(shadows, shape{d: d.down(t.drop), fill: a.shade()})
+				shadows = append(shadows, shape{d: d.down(t.drop), fill: shade})
 			}
 			sheets = append(sheets, a.edged(d, in, fill)...)
 		}
@@ -329,7 +330,7 @@ func (a *art) tally(n int, top, bottom float64) {
 		}
 		out := append(shadows, sheets...)
 		if m == 5 {
-			shadows, sheets = nil, nil
+			shadows, sheets, shade = nil, nil, a.cast() // it falls on the four
 			cross.deg = a.r.between(-28, -24)
 			lay(cross, 14*k, stroke.h/2-20*k, TypeColor("show"))
 			out = append(append(out, shadows...), sheets...)

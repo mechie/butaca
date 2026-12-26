@@ -86,6 +86,45 @@
   {{end}}
 </ul>
 {{end}}
+{{with $d.Unmarked}}
+{{if not $d.Show}}{{template "health_head" dict "Check" "unmarked" "Data" $d}}{{end}}
+<ul class="rows health">
+  {{range .}}{{$id := printf "health-unmarked-%s" (pid .ID)}}
+  <li class="row">
+    {{template "thumb" dict "Cover" .Work.CoverPath "Type" .Work.Type "Title" .Work.Shown}}
+    <span class="row-main">
+      <a class="title" data-hook="title" id="{{$id}}" href="/entries/{{pid .ID}}">{{.Work.Shown}}</a>
+      <span class="meta">{{tn "health.achievements" .Achievements (int .Achievements) (int .Achievements)}}</span>
+      <span class="meta">{{if and (eq .Finished 1) .LastFinished}}{{t "health.finished" (date .LastFinished)}}{{else if .Finished}}{{tn "health.unmarked.passes" .Finished}}{{else}}<span class="status status-{{.Status}}">{{status .Status}}</span>{{end}}</span>
+    </span>
+    <span class="trail">
+      <a class="button small" href="/entries/{{pid .ID}}" aria-describedby="{{$id}}">{{t "health.open"}}</a>
+      {{template "health_menu" dict "Check" "unmarked" "A" .ID "Title" .Work.Shown "Data" $d}}
+    </span>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+{{with $d.Unlogged}}
+{{if not $d.Show}}{{template "health_head" dict "Check" "unlogged" "Data" $d}}{{end}}
+<ul class="rows health">
+  {{range .}}{{$id := printf "health-unlogged-%s" (pid .ID)}}
+  <li class="row">
+    {{template "thumb" dict "Cover" .Work.CoverPath "Type" .Work.Type "Title" .Work.Shown}}
+    <span class="row-main">
+      <a class="title" data-hook="title" id="{{$id}}" href="/entries/{{pid .ID}}">{{.Work.Shown}}</a>
+      {{with .Played}}<span class="meta">{{t "health.last_played" (date .)}}</span>{{end}}
+      {{if or .Minutes .Progress.Unlocked}}<span class="meta">{{with .Minutes}}{{runtime .}}{{end}}{{if and .Minutes .Progress.Unlocked}} · {{end}}
+        {{- with .Progress}}{{if .Unlocked}}{{tn "health.achievements" .Total (int .Unlocked) (int .Total)}}{{end}}{{end}}</span>{{end}}
+    </span>
+    <span class="trail">
+      <a class="button small" href="/entries/{{pid .ID}}" aria-describedby="{{$id}}">{{t "health.open"}}</a>
+      {{template "health_menu" dict "Check" "unlogged" "A" .ID "Title" .Work.Shown "Data" $d}}
+    </span>
+  </li>
+  {{end}}
+</ul>
+{{end}}
 {{if $d.Show}}{{template "grow" $d.Grow}}{{end}}
 </div>
 {{else if $d.Dismissed}}{{template "empty" dict "Text" (t "health.dismissed.empty")}}

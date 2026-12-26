@@ -61,22 +61,24 @@ var auditEntries = map[string]string{
 // unaudited tables are left out of change_log. A test fails
 // on any table in neither list, so each new table gets a decision.
 var unaudited = map[string]bool{
-	"schema_migrations": true,
-	"change_log":        true,
-	"provider_cache":    true, // provider responses, re-fetchable
-	"provider_state":    true, // provider tokens; may hold secrets
-	"app_secrets":       true, // keys the app made for itself
-	"jobs":              true, // background work queue
-	"steam_games":       true, // mirror of a Steam library, rewritten by each sync
-	"matches":           true, // import matching queue: provider candidates; accepting logs on works and entries
-	"oauth_clients":     true, // remote MCP credentials (kit/oauth): hashes and their bookkeeping
-	"oauth_grants":      true,
-	"oauth_codes":       true,
-	"oauth_tokens":      true,
-	"genre_names":       true, // the genre vocabulary, written by migrations
-	"genre_counts":      true, // derived from entries and works by triggers
-	"agent_actions":     true, // a log of assistants' changes, which change_log holds already
-	"years":             true, // the years a date can hold, written by its migration
+	"schema_migrations":  true,
+	"change_log":         true,
+	"provider_cache":     true, // provider responses, re-fetchable
+	"provider_state":     true, // provider tokens; may hold secrets
+	"app_secrets":        true, // keys the app made for itself
+	"jobs":               true, // background work queue
+	"steam_games":        true, // mirror of a Steam library, rewritten by each sync
+	"steam_achievements": true, // mirror of what Steam says of a game, shared
+	"steam_unlocks":      true, // mirror of what each user unlocked, as Steam has it
+	"matches":            true, // import matching queue: provider candidates; accepting logs on works and entries
+	"oauth_clients":      true, // remote MCP credentials (kit/oauth): hashes and their bookkeeping
+	"oauth_grants":       true,
+	"oauth_codes":        true,
+	"oauth_tokens":       true,
+	"genre_names":        true, // the genre vocabulary, written by migrations
+	"genre_counts":       true, // derived from entries and works by triggers
+	"agent_actions":      true, // a log of assistants' changes, which change_log holds already
+	"years":              true, // the years a date can hold, written by its migration
 }
 
 // auditSkipColumns are left out of the logged JSON: updated_at repeats

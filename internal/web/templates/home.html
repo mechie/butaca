@@ -47,7 +47,7 @@
     <li class="row">
       {{template "thumb" dict "Cover" .CoverPath "Type" .Type "Title" .Title}}
       <span class="row-main">
-        <a class="title" data-hook="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
+        {{template "row_title" .}}
         <span class="meta">{{typ .Type}}{{with .ReleaseYear}} · {{.}}{{end}}</span>
       </span>
       {{if eq .Type "live_event"}}<a class="button small trail" href="/entries/{{pid .EntryID}}/log?status=done">{{t "action.log_it"}}</a>

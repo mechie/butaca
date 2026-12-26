@@ -27,6 +27,7 @@ type SteamGame struct {
 	Matched    bool      // IGDB has been asked
 	Ignored    bool
 	EntryID    int64 // the library entry tracking it; 0: untracked
+	Progress   SteamProgress
 }
 
 // SteamPlatform is the platform of passes logged from Steam.
@@ -61,10 +62,15 @@ func (s *Store) SteamID(ctx context.Context, userID int64) (string, error) {
 // it, which stops the sync and keeps the games already synced.
 func (s *Store) SetSteamID(ctx context.Context, userID int64, steamID string) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		// Another account starts with nothing played.
-		if _, err := tx.ExecContext(ctx, `UPDATE steam_games SET minutes = 0, last_played = NULL
-			WHERE user_id = ?1 AND ?2 <> '' AND ?2 IS NOT (SELECT steam_id FROM users WHERE id = ?1)`, userID, steamID); err != nil {
-			return err
+		// Another account starts with nothing played or unlocked.
+		const another = ` WHERE user_id = ?1 AND ?2 <> '' AND ?2 IS NOT (SELECT steam_id FROM users WHERE id = ?1)`
+		for _, q := range []string{
+			`DELETE FROM steam_unlocks` + another,
+			`UPDATE steam_games SET minutes = 0, last_played = NULL, achievements = 0, unlocked = 0, unlocks_for = NULL, undated_at = NULL` + another,
+		} {
+			if _, err := tx.ExecContext(ctx, q, userID, steamID); err != nil {
+				return err
+			}
 		}
 		return mustAffect(tx.ExecContext(ctx,
 			`UPDATE users SET steam_id = ?, updated_at = `+nowSQL+` WHERE id = ?`, nullString(steamID), userID))
@@ -224,12 +230,14 @@ func loadSteamLinks(ctx context.Context, q querier, userID int64) (steamLinks, e
 	return l, nil
 }
 
-const steamGameCols = `app_id, name, minutes, coalesce(last_played, ''), coalesce(igdb_id, 0), matched_at IS NOT NULL, ignored_at IS NOT NULL, coalesce(cover_path, '')`
+const steamGameCols = `app_id, name, minutes, coalesce(last_played, ''), coalesce(igdb_id, 0), matched_at IS NOT NULL, ignored_at IS NOT NULL, coalesce(cover_path, ''),
+	unlocked, achievements`
 
 func scanSteamGame(r scanner) (SteamGame, error) {
 	var g SteamGame
 	var last string
-	err := r.Scan(&g.AppID, &g.Name, &g.Minutes, &last, &g.IGDBID, &g.Matched, &g.Ignored, &g.Cover)
+	err := r.Scan(&g.AppID, &g.Name, &g.Minutes, &last, &g.IGDBID, &g.Matched, &g.Ignored, &g.Cover, &g.Progress.Unlocked, &g.Progress.Total)
+	g.Progress.AppID = g.AppID
 	if last != "" {
 		g.LastPlayed, _ = time.Parse(tsLayout, last)
 	}

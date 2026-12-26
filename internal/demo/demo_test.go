@@ -363,6 +363,21 @@ var features = []struct{ name, query string }{
 	{"more played Steam games in the inbox than All previews", `SELECT count(*) > 3 FROM steam_games WHERE minutes > 0 AND ignored_at IS NULL AND app_id NOT IN (SELECT CAST(external_ids ->> '$.steam' AS INTEGER) FROM works WHERE external_ids ->> '$.steam' IS NOT NULL)`},
 	{"a Steam game ignored", `SELECT count(*) FROM steam_games WHERE ignored_at IS NOT NULL`},
 	{"a Steam game IGDB wasn't asked about", `SELECT count(*) FROM steam_games WHERE matched_at IS NULL`},
+	{"a game with achievements locked and unlocked", `SELECT count(*) FROM v_steam_progress WHERE unlocked > 0 AND NOT complete`},
+	{"a game with every achievement unlocked, and no pass at 100%", `SELECT count(*) FROM v_steam_progress sp WHERE sp.complete
+		AND EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = sp.entry_id AND p.status = 'done')
+		AND NOT EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = sp.entry_id AND p.completion = '100%')`},
+	{"a game played on Steam with nothing logged", `SELECT count(*) FROM v_steam_games g WHERE g.minutes > 0
+		AND NOT EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = g.entry_id)`},
+	{"a game close to 100%", `SELECT count(*) FROM v_steam_progress WHERE NOT complete AND unlocked * 100 >= achievements * 80`},
+	{"a game with more achievements than a list shows at once", `SELECT count(*) FROM v_steam_progress WHERE achievements > 50`},
+	{"a rare achievement unlocked", `SELECT count(*) FROM steam_unlocks u JOIN steam_achievements a USING (app_id, key) WHERE a.rarity >= 1 AND a.rarity < 10`},
+	{"one of the rarest unlocked", `SELECT count(*) FROM steam_unlocks u JOIN steam_achievements a USING (app_id, key) WHERE a.rarity < 1`},
+	{"an achievement next to no one has", `SELECT count(*) FROM steam_achievements WHERE rarity = 0`},
+	{"an achievement of unknown rarity", `SELECT count(*) FROM steam_achievements WHERE rarity IS NULL`},
+	{"a hidden achievement locked", `SELECT count(*) FROM steam_achievements a WHERE a.hidden = 1 AND NOT EXISTS (SELECT 1 FROM steam_unlocks u WHERE u.app_id = a.app_id AND u.key = a.key)`},
+	{"an achievement unlocked without a date", `SELECT count(*) FROM steam_unlocks WHERE unlocked_at IS NULL`},
+	{"a Steam game in the inbox with every achievement unlocked", `SELECT count(*) FROM steam_games WHERE app_id = 3910014 AND unlocked = achievements AND unlocked > 0`},
 	{"Steam hours on a pass", `SELECT count(*) FROM v_passes WHERE platform = 'PC' AND hours = 13.5`},
 	{"an assistant connected for a while", `SELECT count(*) FROM oauth_grants WHERE client_id IS NOT NULL AND expires_at < '9999'`},
 	{"a token without an end", `SELECT count(*) FROM oauth_grants WHERE client_id IS NULL AND expires_at >= '9999'`},
@@ -597,6 +612,35 @@ func TestAniListHints(t *testing.T) {
 		}
 		if len(got) == 0 {
 			t.Errorf("no %s found", typ)
+		}
+	}
+}
+
+// The achievements are as a sync would have left them: unlocked in the
+// past, but for two without a date, each one described, all with their
+// icon but one, and two of them without a share of players: 0, and unknown.
+func TestSeedAchievements(t *testing.T) {
+	t.Parallel()
+	s, u := newStore(t)
+	now := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
+	if err := Seed(t.Context(), s, u, now, filepath.Join(t.TempDir(), "covers")); err != nil {
+		t.Fatal(err)
+	}
+	for what, c := range map[string]struct {
+		query string
+		want  int
+	}{
+		"unlocks without a date":  {`SELECT count(*) FROM steam_unlocks WHERE unlocked_at IS NULL AND ?1 <> ''`, 2},
+		"unlocks yet to come":     {`SELECT count(*) FROM steam_unlocks WHERE unlocked_at > ?1`, 0},
+		"unlocks of nothing":      {`SELECT count(*) FROM steam_unlocks u WHERE ?1 <> '' AND app_id < 3910010 AND NOT EXISTS (SELECT 1 FROM steam_achievements a WHERE a.app_id = u.app_id AND a.key = u.key)`, 0},
+		"unlocks in the inbox":    {`SELECT count(*) FROM steam_unlocks WHERE ?1 <> '' AND app_id >= 3910010 AND key BETWEEN 'ACH_01' AND 'ACH_24'`, 29},
+		"icons that couldn't be":  {`SELECT count(*) FROM steam_achievements WHERE icon_path = '' AND icon = '3910003_ACH_04.jpg' AND ?1 <> ''`, 1},
+		"achievements by no icon": {`SELECT count(*) FROM steam_achievements WHERE coalesce(icon_path, '') = '' AND ?1 <> ''`, 1},
+		"rarities not a share":    {`SELECT count(*) FROM steam_achievements WHERE (rarity IS NULL OR rarity = 0) AND ?1 <> ''`, 2},
+	} {
+		var n int
+		if err := s.DB.QueryRowContext(t.Context(), c.query, now.Format(time.RFC3339)).Scan(&n); err != nil || n != c.want {
+			t.Errorf("%s: %d, want %d (%v)", what, n, c.want, err)
 		}
 	}
 }

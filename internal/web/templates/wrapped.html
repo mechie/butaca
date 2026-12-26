@@ -27,8 +27,10 @@
   {{- end}}
   {{- with .Chart}}<ul class="sr">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
   {{- range $j, $v := .Covers}}
-  <a class="story-pic" id="{{$c.Key}}-p{{$j}}" href="/entries/{{pid .EntryID}}">{{template "poster" .}}<span class="sr">{{.Label}}</span></a>
+  {{$c.Layer $j}}
+  <a class="story-pic" id="{{$c.Key}}-p{{$j}}" href="/entries/{{pid .EntryID}}">{{if and .Icon .CoverPath}}<img src="/covers/{{.CoverPath}}" alt="" loading="lazy" width="64" height="64">{{else}}{{template "poster" .}}{{end}}<span class="sr">{{.Label}}</span></a>
   {{- end}}
+  {{$c.Layer (len .Covers)}}
   {{- range $j, $v := .People}}
   <a class="story-pic" id="{{$c.Key}}-p{{$j}}" href="/people/{{pid .ID}}"{{if $j}} tabindex="-1" aria-hidden="true"{{end}}>{{template "avatar" (dict "ID" .ID "Name" .Name "Class" "story-avatar")}}<span class="sr">{{.Name}}</span></a>
   {{- end}}

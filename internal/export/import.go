@@ -49,6 +49,10 @@ var importOmit = map[string]map[string]bool{
 // userSettings are the users columns an import fills when they're unset.
 var userSettings = []string{"locale", "theme", "steam_id"}
 
+// steamProgress are the columns of steam_games about the achievements of
+// the account they were read for.
+var steamProgress = []string{"achievements", "unlocked", "unlocks_for", "undated_at"}
+
 // viewFilters are the saved views' query parameters that name rows, and
 // the table of each.
 var viewFilters = map[string]string{"tag": "tags", "recommender": "people", "companion": "people"}
@@ -92,6 +96,7 @@ type importer struct {
 	works       map[catalogKey]int64
 	collections map[catalogKey]int64
 	genres      []string // Butaca's genre IDs (nil until the first custom work's)
+	otherSteam  bool     // the user has a Steam account that isn't the export's
 }
 
 // catalogKey finds a catalog work (kind its type) or a shared collection
@@ -300,6 +305,9 @@ func (im *importer) table(t string) error {
 	}
 	var deferred []later
 	add := func(r row) error {
+		if im.otherSteam && t == "steam_unlocks" {
+			return nil
+		}
 		if t == "collection_works" {
 			if c, _ := r.ref("collection_id"); im.reused["collections"][c] {
 				return nil // the server's own series keeps its own works
@@ -348,6 +356,11 @@ func (im *importer) table(t string) error {
 		}
 		if skip {
 			return nil
+		}
+		if im.otherSteam && t == "steam_games" {
+			for _, c := range steamProgress {
+				delete(vals, c)
+			}
 		}
 		if t == "saved_views" {
 			if q, ok := vals["query"].(string); ok {
@@ -657,6 +670,14 @@ func (im *importer) loadCollections() error {
 func (im *importer) users(rows []row) error {
 	if len(rows) > 1 {
 		return im.invalid("users", 2, errors.New("more than one user"))
+	}
+	var steamID any // unknown without a row
+	for _, r := range rows {
+		steamID = r.vals["steam_id"]
+	}
+	if err := im.tx.QueryRowContext(im.ctx, `SELECT steam_id IS NOT NULL AND steam_id IS NOT ? FROM users WHERE id = ?`,
+		steamID, im.user).Scan(&im.otherSteam); err != nil {
+		return err
 	}
 	for _, r := range rows {
 		for _, col := range userSettings {

@@ -41,6 +41,7 @@ type Row struct {
 	// ("2.5"), on a shared collection's page.
 	SeriesNumber string
 	Length       Length
+	Medal        bool // a game taken to 100% (medalSQL)
 }
 
 // localTitle is the SQL for the work's title (alias: works or v_library)
@@ -91,7 +92,7 @@ func scoredColumns(ctx context.Context, score string) string {
 	coalesce((SELECT pass_id FROM v_latest_pass lp WHERE lp.entry_id = l.entry_id), 0),
 	coalesce((SELECT cover_path FROM works cw WHERE cw.id = l.work_id), ''),
 	l.type = 'show' AND EXISTS (SELECT 1 FROM v_passes wp WHERE wp.entry_id = l.entry_id AND wp.season_work_id IS NULL),
-	` + lengthOf("l.work_id")
+	` + lengthOf("l.work_id") + `, ` + medalSQL("l.entry_id", "l.type")
 }
 
 func scanRow(r scanner) (Row, error) {
@@ -100,7 +101,7 @@ func scanRow(r scanner) (Row, error) {
 	err := r.Scan(&x.EntryID, &x.Type, &x.Title, &x.ReleaseYear, &x.Status, &x.Ongoing, &x.Score, &x.NoScore, &x.InBacklog,
 		&x.PassCount, &x.Repeated, &x.FirstYear, &x.LastYear, &last, &x.SeasonsTotal, &x.SeasonsDone,
 		&x.Recommenders, &x.Companions, &x.Tags, &x.Notes, &x.PassID, &x.CoverPath, &x.WholeShow,
-		&x.Length.Minutes, &x.Length.Episodes, &x.Length.Aired)
+		&x.Length.Minutes, &x.Length.Episodes, &x.Length.Aired, &x.Medal)
 	x.LastFinished = fuzzy.Date(last)
 	return x, err
 }
@@ -272,7 +273,9 @@ func libraryWhere(userID int64, f Filter) (string, []any) {
 	if f.HoursMin > 0 {
 		add(hasPass("p.hours >= ?"), f.HoursMin)
 	}
-	if slices.Contains(Completions, f.Completion) {
+	if f.Completion == "100%" {
+		add(medalSQL("l.entry_id", "l.type"))
+	} else if slices.Contains(Completions, f.Completion) {
 		add(hasPass("p.completion = ?"), f.Completion)
 	}
 	if f.City != "" {

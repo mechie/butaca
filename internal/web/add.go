@@ -67,7 +67,17 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	// so another page costs no request.
 	pageNo := max(formInt(q, "page"), 1)
 	from := min((pageNo-1)*resultsPerPage, len(results))
-	data.Results = results[from:min(from+resultsPerPage, len(results))]
+	medals, err := s.store.Medals(r.Context(), userID(r))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	data.Medals = medals.Entries
+	data.Results = slices.Clone(results[from:min(from+resultsPerPage, len(results))])
+	for i, res := range data.Results {
+		id, _ := strconv.ParseInt(res.ID, 10, 64)
+		data.Results[i].Medal = medals.Entries[res.EntryID] || res.Source == "igdb" && medals.IGDB[id]
+	}
 	pageURL := func(n int) string {
 		v := url.Values{"type": {typ}, "q": {query}}
 		for _, src := range found.Sources {
@@ -122,6 +132,7 @@ type addData struct {
 	Total, From, To int
 	Searched        string
 	Local, Similar  []store.Entry
+	Medals          map[int64]bool      // the entries taken to 100%
 	People          store.PeopleChoices // when adding a shared link
 	Manual          bool
 }
@@ -129,6 +140,7 @@ type addData struct {
 // addLocalData is what Add finds in the library while a title is typed.
 type addLocalData struct {
 	Local, Similar []store.Entry
+	Medals         map[int64]bool // the entries taken to 100%
 }
 
 // Where the add form sends you next.
@@ -218,5 +230,10 @@ func (s *server) addLocal(w http.ResponseWriter, r *http.Request) {
 	if len(similar) > 3 {
 		similar = similar[:3]
 	}
-	s.render(w, r, http.StatusOK, "add_local", "add", "add.title", addLocalData{Local: local, Similar: similar})
+	medals, err := s.store.Medals(r.Context(), userID(r))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "add_local", "add", "add.title", addLocalData{Local: local, Similar: similar, Medals: medals.Entries})
 }

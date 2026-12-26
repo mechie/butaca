@@ -44,6 +44,10 @@ var sharedMethods = map[string]string{
 	"Together":                    "only opens a transaction: the methods called in it take the user ID",
 	"SeriesToSync":                "the background series sync's list of provider series",
 	"UnsyncedSeries":              "a shared work's provider series, for the background sync after an add",
+	"SteamAchievements":           "what a Steam game's achievements are, the same for everyone, for the background sync",
+	"SaveSteamAchievements":       "what a Steam game's achievements are, from the background sync",
+	"SteamIconsToFetch":           "the background sync's list of a Steam game's icons to download",
+	"SetSteamIcon":                "a Steam game's icon file, once the background sync downloaded it",
 }
 
 // TestStoreMethodsTakeUserID checks CLAUDE.md's rule that every Store

@@ -15,6 +15,7 @@ import (
 	"hash/fnv"
 	"image/color"
 	"math"
+	"slices"
 	"strconv"
 
 	"github.com/mechie/butaca/internal/storycard"
@@ -38,8 +39,11 @@ const (
 	Scores   Kind = "scores"   // a column per score, 1 to 10, a tile per title
 	People   Kind = "people"   // rings per person, one per time together
 	Bookends Kind = "bookends" // the year as a calendar, the first and last on it
-	Best     Kind = "best"     // a band per pick in its cover's tint, behind the covers
-	End      Kind = "end"      // the covers in a row, the year's numbers, its marks
+	// Achievements is a mountain per game, a layer per unlock.
+	Achievements Kind = "achievements"
+	Perfect      Kind = "perfect" // the games at 100%, as a hand of playing cards
+	Best         Kind = "best"    // a band per pick in its cover's tint, behind the covers
+	End          Kind = "end"     // the covers in a row, the year's numbers, its marks
 )
 
 // TypeCount is how many titles of one type (store types: "movie",
@@ -83,6 +87,9 @@ type Card struct {
 	Kind  Kind
 	Key   string // the card's own name: seeds its shapes
 	Place int    // the card's place in the story, from 0: picks its ground
+	// Sky is the place, from 1, whose ground is sky, which the others
+	// take their turns round; 0 for any.
+	Sky int
 
 	// Brand is the line over "butaca" in a picture's top right corner.
 	// On the page, with none, that corner is left for the share button,
@@ -113,6 +120,10 @@ type Card struct {
 	Picks   []Pick          // Best: best first, up to six
 	Covers  int             // End: how many covers its row has, up to five
 	Facts   []Fact          // End
+	Peaks   []Peak          // Achievements: most unlocks first
+	Rarest  Rarest          // Achievements: with no Kicker, none
+	Hand    []int           // Perfect: how many achievements each game had, 0 for not known
+	More    int             // Perfect: the games on the last card, face down
 }
 
 // Frame is a card as tall as a screen, in the card's units (1080 wide):
@@ -139,9 +150,11 @@ type Block struct {
 	Lines []storycard.Text
 }
 
-// Box is where a cover or a photo goes, turned Deg degrees.
+// Box is where a cover or a photo goes, turned Deg degrees; R is its
+// corners' radius, 0 for a cover's.
 type Box struct {
 	X, Y, W, H, Deg float64
+	R               float64
 	Round           bool
 }
 
@@ -226,6 +239,9 @@ var grounds = []palette{pink, sky, yellow, mint}
 func Draw(user int64, year int, c Card) Drawing {
 	u, y := strconv.FormatInt(user, 10), strconv.Itoa(year)
 	start := newRNG(u, y, "grounds").intn(len(grounds))
+	if n := len(grounds); c.Sky > 0 {
+		start = (slices.Index(grounds, sky) + n - (c.Sky-1)%n) % n
+	}
 	p := grounds[(start+max(c.Place, 0))%len(grounds)]
 	if c.Kind == Opening || c.Kind == Best {
 		p = night
@@ -250,6 +266,10 @@ func Draw(user int64, year int, c Card) Drawing {
 		a.people(c)
 	case Bookends:
 		a.bookends(c)
+	case Achievements:
+		a.achievements(c)
+	case Perfect:
+		a.perfect(c)
 	case Best:
 		a.best(c)
 	case End:

@@ -27,6 +27,9 @@ import (
 // Ink its words' ("dark" or "light").
 func (c wrappedCard) SVG() template.HTML { return c.drawn().SVG() }
 func (c wrappedCard) Ground() string     { return c.drawn().Name }
+
+// Layer is the art under the card's i-th picture and over those before.
+func (c wrappedCard) Layer(i int) template.HTML { return c.drawn().Layer(i) }
 func (c wrappedCard) Ink() string {
 	if c.drawn().Ink.R > 128 { //nomutant:conditionals-boundary the inks are ink and cream, far from it
 		return "light"
@@ -190,6 +193,9 @@ func (c wrappedCard) rules() string {
 		fmt.Fprintf(&b, "#%s-p%d { left: %s; top: %s; width: %s; height: %s; ", c.Key, i, share(p.X), share(p.Y), share(p.W), share(p.H))
 		if p.Deg != 0 {
 			fmt.Fprintf(&b, "transform: rotate(%.2fdeg); ", p.Deg)
+		}
+		if p.R > 0 {
+			fmt.Fprintf(&b, "--r: %s; ", share(p.R))
 		}
 		if p.Round {
 			fmt.Fprintf(&b, "font-size: %s; ", share(0.42*p.W))

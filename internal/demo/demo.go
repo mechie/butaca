@@ -97,6 +97,7 @@ func (sd *seeder) covers(dir string) {
 		}
 		return err
 	})
+	sd.do("achievement icons", func() error { return sd.achievementIcons(dir) })
 }
 
 // coverWork is the work a stand-in cover goes on: an entry's, else a

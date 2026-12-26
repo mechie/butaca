@@ -17,16 +17,20 @@ import (
 )
 
 type fakeSteam struct {
-	games []steam.Game
-	err   error
-	calls int
-	asked func() // while Steam answers
+	games     []steam.Game
+	err       error
+	calls     int
+	meanwhile func() // while Steam lists the games
+
+	achievements                     map[int64]fakeGame
+	progressErr, unlocksErr, iconErr error
+	asked                            []string // the achievement calls
 }
 
 func (f *fakeSteam) OwnedGames(_ context.Context, id string) ([]steam.Game, error) {
 	f.calls++
-	if f.asked != nil {
-		f.asked()
+	if f.meanwhile != nil {
+		f.meanwhile()
 	}
 	return f.games, f.err
 }
@@ -147,7 +151,7 @@ func TestSyncAccountChanged(t *testing.T) {
 	if err := s.Store.SetSteamID(ctx, u, "76561190000000001"); err != nil {
 		t.Fatal(err)
 	}
-	fs.asked = func() {
+	fs.meanwhile = func() {
 		if err := s.Store.SetSteamID(ctx, u, "76561190000000002"); err != nil {
 			t.Error(err)
 		}
@@ -162,7 +166,7 @@ func TestSyncAccountChanged(t *testing.T) {
 	if st, err := s.Status(ctx, u); err != nil || st.Pending || st.Problem != "" || len(fi.asked) != 0 {
 		t.Errorf("status %+v, %v; IGDB asked %v", st, err, fi.asked)
 	}
-	fs.asked = nil
+	fs.meanwhile = nil
 	if err := s.SyncNow(ctx, u); err != nil {
 		t.Fatal(err)
 	}

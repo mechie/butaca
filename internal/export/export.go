@@ -101,6 +101,7 @@ var tables = []table{
 	// The Steam mirror: re-fetchable, but which games were ignored is the
 	// user's call.
 	{"steam_games", "t.user_id = ?1"},
+	{"steam_unlocks", "t.user_id = ?1"},
 	// Matching imported works to providers: what the user decided (picked,
 	// kept custom) and the import's hints, which leave works.metadata when
 	// a work is matched. The candidates and an anime show's proposed
@@ -125,6 +126,8 @@ var internal = map[string]bool{
 	"oauth_tokens":  true,
 	// What assistants did: a log over change_log, tied to the grants.
 	"agent_actions": true,
+	// What Steam says of a game's achievements, fetched again.
+	"steam_achievements": true,
 	// The genre vocabulary, which migrations write.
 	"genre_names": true,
 	// Genre counts per user, which triggers keep from entries.

@@ -64,6 +64,7 @@ type entryData struct {
 	Active          *store.Pass // the pass the top actions act on
 	ActiveCount     int
 	Finished        bool // whether starting now would be a repeat
+	Achievements    *achievementsView
 }
 
 // entryPage gathers what an entry's page shows.
@@ -163,8 +164,15 @@ func (s *server) entryPage(r *http.Request, id int64) (*entryData, error) {
 		source = &l
 	}
 	seasons := seasonsOf(e.Seasons, passes, fuzzy.DayOf(s.today(r)))
+	var achievements *achievementsView
+	if e.Work.Type == "game" {
+		if achievements, err = s.achievements(r, id); err != nil {
+			return nil, err
+		}
+	}
 	return &entryData{
-		RefreshFrom: refreshFrom, Fetched: fetched, Rematch: s.canRematch(e.Work),
+		Achievements: achievements,
+		RefreshFrom:  refreshFrom, Fetched: fetched, Rematch: s.canRematch(e.Work),
 		Collections: collections, MyCollections: mine, MyTags: myTags,
 		Entry: e, Passes: passes, Activity: activity, Recommendations: recs, Tags: tags,
 		Seasons: seasons, SeasonsOut: seasonsOut(seasons), Whole: wholeShowOf(passes), Walking: walking, People: names, Row: row,

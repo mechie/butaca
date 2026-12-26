@@ -55,7 +55,7 @@ var demoCovers = map[string]coverShape{
 	"Orchards of the North": openLibrary,
 	"Notes from the Margin": hardcoverCover, // a series entry not in the library
 	"Starfall Saga, Vol. 1": comicGIF, "Starfall Saga, Vol. 2": comicVine, "Ga to Rantan": aniList,
-	"Orbit Gardener": igdbCover, "Tidebound": igdbCover, "Lantern Market": igdbCover, "Clockwork Lighthouse": igdbCover, "Endless Pastures": igdbCover,
+	"Orbit Gardener": igdbCover, "Tidebound": igdbCover, "Lantern Market": igdbCover, "Clockwork Lighthouse": igdbCover, "Endless Pastures": igdbCover, "Copper Canyon Line": igdbCover,
 	"Harbour Masters": bggWide, "Lighthouse Rescue": bggSquare, "Harbour Masters: Storm Season": bggWide,
 }
 

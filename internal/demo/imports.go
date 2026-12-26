@@ -282,20 +282,24 @@ func (sd *seeder) animeGone(matchID int64) {
 	})
 }
 
+// demoSteamID is account 0's: valid-looking, never anyone's.
+const demoSteamID = "76561197960265728"
+
 // steam gives the user a Steam library as a sync would leave it: games
 // already tracked (by their Steam app or IGDB game), others played and
 // untracked (the inbox), one never played, one ignored, one IGDB hasn't
 // been asked about yet. Then the hours sync onto first playthroughs.
 func (sd *seeder) steam() {
 	ctx, s, u := sd.ctx, sd.s, sd.u
-	// Account 0 in SteamID64 form: valid-looking, never anyone's.
-	sd.do("setting the Steam ID", func() error { return s.SetSteamID(ctx, u, "76561197960265728") })
+	sd.do("setting the Steam ID", func() error { return s.SetSteamID(ctx, u, demoSteamID) })
 	ago := func(days int) time.Time { return sd.now.AddDate(0, 0, -days).Truncate(time.Minute) }
 	games := []store.SteamOwned{
 		{AppID: 3910001, Name: "Orbit Gardener", Minutes: 2580, LastPlayed: ago(460)},
 		{AppID: 3910003, Name: "Lantern Market", Minutes: 810, LastPlayed: ago(2)},
 		{AppID: 3910004, Name: "Endless Pastures", Minutes: 7900, LastPlayed: ago(30)},
 		{AppID: 3910005, Name: "Clockwork Lighthouse"},
+		{AppID: 3910006, Name: "Tidebound", Minutes: 620, LastPlayed: ago(40)},
+		{AppID: 3910007, Name: "Copper Canyon Line", Minutes: 340, LastPlayed: ago(75)},
 		{AppID: 3910010, Name: "Ridge Runner", Minutes: 600, LastPlayed: ago(15)},
 		{AppID: 3910011, Name: "Quiet Harbor Tycoon", Minutes: 95, LastPlayed: ago(120)},
 		{AppID: 3910012, Name: "Fog Lamp"},
@@ -304,10 +308,10 @@ func (sd *seeder) steam() {
 		{AppID: 3910015, Name: "Kite Season", Minutes: 240, LastPlayed: ago(200)},
 	}
 	sd.do("syncing Steam", func() error { return s.SaveSteamGames(ctx, u, games, sd.now) })
-	asked := []int64{3910001, 3910003, 3910004, 3910005, 3910010, 3910012, 3910013, 3910014}
+	asked := []int64{3910001, 3910003, 3910004, 3910005, 3910006, 3910007, 3910010, 3910012, 3910013, 3910014}
 	// Each game with its IGDB cover, but for one IGDB has none of.
 	found := map[int64]store.SteamMatch{}
-	for app, game := range map[int64]int64{3910001: 9910001, 3910003: 9910003, 3910004: 9910004, 3910005: 9910005,
+	for app, game := range map[int64]int64{3910001: 9910001, 3910003: 9910003, 3910004: 9910004, 3910005: 9910005, 3910006: 9910002, 3910007: 9910007,
 		3910010: 9910010, 3910012: 9910012, 3910014: 9910014} {
 		found[app] = store.SteamMatch{Game: game, CoverURL: igdbCoverURL(game)}
 	}
@@ -315,4 +319,5 @@ func (sd *seeder) steam() {
 	sd.do("matching Steam games", func() error { return s.SetSteamMatches(ctx, u, asked, found, sd.now) })
 	sd.do("ignoring a Steam game", func() error { return s.SetSteamIgnored(ctx, u, 3910013, true) })
 	sd.do("syncing Steam hours", func() error { _, err := s.SyncSteamHours(ctx, u); return err })
+	sd.achievements()
 }

@@ -35,7 +35,7 @@
   <header class="item">
     {{template "cover" dict "Class" "cover" "Path" $e.Work.CoverPath "Type" $e.Work.Type "Title" $e.Work.Shown}}
     <div>
-      <h1>{{$e.Work.Shown}}</h1>
+      <h1>{{$e.Work.Shown}}{{if $row.Medal}}&#8288;{{template "medal" t "medal.label"}}{{end}}</h1>
       {{with $e.Work.OtherTitles}}<p class="other-titles" data-hook="other-titles">{{range $i, $t := .}}{{if $i}} · {{end}}{{$t}}{{end}}</p>{{end}}
       <p class="meta" data-hook="meta">{{typ $type}}{{with $e.Work.ReleaseDate}} · {{date .}}{{end}}
         {{- if eq $type "show"}}{{with .Data.SeasonsOut}} · {{tn "length.seasons" .}}{{end}}{{with $e.Work.Length.Aired}} · {{tn "length.episodes" .}}{{end}}{{end}}
@@ -247,6 +247,27 @@
   <p class="muted">{{t "passes.none"}}</p>
   {{end}}
   </div>
+</section>
+{{end}}
+
+{{with .Data.Achievements}}
+<section class="item-section">
+  <details class="achievements" id="achievements" data-hook="achievements"{{if .Open}} open{{end}}>
+    <summary>{{template "steam_mark" "Steam"}}<h2>{{t "achievements.title"}}</h2>
+      <span class="count-of" data-hook="achievements-count">{{if .Complete}}{{t "achievements.all" (int .Total)}}{{else}}{{t "achievements.count" (int .SteamProgress.Unlocked) (int .Total)}}{{end}}</span>
+      {{- if .Complete}}{{template "medal" t "medal.label"}}{{end}}{{icon "down"}}</summary>
+    <div id="achievement-rows">
+      {{with .Unlocked}}<h3 class="sr" data-key="unlocked">{{t "achievements.unlocked"}}</h3>
+      <ul class="achievement-list">{{range .}}{{template "achievement" .}}{{end}}</ul>{{end}}
+      {{with .Locked}}<h3 class="label" data-key="locked">{{t "achievements.locked"}}</h3>
+      <ul class="achievement-list">{{range .}}{{template "achievement" .}}{{end}}</ul>{{end}}
+      {{template "grow" .Grow}}
+    </div>
+    {{with .Hidden}}<details class="hidden-ones" data-hook="hidden-achievements">
+      <summary>{{tn "achievements.hidden" (len .)}}{{icon "down"}}</summary>
+      <ul class="achievement-list">{{range .}}{{template "achievement" .}}{{end}}</ul>
+    </details>{{end}}
+  </details>
 </section>
 {{end}}
 

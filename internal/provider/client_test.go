@@ -505,3 +505,11 @@ func TestShrinkBeforeCache(t *testing.T) {
 		t.Errorf("cached %q %v %v", b, ok, err)
 	}
 }
+
+func TestForbidden(t *testing.T) {
+	for err, want := range map[error]bool{&StatusError{Status: http.StatusForbidden}: true, &StatusError{Status: http.StatusNotFound}: false, ErrNotFound: false} {
+		if Forbidden(err) != want {
+			t.Errorf("%v: forbidden %t", err, !want)
+		}
+	}
+}

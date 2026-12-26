@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/titles"
@@ -30,10 +32,14 @@ const (
 	HealthPeople = "people" // two people who are likely one
 	HealthTwice  = "twice"  // two entries that are likely the same work
 	HealthCovers = "covers" // works entered by hand with no cover
+	// HealthUnmarked: games with every Steam achievement unlocked, and
+	// passes, none marked 100%.
+	HealthUnmarked = "unmarked"
+	HealthUnlogged = "unlogged" // games played on Steam with no pass
 )
 
 // HealthChecks are the checks, in the page's order.
-var HealthChecks = []string{HealthDates, HealthPeople, HealthTwice, HealthCovers}
+var HealthChecks = []string{HealthDates, HealthPeople, HealthTwice, HealthCovers, HealthUnmarked, HealthUnlogged}
 
 // HealthCount is how many problems a check found: Open, and Dismissed,
 // those the user said aren't ones.
@@ -344,6 +350,118 @@ const (
 		AND hd.pass_id IS NULL AND hd.entry_id = e.id AND hd.deleted_at IS NULL)`
 )
 
+// UnmarkedGame is a game with every Steam achievement unlocked whose
+// passes don't say so.
+type UnmarkedGame struct {
+	Entry
+	Achievements int
+	Finished     int        // passes finished
+	LastFinished fuzzy.Date // the latest's; "" with no date
+	Status       string     // the entry's
+	fingerprint  string
+}
+
+// UnmarkedGames lists the window w of the user's games with every Steam
+// achievement unlocked that have passes, none marked 100%, by title: the
+// open ones, or the dismissed. It counts both.
+func (s *Store) UnmarkedGames(ctx context.Context, userID int64, dismissed bool, w Window) ([]UnmarkedGame, HealthCount, error) {
+	all, err := s.unmarkedGames(ctx, userID, 0)
+	if err != nil {
+		return nil, HealthCount{}, err
+	}
+	list, n, err := healthSplit(ctx, s, userID, HealthUnmarked, all, func(g UnmarkedGame) ([2]int64, string) {
+		return pairKey(g.ID, 0), g.fingerprint
+	}, dismissed, w)
+	if err != nil {
+		return nil, n, err
+	}
+	for i := range list {
+		if list[i].Entry, err = s.Entry(ctx, userID, list[i].ID); err != nil {
+			return nil, n, err
+		}
+	}
+	return list, n, nil
+}
+
+// unmarkedGames is every such game (entryID 0), or that entry if it is
+// one, with only the entry's ID and title.
+func (s *Store) unmarkedGames(ctx context.Context, userID, entryID int64) ([]UnmarkedGame, error) {
+	return queryList(ctx, s.q(ctx), func(r scanner) (UnmarkedGame, error) {
+		var g UnmarkedGame
+		var last string
+		err := r.Scan(&g.ID, &g.Work.Title, &g.Achievements, &g.Finished, &last, &g.Status)
+		g.LastFinished = fuzzy.Date(last)
+		g.fingerprint = fingerprint(strconv.Itoa(g.Achievements))
+		return g, err
+	}, `SELECT e.id, `+shownTitle(ctx, "w")+`, won.achievements, count(*) FILTER (WHERE p.status = 'done'),
+			coalesce(max(p.finished) FILTER (WHERE p.status = 'done'), ''),
+			(SELECT l.status FROM v_library l WHERE l.entry_id = e.id)
+		FROM (SELECT entry_id, max(achievements) AS achievements FROM v_steam_progress WHERE user_id = ?1 AND complete GROUP BY entry_id) won
+		JOIN library_entries e ON e.id = won.entry_id
+		JOIN works w ON w.id = e.work_id
+		JOIN passes p ON p.entry_id = e.id AND p.deleted_at IS NULL
+		WHERE (?2 = 0 OR e.id = ?2) AND NOT EXISTS (SELECT 1 FROM passes m
+			WHERE m.entry_id = e.id AND m.deleted_at IS NULL AND m.completion = '100%')
+		GROUP BY e.id ORDER BY `+byTitle(ctx, "w")+`, e.id`, userID, entryID)
+}
+
+// UnloggedGame is a game played on Steam that the user has logged
+// nothing of.
+type UnloggedGame struct {
+	Entry
+	Minutes     int
+	LastPlayed  time.Time // zero: unknown
+	Progress    SteamProgress
+	fingerprint string
+}
+
+// UnloggedGames lists the window w of the user's games played on Steam,
+// or with an achievement unlocked there, that have no pass, by title: the
+// open ones, or the dismissed. It counts both.
+func (s *Store) UnloggedGames(ctx context.Context, userID int64, dismissed bool, w Window) ([]UnloggedGame, HealthCount, error) {
+	all, err := s.unloggedGames(ctx, userID, 0)
+	if err != nil {
+		return nil, HealthCount{}, err
+	}
+	list, n, err := healthSplit(ctx, s, userID, HealthUnlogged, all, func(g UnloggedGame) ([2]int64, string) {
+		return pairKey(g.ID, 0), g.fingerprint
+	}, dismissed, w)
+	if err != nil {
+		return nil, n, err
+	}
+	for i := range list {
+		if list[i].Entry, err = s.Entry(ctx, userID, list[i].ID); err != nil {
+			return nil, n, err
+		}
+		if list[i].Progress, err = s.EntryProgress(ctx, userID, list[i].ID); err != nil {
+			return nil, n, err
+		}
+	}
+	return list, n, nil
+}
+
+// unloggedGames is every such game (entryID 0), or that entry if it is
+// one, with only the entry's ID and title. One dismissed is a problem
+// again once it's taken to 100%.
+func (s *Store) unloggedGames(ctx context.Context, userID, entryID int64) ([]UnloggedGame, error) {
+	return queryList(ctx, s.q(ctx), func(r scanner) (UnloggedGame, error) {
+		var g UnloggedGame
+		var last string
+		var complete bool
+		err := r.Scan(&g.ID, &g.Work.Title, &g.Minutes, &last, &complete)
+		g.LastPlayed = parseTS(last)
+		g.fingerprint = fingerprint(strconv.FormatBool(complete))
+		return g, err
+	}, `SELECT e.id, `+shownTitle(ctx, "w")+`, sum(g.minutes), coalesce(max(g.last_played), ''),
+			max(g.achievements > 0 AND g.unlocked >= g.achievements)
+		FROM v_steam_games g
+		JOIN library_entries e ON e.id = g.entry_id
+		JOIN works w ON w.id = e.work_id
+		WHERE g.user_id = ?1 AND (?2 = 0 OR e.id = ?2) AND (g.minutes > 0 OR g.last_played IS NOT NULL OR g.unlocked > 0)
+			AND NOT EXISTS (SELECT 1 FROM passes p WHERE p.entry_id = e.id AND p.deleted_at IS NULL)
+		GROUP BY e.id ORDER BY `+byTitle(ctx, "w")+`, e.id`, userID, entryID)
+}
+
 // healthSplit is the window w of a check's problems made in Go, all
 // (each one's subject and fingerprint from key): the open ones, or those
 // the user dismissed. It counts both.
@@ -418,10 +536,12 @@ func fingerprint(parts ...string) string {
 // healthSubjects are the health_dismissals columns naming each check's
 // subject: the one, or the pair's two.
 var healthSubjects = map[string][2]string{
-	HealthDates:  {"pass_id", ""},
-	HealthCovers: {"entry_id", ""},
-	HealthTwice:  {"entry_id", "other_entry_id"},
-	HealthPeople: {"person_id", "other_person_id"},
+	HealthDates:    {"pass_id", ""},
+	HealthCovers:   {"entry_id", ""},
+	HealthUnmarked: {"entry_id", ""},
+	HealthUnlogged: {"entry_id", ""},
+	HealthTwice:    {"entry_id", "other_entry_id"},
+	HealthPeople:   {"person_id", "other_person_id"},
 }
 
 // DismissHealth records that the problem check finds in a (with b, for
@@ -511,6 +631,22 @@ func (s *Store) healthProblem(ctx context.Context, userID int64, today fuzzy.Dat
 			return nil, "", notFound(err)
 		}
 		return []string{title}, fingerprint(), nil
+	case HealthUnmarked:
+		games, err := s.unmarkedGames(ctx, userID, a)
+		if err != nil {
+			return nil, "", err
+		}
+		if len(games) == 1 {
+			return []string{games[0].Work.Title}, games[0].fingerprint, nil
+		}
+	case HealthUnlogged:
+		games, err := s.unloggedGames(ctx, userID, a)
+		if err != nil {
+			return nil, "", err
+		}
+		if len(games) == 1 {
+			return []string{games[0].Work.Title}, games[0].fingerprint, nil
+		}
 	case HealthTwice:
 		pairs, err := s.samePairs(ctx, userID)
 		if err != nil {

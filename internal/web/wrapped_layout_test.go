@@ -36,7 +36,10 @@ type madeYear struct {
 	titles   []string
 	from, to string
 	more     int
-	rest     bool // episodes, pages, audiobooks and plays too
+	unlocks  []int  // achievements unlocked, a game each
+	perfect  int    // games at 100%
+	rarest   string // the rarest achievement's name
+	rest     bool   // episodes, pages, audiobooks and plays too
 }
 
 func (m madeYear) facts() wrappedFacts {
@@ -98,6 +101,16 @@ func (m madeYear) facts() wrappedFacts {
 	f.Spread = spreadColumns(m.scores)
 	f.TypeScores = []typeScore{{TypeAverage: store.TypeAverage{Type: "show", Average: 8.3}}, {TypeAverage: store.TypeAverage{Type: "movie", Average: 7.7}}}
 
+	for i, n := range m.unlocks {
+		g := store.GameUnlocks{EntryID: int64(i + 1), Title: "Game", N: n, Rare: n / 8}
+		f.Unlocks, f.Unlocked = append(f.Unlocks, g), f.Unlocked+n
+	}
+	if m.rarest != "" {
+		f.Rarest = []achievementRow{{EntryID: 1, Game: m.titles[1], Achievement: store.Achievement{SteamAchievement: store.SteamAchievement{Name: m.rarest, Rarity: 0.8}}}}
+	}
+	for i := range m.perfect {
+		f.Perfect = append(f.Perfect, store.PerfectGame{EntryID: int64(i + 1), Title: "Game", Achievements: 7 * i})
+	}
 	end := func(id int64, title, when string) store.RecentPass {
 		return store.RecentPass{Pass: store.Pass{ID: id, EntryID: id, Finished: fuzzy.Date(when)}, Title: title, Type: "movie"}
 	}
@@ -129,16 +142,19 @@ func madeYears() map[string]wrappedFacts {
 		run: [2]int{20, 28}, every: 2, scores: [10]int{0, 1, 1, 2, 4, 9, 17, 21, 12, 5},
 		people: []store.Companion{together(1, "Alex", 23), together(2, "Riley", 11), together(3, "Sam", 6)},
 		titles: []string{"The Glass Orchard", "Starlight Courier", "A Field Guide to Fog", "Orbit Gardener", "Fado at the Old Depot", "Ninety Lanterns"},
-		from:   "2026-03-08", to: "2026-12-23"}
+		from:   "2026-03-08", to: "2026-12-23", unlocks: []int{46, 40, 34, 27, 21, 17, 12, 9, 6}, perfect: 3, rarest: "Look, No Hands"}
 	sparse := madeYear{types: []store.TypeCount{{Type: "movie", Count: 2}, {Type: "book", Count: 1}}, months: [12]int{2: 1, 10: 2}, hours: 4,
 		run: [2]int{45, 45}, every: 60, scores: [10]int{6: 1, 7: 1, 9: 1}, people: []store.Companion{together(1, "Alex", 1)},
-		titles: []string{"Fog", "Salt Roads"}, from: "2026-03-08", to: "2026-03-09"}
+		titles: []string{"Fog", "Salt Roads"}, from: "2026-03-08", to: "2026-03-09", unlocks: []int{1}, perfect: 1, rarest: "Cast Off"}
 	long := " and the Extraordinarily Long Voyage Home"
 	dense := madeYear{types: types(512, 431, 388, 164, 127, 96, 41, 25), months: [12]int{140, 122, 151, 138, 160, 149, 97, 118, 203, 171, 166, 169}, hours: 2316, more: 1102, rest: true,
 		run: [2]int{4, 46}, every: 1, scores: [10]int{2, 5, 11, 24, 61, 140, 322, 398, 207, 64},
 		people: []store.Companion{together(1, "Maximiliana Featherstonehaugh", 164), together(2, "Bartholomew Wolfeschlegelstein", 97), together(3, "Sam", 88)},
 		titles: []string{"The Glass Orchard" + long, "Starlight Courier" + long, "A Field Guide" + long, "Orbit Gardener" + long, "Fado" + long, "Incomprehensibilities"},
-		from:   "2026-01-01", to: "2026-12-31"}
+		from:   "2026-01-01", to: "2026-12-31", perfect: 50, rarest: "The Very Long Road Home to the Lighthouse at the End of the World"}
+	for i := range 90 {
+		dense.unlocks = append(dense.unlocks, 2+300/(i+1))
+	}
 	out := map[string]wrappedFacts{"busy": busy.facts(), "sparse": sparse.facts(), "dense": dense.facts()}
 	for k, n := range map[string]int{"busy": 3, "dense": 47} {
 		f := out[k]
@@ -187,10 +203,14 @@ func TestWrappedLayout(t *testing.T) {
 						if strings.TrimSpace(a.what) == "" {
 							t.Errorf("%s: an empty line at %.0f, %.0f", at, a.x0, a.y1)
 						}
-						if a.x0 < 4 || a.x1 > 1076 || a.y0 < 4 || a.y1 > 1916 {
+						hand := c.Key == "perfect" && strings.HasPrefix(a.what, "picture") // its last card may run off
+						if !hand && (a.x0 < 4 || a.x1 > 1076 || a.y0 < 4 || a.y1 > 1916) {
 							t.Errorf("%s: %q runs off the card: %.0f, %.0f to %.0f, %.0f", at, a.what, a.x0, a.y0, a.x1, a.y1)
 						}
 						for _, b := range boxes[i+1:] {
+							if hand && strings.HasPrefix(b.what, "picture") {
+								continue
+							}
 							if a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1 {
 								t.Errorf("%s: %q and %q overlap", at, a.what, b.what)
 							}
