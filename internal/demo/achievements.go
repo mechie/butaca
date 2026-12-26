@@ -90,7 +90,7 @@ func (sd *seeder) achievements() {
 	}
 	unlocks := map[int64][]store.SteamUnlock{}
 	var progress []store.SteamProgress
-	for app, list := range demoAchievements() {
+	for app, list := range sd.steamAchievements() {
 		described := make([]store.SteamAchievement, len(list))
 		for i, a := range list {
 			key := fmt.Sprintf("ACH_%02d", i+1)
@@ -121,7 +121,7 @@ func (sd *seeder) achievements() {
 // achievementIcons gives the achievements stand-in icons, but for one
 // that couldn't be had.
 func (sd *seeder) achievementIcons(dir string) error {
-	for app := range demoAchievements() {
+	for app := range sd.steamAchievements() {
 		icons, err := sd.shared.SteamIconsToFetch(sd.ctx, app, 1000)
 		if err != nil {
 			return err

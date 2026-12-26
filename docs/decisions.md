@@ -618,6 +618,33 @@ listened (`docs/research/antennapod.md` has the format).
   2022. A failure or a lower answer never replaces what was read, and one
   whose months don't add up to its year is asked for again.
 
+### Play history (2026-12-24)
+- **Replay and the syncs tell the same play twice, so each month has one
+  source** (`mergeMonths`, `internal/store/play_history.go`), per Steam app.
+  A month that was over when its year's Replay was read is Replay's, unless
+  the game isn't in that Replay at all. Any other is what syncs saw, or
+  Replay's figure plus what syncs saw since it was read, whichever is more;
+  so is a December until January is over, as Steam may still be adding to it.
+  Replay's months are taken as the user's own, though Steam's may start some
+  hours off.
+  Play seen across the start of a month gives Replay's month its share first.
+  Sessions are only shown where the minutes are Replay's.
+- **"Before 2022" is Steam's total less the months**, from an hour up. It
+  says so only when every month since is known (`PlayRecord.Complete`) and
+  the game was out by then; else it's "Undated": until a year's Replay is
+  out, what was played that year before syncs began is in there too.
+  It goes with days or months: a game with neither has no history, only the
+  hours of its playthroughs.
+- **Skipped play is left out** of days, months and total.
+- **A day is the one the game was last played on**; syncs over 36 hours
+  apart make one pale block of all the days between, which takes in any
+  other play on them.
+- **Fewer than 3 days or months is a list, from 3 a chart** of up to 42
+  days back from the last play, or of a row per year. Every year has one
+  scale; after 5 rows the rest fold, unless it's only one. Rejected: a
+  shaded square per month (relies on colour alone), one folded line for all
+  years (bars too thin to tap).
+
 ### Service (2026-12-24)
 - **Service is the store or launcher, platform the device**: Steam on PC,
   the eShop on Switch. Services are a fixed list (`store.Services`), as the sync

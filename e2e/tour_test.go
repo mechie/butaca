@@ -102,7 +102,7 @@ var tourEntries = []string{
 	"Starfall Saga, Vol. 1", "Ga to Rantan", "Orbit Gardener", "Lantern Market", "Field Notes Radio",
 	"The Tidepool Hour", "Paper Kites in Spring", "Harbour Masters", "Harbour Masters: Storm Season",
 	"Velvet Tide", "Small Hours", "Museum of Small Things", "The Unfinished Map", "Winter in the Valley", "Clockwork Moon",
-	"Moonlit Relay", "Endless Pastures",
+	"Moonlit Relay", "Endless Pastures", "Midnight Freight", "Salt Road",
 }
 
 // tourDone are demo titles under way whose done sheet the tour visits
