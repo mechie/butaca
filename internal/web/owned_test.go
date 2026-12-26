@@ -108,10 +108,28 @@ func TestOwnedForm(t *testing.T) {
 	page := r.get("/entries/" + r.id(steam))
 	contains(t, "on Steam", page, `value="steam" checked disabled>`, "<small>From Steam</small>", `name="was" value="{&#34;platform&#34;:[&#34;&#34;]}"`)
 
+	// Refused, it stays ticked, though a browser doesn't send it.
+	w := r.req(http.MethodPost, "/entries/"+r.id(steam)+"/owned", form("store", "corner shop"))
+	contains(t, "refused", w.Body.String(), `value="steam" checked disabled>`, `value="gog">`)
+
 	film, err := r.st.AddEntry(ctx, r.u, store.NewEntry{Type: "movie", Title: "Northbound"})
 	r.do(err)
 	if strings.Contains(r.get("/entries/"+r.id(film)), `data-hook="owned"`) {
 		t.Error("a film asks where it's owned")
+	}
+	if w := r.req(http.MethodPost, "/entries/"+r.id(film)+"/owned", form("store", "gog")); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("a film owned: %d", w.Code)
+	}
+}
+
+func TestOwnedEdit(t *testing.T) {
+	t.Parallel()
+	const was = `{"store":["physical"],"platform":["Switch"]}`
+	if e := ownedEdit(form("store", "physical", "was", was)); e.Platform != nil || len(e.Add)+len(e.Remove) != 0 {
+		t.Errorf("no console sent: %+v", e)
+	}
+	if e := ownedEdit(form("store", "physical", "platform", "", "was", was)); e.Platform == nil || *e.Platform != "" {
+		t.Errorf("the console cleared: %+v", e)
 	}
 }
 
@@ -151,7 +169,8 @@ func TestStartsOnOwned(t *testing.T) {
 	if page := start(none, "/start"); strings.Contains(page, `class="group"`) || !strings.Contains(page, `name="service" value="" checked>`) {
 		t.Error("owned nowhere: the stores are in groups, or one is picked")
 	}
-	contains(t, "a disc", start(disc, "/start"), `value="physical" checked>`, `value="Switch"`)
+	contains(t, "a disc", start(disc, "/start"), `value="physical" checked>`, `name="platform" value="Switch"`)
+	contains(t, "a disc, on a console given", start(disc, "/start?platform=PS5"), `value="physical" checked>`, `name="platform" value="PS5"`)
 }
 
 func TestStartsOn(t *testing.T) {
@@ -311,6 +330,11 @@ func TestAssistantSetOwned(t *testing.T) {
 	rig.ok("set_owned", `{"store":"physical","platform":"Switch","entry_ids":["`+key(twin)+`"]}`, "already owned")
 	rig.ok("set_owned", `{"store":"physical","entry_ids":["`+key(twin)+`"]}`, "already owned")
 	rig.ok("set_owned", `{"store":"physical","platform":"PS5","entry_ids":["`+key(twin)+`"]}`, "Platform: PS5")
+
+	// The first in the library, by its id with another by title; and as
+	// many as may be.
+	rig.ok("set_owned", `{"store":"gog","titles":["Tidebound"],"entry_ids":["`+key(keep)+`"]}`, "Marked 2 games as owned on GOG")
+	rig.ok("set_owned", `{"store":"gog","titles":["x"`+strings.Repeat(`,"x"`, 199)+`]}`, "not in the library: x")
 
 	film, err := rig.st.AddEntry(ctx, rig.u.ID, store.NewEntry{Type: "movie", Title: "Northbound"})
 	if err != nil {

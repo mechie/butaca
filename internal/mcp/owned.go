@@ -32,14 +32,15 @@ func ownedArg(on []string) (string, error) {
 }
 
 // ownedOn is where the user owns each of the entries owned anywhere:
-// "gog, steam".
+// "gog, steam". A physical copy's console is the one the user said, else
+// a playthrough's, as on its page.
 func (l *Library) ownedOn(ctx context.Context, entries []string) (map[string]string, error) {
 	ids, err := json.Marshal(entries)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := scan[struct{ EntryID, Service, Platform string }](ctx, l.DB, `
-		SELECT entry_id, service, max(platform) AS platform FROM v_owned
+		SELECT entry_id, service, CASE WHEN max(via = 'hand') THEN max(CASE via WHEN 'hand' THEN platform END) ELSE min(platform) END AS platform FROM v_owned
 		WHERE user_id = ? AND entry_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) GROUP BY entry_id, service ORDER BY entry_id, service`, l.User.ID, string(ids))
 	if err != nil {
 		return nil, err

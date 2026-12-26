@@ -215,7 +215,7 @@ var features = []struct{ name, query string }{
 	{"a game owned nowhere", `SELECT count(*) FROM v_library l WHERE type = 'game' AND entry_id NOT IN (SELECT entry_id FROM v_owned)`},
 	{"playthroughs with no store, of a game owned on one and of one on several", `SELECT count(DISTINCT n) > 1 FROM (SELECT min(2, count(DISTINCT o.service)) AS n
 		FROM v_passes p JOIN v_owned o ON o.entry_id = p.entry_id WHERE p.service IS NULL GROUP BY p.id)`},
-	{"an assistant's action on several games", `SELECT count(*) FROM agent_actions WHERE tool = 'set_owned'`},
+	{"an assistant's action on several games", `SELECT count(*) FROM agent_actions WHERE tool = 'set_owned' AND count > 1`},
 	{"a game over 50 hours", `SELECT count(*) FROM v_passes WHERE hours > 50`},
 	{"companions", `SELECT count(*) FROM pass_people`},
 	{"a live event still to go to", `SELECT count(*) FROM v_library WHERE type = 'live_event' AND in_backlog AND pass_count = 0`},

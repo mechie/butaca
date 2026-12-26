@@ -80,7 +80,7 @@ func (s *Store) storeless(ctx context.Context, userID int64) ([]StorelessPass, e
 		WHERE p.user_id = ?1 AND w.type = 'game' AND p.service IS NULL
 			AND p.entry_id IN (SELECT entry_id FROM v_owned WHERE user_id = ?1)
 		ORDER BY `+byTitle(ctx, "w")+`, p.entry_id, p.id`, userID)
-	if err != nil || len(rows) == 0 {
+	if err != nil {
 		return nil, err
 	}
 	var entries []int64

@@ -73,13 +73,11 @@ func (l *Library) searchLibrary(ctx context.Context, raw json.RawMessage) (strin
 	if a.MaxMinutes > 0 {
 		add("w.minutes <= ?", a.MaxMinutes)
 	}
-	if len(a.OwnedOn) > 0 {
-		on, err := ownedArg(a.OwnedOn)
-		if err != nil {
-			return "", err
-		}
-		add(ownedWhere, on, l.User.ID, on, on, l.User.ID)
+	on, err := ownedArg(a.OwnedOn)
+	if err != nil {
+		return "", err
 	}
+	add(ownedWhere, on, l.User.ID, on, on, l.User.ID)
 	order := "l.score DESC NULLS LAST, " + l.title() + " COLLATE NOCASE, l.entry_id"
 	switch a.Sort {
 	case "title":

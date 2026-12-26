@@ -9,7 +9,8 @@ func TestOwnedOn(t *testing.T) {
 	t.Parallel()
 	_, d := seededWith(t, `
 		INSERT INTO entry_owned (entry_id, service, state, platform) VALUES
-			(16, 'gog', 'owned', NULL), (16, 'physical', 'owned', 'Switch'), (4, 'epic', 'owned', NULL);
+			(16, 'gog', 'owned', NULL), (16, 'physical', 'owned', 'Switch'), (4, 'epic', 'owned', NULL), (15, 'physical', 'not_owned', NULL);
+		INSERT INTO passes (entry_id, status, service, platform) VALUES (16, 'done', 'physical', 'PS5');
 		INSERT INTO entry_owned (entry_id, service, state) SELECT id, 'itch', 'owned' FROM library_entries WHERE user_id = 2 LIMIT 1`)
 	l := library(t, d, "alex@example.com")
 	entries := func(tool, args string) string {
@@ -46,6 +47,9 @@ func TestOwnedOn(t *testing.T) {
 		}
 	}
 	wantLines(t, call(t, l, "entry", `{"id":"16"}`, false), "owned on: gog, physical (Switch)")
+	// Its playthroughs' console, where the user hasn't said.
+	_, d2 := seededWith(t, `INSERT INTO passes (entry_id, status, service, platform) VALUES (15, 'done', 'physical', 'PS5'), (15, 'done', 'physical', NULL)`)
+	wantLines(t, call(t, library(t, d2, "alex@example.com"), "entry", `{"id":"15"}`, false), "owned on: physical (PS5)")
 	if got := call(t, l, "entry", `{"id":"15"}`, false); strings.Contains(got, "owned on") {
 		t.Errorf("owned nowhere: %s", got)
 	}

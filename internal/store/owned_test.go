@@ -283,7 +283,9 @@ func TestStorelessPasses(t *testing.T) {
 	theirs := game(other, "A", "", "", "gog")
 
 	today := fuzzy.Date("2026-03-01")
-	must[[]string](t)(s.DismissHealth(ctx, u, today, HealthNoStore, no, 0))
+	if names := must[[]string](t)(s.DismissHealth(ctx, u, today, HealthNoStore, no, 0)); !slices.Equal(names, []string{"D"}) {
+		t.Errorf("dismissed %q", names)
+	}
 	list, n, fill, err := s.StorelessPasses(ctx, u, false, Window{})
 	check(t, err)
 	var got []string
@@ -310,7 +312,12 @@ func TestStorelessPasses(t *testing.T) {
 			t.Errorf("%d on %s: %v", x.pass, x.service, err)
 		}
 	}
+	var before int64
+	check(t, s.DB.QueryRowContext(ctx, `SELECT max(id) FROM change_log`).Scan(&before))
 	done := must[Changed](t)(s.FillStores(ctx, u))
+	if done.From != before+1 || done.To <= before {
+		t.Errorf("changes %d to %d, after %d", done.From, done.To, before)
+	}
 	service := func(pass int64) string { return must[Pass](t)(s.Pass(ctx, u, pass)).Service }
 	if done.Entries != 2 || service(one) != "gog" || service(disc) != "physical" || service(two) != "" || service(no) != "" {
 		t.Errorf("filled in %+v: %q, %q, %q, %q", done, service(one), service(disc), service(two), service(no))
@@ -322,8 +329,41 @@ func TestStorelessPasses(t *testing.T) {
 	if service(one) != "" || service(disc) != "" {
 		t.Error("not undone")
 	}
+	check(t, s.FillStore(ctx, u, one, "gog"))
 	check(t, s.FillStore(ctx, u, two, "epic"))
-	if service(two) != "epic" {
-		t.Errorf("filled in %q", service(two))
+	if service(one) != "gog" || service(two) != "epic" {
+		t.Errorf("filled in %q and %q", service(one), service(two))
 	}
+}
+
+// A physical copy's console is the one the user said, else a
+// playthrough's.
+func TestOwnedConsole(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	id := ownGame(t, s, u, "A", "")
+	must[int64](t)(s.AddPass(ctx, u, id, PassInput{Status: "done", Service: ServicePhysical, Platform: "Switch"}))
+	console := func(want string) {
+		t.Helper()
+		if o := must[[]Owned](t)(s.OwnedOn(ctx, u, id)); len(o) != 1 || o[0].Platform != want {
+			t.Errorf("owned %+v, want on %s", o, want)
+		}
+	}
+	console("Switch")
+	ps5 := "PS5"
+	check(t, s.SetOwned(ctx, u, id, OwnedEdit{Add: []string{ServicePhysical}, Platform: &ps5}))
+	console("PS5")
+}
+
+// Once a playthrough is on Steam, the play that waited goes to it.
+func TestFillStoreTakesPlay(t *testing.T) {
+	t.Parallel()
+	c := newPlayClock(t, 6000)
+	p := c.log(PassInput{Status: "in_progress", Hours: 5})
+	c.plays(45, time.Hour)
+	c.want("on no store", "mark 45", map[int64]int64{p: 300})
+	check(t, c.onClock(func() error { return c.s.FillStore(c.ctx, c.u, p, ServiceSteam) }))
+	c.want("on Steam", "", map[int64]int64{p: 345})
 }
