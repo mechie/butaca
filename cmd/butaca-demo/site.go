@@ -80,10 +80,12 @@ type landingNote struct {
 
 var landingNotes = []landingNote{
 	{1, 450, 256, "site.note1.alt", "site.note1.caption"},
-	{2, 327, 182, "site.note2.alt", "site.note2.caption"},
-	{3, 450, 203, "site.note3.alt", "site.note3.caption"},
+	{2, 400, 190, "site.note2.alt", "site.note2.caption"},
+	{3, 450, 216, "site.note3.alt", "site.note3.caption"},
 	{4, 450, 349, "site.note4.alt", "site.note4.caption"},
-	{5, 840, 265, "site.note5.alt", "site.note5.caption"},
+	{5, 848, 600, "site.note5.alt", "site.note5.caption"},
+	{6, 840, 299, "site.note6.alt", "site.note6.caption"},
+	{7, 840, 287, "site.note7.alt", "site.note7.caption"},
 }
 
 // writeLanding writes the landing page in each language, and its pictures,

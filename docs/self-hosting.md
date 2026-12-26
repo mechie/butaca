@@ -46,7 +46,7 @@ The main variables:
 | `COMICVINE_API_KEY` |  | ComicVine API key. Enables comics search via ComicVine. |
 | `PODCASTINDEX_API_KEY`, `PODCASTINDEX_API_SECRET` |  | PodcastIndex API key. Enables podcast search via Podcast Index. |
 | `BGG_TOKEN` |  | BoardGameGeek application token. Enables board game search via BGG. |
-| `STEAM_API_KEY` |  | Steam API key. Enables Steam sync for users that set their SteamID. |
+| `STEAM_API_KEY` |  | Steam API key. Enables Steam sync for users that set their SteamID. Profile game details must be public. |
 | `BUTACA_MCP_ADDR` |  | `unix:/path` of remote MCP's public socket. Enables the remote MCP. |
 | `BUTACA_MCP_URL` |  | Remote MCP's public origin, usually `https://butaca-mcp.<tailnet>.ts.net` (the Funnel sidecar's name). Required with `BUTACA_MCP_ADDR`. |
 | `BUTACA_APP_URL` |  | The app's tailnet origin, usually `https://butaca.<tailnet>.ts.net`. Required with `BUTACA_MCP_ADDR`, and must differ from `BUTACA_MCP_URL`. |
