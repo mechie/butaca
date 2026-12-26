@@ -138,7 +138,7 @@ func (s *server) steamTrack(w http.ResponseWriter, r *http.Request) {
 	}
 	entryID := g.EntryID
 	if entryID == 0 {
-		if entryID, ok = s.addSteamGame(w, r, app, g.IGDBID, store.NewEntry{Title: g.Name, Backlog: then == afterBacklog}); !ok {
+		if entryID, ok = s.addSteamGame(w, r, app, g.IGDBID, g.CoverURL, store.NewEntry{Title: g.Name, Backlog: then == afterBacklog}); !ok {
 			return
 		}
 	}

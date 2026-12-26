@@ -44,8 +44,9 @@ type PlayRecord struct {
 	Replay    []SteamMonth  // oldest first
 	// ReplayRead is when each year's Replay was last read, of those that were.
 	ReplayRead map[int]time.Time
-	// RecordedFrom is when the account's play was surely being recorded:
-	// the first stretch of any game. Zero: none yet.
+	// RecordedFrom is when the game's play was surely being recorded: the
+	// account's first stretch of any game, or since old play of this one
+	// last turned up. Zero: none yet.
 	RecordedFrom time.Time
 	Unlocks      []time.Time // the achievements', oldest first
 }
@@ -55,8 +56,16 @@ type PlayRecord struct {
 func (s *Store) PlayRecord(ctx context.Context, userID, entryID int64) (PlayRecord, error) {
 	rec := PlayRecord{ReplayRead: map[int]time.Time{}}
 	q := s.q(ctx)
-	games, err := queryList(ctx, q, func(r scanner) (g [2]int64, err error) { return g, r.Scan(&g[0], &g[1]) },
-		`SELECT app_id, coalesce(igdb_id, 0) FROM steam_games WHERE user_id = ?`, userID)
+	type game struct {
+		app, igdb  int64
+		unrecorded time.Time
+	}
+	games, err := queryList(ctx, q, func(r scanner) (g game, err error) {
+		var at string
+		err = r.Scan(&g.app, &g.igdb, &at)
+		g.unrecorded = parseTS(at)
+		return g, err
+	}, `SELECT app_id, coalesce(igdb_id, 0), coalesce(unrecorded_at, '') FROM steam_games WHERE user_id = ?`, userID)
 	if err != nil || len(games) == 0 {
 		return rec, err
 	}
@@ -66,8 +75,8 @@ func (s *Store) PlayRecord(ctx context.Context, userID, entryID int64) (PlayReco
 	}
 	apps := map[int64]bool{}
 	for _, g := range games {
-		if links.entry(g[0], g[1]) == entryID {
-			apps[g[0]] = true
+		if links.entry(g.app, g.igdb) == entryID {
+			apps[g.app] = true
 		}
 	}
 	if len(apps) == 0 {
@@ -121,6 +130,11 @@ func (s *Store) PlayRecord(ctx context.Context, userID, entryID int64) (PlayReco
 		return rec, err
 	}
 	rec.RecordedFrom = parseTS(from)
+	for _, g := range games {
+		if apps[g.app] && g.unrecorded.After(rec.RecordedFrom) {
+			rec.RecordedFrom = g.unrecorded
+		}
+	}
 
 	progress, err := s.EntryProgress(ctx, userID, entryID)
 	if err != nil {

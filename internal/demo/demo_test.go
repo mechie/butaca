@@ -336,6 +336,8 @@ var features = []struct{ name, query string }{
 		WHERE aw.external_ids ->> '$.tmdb' IS NOT NULL`},
 	{"a Steam playthrough with no hours", `SELECT count(*) FROM steam_games g JOIN works w ON w.external_ids ->> '$.steam' = g.app_id JOIN library_entries e ON e.work_id = w.id
 		JOIN passes p ON p.entry_id = e.id WHERE g.minutes > 0 AND p.status = 'done' AND p.hours IS NULL AND p.started IS NULL`},
+	{"a game in progress not played for months", `SELECT count(*) FROM steam_games g JOIN works w ON w.external_ids ->> '$.steam' = g.app_id JOIN library_entries e ON e.work_id = w.id
+		JOIN passes p ON p.entry_id = e.id WHERE p.status = 'in_progress' AND julianday('now') - julianday(g.last_played) > 62`},
 	{"a finished game with a long break", `SELECT count(*) FROM (SELECT month, lag(month) OVER (PARTITION BY app_id ORDER BY month) AS before FROM steam_months WHERE app_id = 3910017)
 		WHERE julianday(month || '-01') - julianday(before || '-01') > 210`},
 	{"a problem the user said isn't one", `SELECT count(*) FROM health_dismissals WHERE deleted_at IS NULL`},

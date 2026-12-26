@@ -638,7 +638,7 @@ func TestMedalOnCards(t *testing.T) {
 		if _, err := s.AddPass(ctx, u, e, PassInput{Status: "paused", Started: "2021-05-01"}); err != nil {
 			t.Fatal(err)
 		}
-		list, err := s.Stalled(ctx, u, 2025)
+		list, err := s.Stalled(ctx, u, stalledNow.AddDate(5, 0, 0))
 		i := slices.IndexFunc(list, func(x StalledPass) bool { return x.EntryID == e })
 		if err != nil || i < 0 || list[i].Medal != want {
 			t.Errorf("app %d stalled %+v, %v", app, list, err)

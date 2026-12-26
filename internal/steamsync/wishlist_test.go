@@ -26,6 +26,9 @@ func (f *fakeSteam) StoreItems(_ context.Context, apps []int64) ([]steam.StoreIt
 			out = append(out, it)
 		}
 	}
+	if len(f.itemsAsked) <= f.itemsBefore {
+		return out, nil
+	}
 	return out, f.itemsErr
 }
 
@@ -69,7 +72,8 @@ func TestWishlistSync(t *testing.T) {
 	fi.known[102] = igdb.SteamGame{ID: 7102, Name: "Moth Hotel", Release: "2027", Quarter: 2}
 	fi.known[103] = igdb.SteamGame{ID: 7103, Name: "Glass Orchard"}
 	fs.items = []steam.StoreItem{
-		{AppID: 103, Name: "Glass Orchard (Steam)", Coming: true},
+		{AppID: 101, Cover: imageBase + "other.jpg"},
+		{AppID: 103, Name: "Glass Orchard (Steam)", Coming: true, Cover: imageBase + "good.jpg"},
 		{AppID: 104, Name: "Tin Whistle", Release: "2027-01-15", Coming: true},
 	}
 
@@ -87,13 +91,14 @@ func TestWishlistSync(t *testing.T) {
 	if got := wishNames(l.Coming); !slices.Equal(got, []string{"Tin Whistle", "Moth Hotel", "Glass Orchard"}) || l.Coming[1].Quarter != 2 {
 		t.Errorf("coming %v", l.Coming)
 	}
-	// Steam's store is asked only about what IGDB can't say.
-	if len(fs.itemsAsked) != 1 || !slices.Equal(fs.itemsAsked[0], []int64{103, 104}) {
+	// Steam's store is asked only about what IGDB can't say, after the
+	// owned game with no cover.
+	if len(fs.itemsAsked) != 2 || !slices.Equal(fs.itemsAsked[1], []int64{102, 103, 104}) {
 		t.Errorf("store asked about %v", fs.itemsAsked)
 	}
 	todo, err := s.Store.SteamWishCoversToFetch(ctx, u, "76561190000000001")
 	fatal(err)
-	if len(todo) != 1 || todo[0].AppID != 101 {
+	if !slices.Equal(todo, []store.SteamCover{{AppID: 101, URL: imageBase + "good.jpg"}, {AppID: 103, URL: imageBase + "good.jpg"}}) {
 		t.Errorf("covers to fetch %v", todo)
 	}
 
@@ -101,7 +106,7 @@ func TestWishlistSync(t *testing.T) {
 	asked := len(fi.asked)
 	now = now.Add(Every)
 	sync()
-	if len(fi.asked) != asked || len(fs.itemsAsked) != 1 || fs.wishCalls != 2 {
+	if len(fi.asked) != asked || len(fs.itemsAsked) != 2 || fs.wishCalls != 2 {
 		t.Errorf("asked again: IGDB %d times, the store %d, the wishlist %d", len(fi.asked)-asked, len(fs.itemsAsked), fs.wishCalls)
 	}
 
@@ -109,7 +114,7 @@ func TestWishlistSync(t *testing.T) {
 	// a game, a failure and an empty wishlist all leave what's known.
 	now = now.Add(24 * time.Hour)
 	fi.known[102] = igdb.SteamGame{ID: 7102, Name: "Moth Hotel", Release: "2028"}
-	fs.items = fs.items[:1]
+	fs.items = fs.items[:2]
 	sync()
 	if last := fi.asked[len(fi.asked)-1]; !slices.Equal(last, []int64{102, 103, 104}) {
 		t.Errorf("asked again about %v", last)
@@ -137,14 +142,17 @@ func TestWishlistSync(t *testing.T) {
 	check("Steam's store down")
 	// What IGDB knows is saved all the same, and the rest asked again.
 	fs.wishes = append(fs.wishes, steam.Wish{AppID: 106}, steam.Wish{AppID: 107})
-	fi.known[107] = igdb.SteamGame{ID: 7107, Name: "Undated Fern"}
+	fi.known[107] = igdb.SteamGame{ID: 7107, Name: "Undated Fern", CoverURL: imageBase + "good.jpg"}
 	fi.known[106] = igdb.SteamGame{ID: 7106, Name: "Fern Relay", Release: "2023"}
 	sync()
 	if got := wishNames(list().Offered); !slices.Contains(got, "Fern Relay") || !slices.Contains(got, "Undated Fern") {
 		t.Errorf("the store down, IGDB's game: offered %v", got)
 	}
-	if apps, err := s.Store.SteamWishesToAsk(ctx, u, "76561190000000001", now); err != nil || !slices.Contains(apps, 104) || slices.Contains(apps, 106) || !slices.Contains(apps, 107) {
+	if apps, err := s.Store.SteamWishesToAsk(ctx, u, "76561190000000001", now); err != nil || !slices.Contains(apps, 104) || !slices.Contains(apps, 106) || !slices.Contains(apps, 107) {
 		t.Errorf("left to ask about: %v, %v", apps, err)
+	}
+	if last := fs.itemsAsked[len(fs.itemsAsked)-1]; !slices.Contains(last, 107) || slices.Contains(last, 101) {
+		t.Errorf("a cover and no date: the store asked about %v", last)
 	}
 	// So is what it said before failing.
 	fi.err, fs.itemsErr = errors.New("down"), nil
@@ -179,7 +187,7 @@ func TestWishlistSync(t *testing.T) {
 
 	runAll(t, r)
 	for _, g := range list().Offered {
-		if (g.Cover != "") != (g.AppID == 101) {
+		if (g.Cover != "") != slices.Contains([]int64{101, 103, 107}, g.AppID) {
 			t.Errorf("%s has the cover %q", g.Name, g.Cover)
 		}
 	}
@@ -202,6 +210,10 @@ func TestWishDetailsBatches(t *testing.T) {
 	if len(fs.itemsAsked) != 2 || len(fs.itemsAsked[0]) != steam.MaxStoreApps || len(fs.itemsAsked[1]) != 1 {
 		t.Errorf("%d calls", len(fs.itemsAsked))
 	}
+	fs.itemsAsked, fs.itemsBefore, fs.itemsErr = nil, 1, errors.New("down")
+	if _, left, err := s.wishDetails(t.Context(), apps); err == nil || !slices.Equal(left, apps[steam.MaxStoreApps:]) {
+		t.Errorf("the second call failing: left %v, %v", left, err)
+	}
 }
 
 func TestWishlistCover(t *testing.T) {
@@ -221,7 +233,7 @@ func TestWishlistCover(t *testing.T) {
 	}
 	j := coverJob{UserID: u, AppID: 101, Wishlist: account}
 	for _, c := range []struct{ file, replaced string }{{"a.jpg", ""}, {"b.jpg", "a.jpg"}} {
-		if old, err := s.setCover(ctx, j, c.file); err != nil || old != c.replaced {
+		if old, err := s.setCover(ctx, j, "x", c.file); err != nil || old != c.replaced {
 			t.Errorf("%s replaced %q, %v", c.file, old, err)
 		}
 		if g, err := s.Store.SteamWish(ctx, u, 101); err != nil || g.Cover != c.file {
@@ -231,7 +243,31 @@ func TestWishlistCover(t *testing.T) {
 			t.Errorf("%s can't be seen: %v", c.file, err)
 		}
 	}
-	if _, err := s.setCover(ctx, coverJob{UserID: u, AppID: 101}, "c.jpg"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := s.setCover(ctx, coverJob{UserID: u, AppID: 101}, "x", "c.jpg"); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("an owned game's cover: %v", err)
+	}
+}
+
+// An answer cut short is an error, and what it did say is kept.
+func TestWishlistCutShort(t *testing.T) {
+	t.Parallel()
+	s, fs, fi, _, u := setup(t)
+	ctx := t.Context()
+	const account = "76561190000000001"
+	if err := errors.Join(s.Store.SetSteamID(ctx, u, account), s.Store.SetSteamWishlist(ctx, u, true)); err != nil {
+		t.Fatal(err)
+	}
+	fs.wishes = []steam.Wish{{AppID: 30}}
+	fi.known[30] = igdb.SteamGame{ID: 7030, Name: "Fern", CoverURL: imageBase + "good.jpg"}
+	fi.err = errors.New("down")
+	if err := s.wishlist(ctx, u, account, time.Now()); !errors.Is(err, fi.err) {
+		t.Errorf("cut short: %v", err)
+	}
+	if g, err := s.Store.SteamWish(ctx, u, 30); err != nil || g.Name != "Fern" {
+		t.Errorf("kept %+v, %v", g, err)
+	}
+	fi.err = nil
+	if err := s.wishlist(ctx, u, account, time.Now()); err != nil {
+		t.Errorf("answered: %v", err)
 	}
 }

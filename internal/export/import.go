@@ -53,7 +53,7 @@ var userSettings = []string{"locale", "theme", "steam_id", "steam_wishlist"}
 
 // steamAccount are the columns of steam_games about the account they were
 // read for, which SetSteamID clears for another.
-var steamAccount = []string{"minutes", "last_played", "counted", "counted_at", "achievements", "unlocked", "unlocks_for", "undated_at"}
+var steamAccount = []string{"minutes", "last_played", "counted", "counted_at", "unrecorded_at", "achievements", "unlocked", "unlocks_for", "undated_at"}
 
 // playtimeSchema is the first schema whose exports say how much of a Steam
 // game's play is recorded.

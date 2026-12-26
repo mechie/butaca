@@ -622,9 +622,9 @@ svg.source { width: 24px; height: 24px; flex: none; fill: currentColor; }
 .ph-plot .b, .ph-plot .lump { fill: var(--c-game); }
 .ph-plot .lump { opacity: 0.45; }
 .ph-plot .base { fill: var(--line-strong); }
-.ph-row, .ph-card .ph-year > summary { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) 3rem 18px; gap: 0 10px; align-items: center; margin: 0; }
+.ph-row, .ph-card .ph-year > summary { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) 3rem 18px; gap: 0 10px; align-items: center; margin: 0; }
 .ph-card .ph-year > summary { min-height: 44px; }
-.ph-year .y { font-weight: 600; font-variant-numeric: tabular-nums; }
+.ph-year .y { white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ph-card .h { text-align: right; white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ph-year .n { display: none; color: var(--muted); font-size: 0.8125rem; text-align: right; }
 .ph-letters { color: var(--muted); font-size: 0.6875rem; margin-top: var(--s-1); }
@@ -639,7 +639,7 @@ svg.source { width: 24px; height: 24px; flex: none; fill: currentColor; }
 .ph-list li > :last-child { text-align: right; color: var(--muted); font-size: 0.8125rem; }
 .ph-list b { font-weight: 400; white-space: nowrap; }
 .ph-card > section > .ph-list > li:first-child { border-top: 0; }
-.ph-year .ph-list { margin: 0 0 var(--s-2); padding-left: calc(2.25rem + 10px); }
+.ph-year .ph-list { margin: 0 0 var(--s-2); padding-left: calc(2.5rem + 10px); }
 .ph-year .ph-list li { grid-template-columns: 2.25rem auto minmax(0, 1fr); padding: 8px 0; }
 .ph-days .ph-list { margin-top: var(--s-2); }
 .ph-more { padding-top: var(--s-3); border-top: 1px solid var(--line); text-align: center; }
@@ -657,7 +657,7 @@ svg.source { width: 24px; height: 24px; flex: none; fill: currentColor; }
 @media (min-width: 60rem) {
   .ph-card.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-7); align-items: start; }
   .ph-card.two > section + section { margin: 0; padding: 0; border: 0; }
-  .ph-card.wide :is(.ph-row, .ph-year > summary) { grid-template-columns: 2.25rem minmax(0, 30rem) 1fr 3rem 18px; }
+  .ph-card.wide :is(.ph-row, .ph-year > summary) { grid-template-columns: 2.5rem minmax(0, 30rem) 1fr 3rem 18px; }
   .ph-card.wide .ph-year .n { display: block; }
   .ph-card.wide :is(.ph-gap > span, .ph-rest > span:first-child) { grid-column: 1 / 4; }
 }

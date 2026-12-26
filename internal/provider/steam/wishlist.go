@@ -68,9 +68,13 @@ type StoreItem struct {
 	Release fuzzy.Date // as precise as it's announced; "": not said
 	Quarter int        // of Release's year, when that's as much as is said; else 0
 	Coming  bool       // not out yet
+	Cover   string     // the URL of its library cover, 600 by 900; "": none
 }
 
-// StoreItems returns the names and release dates of up to MaxStoreApps
+// CoverHost serves the store's pictures.
+const CoverHost = "shared.akamai.steamstatic.com"
+
+// StoreItems returns the names, release dates and covers of up to MaxStoreApps
 // games; those the store won't show are missing. It needs no key.
 // Undocumented by Valve (docs/research/providers.md).
 func (a *API) StoreItems(ctx context.Context, apps []int64) ([]StoreItem, error) {
@@ -87,7 +91,7 @@ func (a *API) StoreItems(ctx context.Context, apps []int64) ([]StoreItem, error)
 	input, err := json.Marshal(map[string]any{
 		"ids":          ids,
 		"context":      map[string]string{"language": "english", "country_code": "US"},
-		"data_request": map[string]bool{"include_release": true},
+		"data_request": map[string]bool{"include_release": true, "include_assets": true},
 	})
 	if err != nil {
 		return nil, err
@@ -102,6 +106,10 @@ func (a *API) StoreItems(ctx context.Context, apps []int64) ([]StoreItem, error)
 					Coming  bool   `json:"is_coming_soon"`
 					Display string `json:"coming_soon_display"`
 				} `json:"release"`
+				Assets struct {
+					Format string `json:"asset_url_format"`
+					Cover  string `json:"library_capsule_2x"`
+				} `json:"assets"`
 			} `json:"store_items"`
 		} `json:"response"`
 	}
@@ -115,6 +123,9 @@ func (a *API) StoreItems(ctx context.Context, apps []int64) ([]StoreItem, error)
 			continue
 		}
 		it := StoreItem{AppID: x.AppID, Name: name, Coming: x.Release.Coming}
+		if path, ok := strings.CutSuffix(strings.Split(x.Assets.Format, "?")[0], "${FILENAME}"); ok && x.Assets.Cover != "" {
+			it.Cover = "https://" + CoverHost + "/store_item_assets/" + path + x.Assets.Cover
+		}
 		if at := time.Unix(x.Release.At, 0).UTC(); x.Release.At > 0 {
 			it.Release, it.Quarter = released(at, x.Release.Coming, x.Release.Display)
 		}

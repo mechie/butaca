@@ -108,8 +108,13 @@
       <span class="row-main">
         {{template "row_title" .}}
         <span class="meta">{{typ .Type}}{{with .Season}} · {{.}}{{end}}</span>
-        <span class="meta"><span class="status status-{{.Status}}">{{status .Status}}</span> · {{t "stats.last_touched" .LastYear}}</span>
+        <span class="meta"><span class="status status-{{.Status}}">{{status .Status}}</span> · {{if .LastPlayed.IsZero}}{{t "stats.last_touched" .LastYear}}{{else}}{{t "steam.last_played" (date .LastDay)}}{{end}}</span>
       </span>
+      <form class="trail" method="post" action="/passes/{{pid .PassID}}/status">
+        <input type="hidden" name="back" value="/stats/all{{if eq (len $d.Stalled) $d.StalledAll}}?stalled=all{{end}}#stalled">
+        {{if eq .Status "paused"}}<button class="small" name="status" value="in_progress">{{t "action.resume"}}</button>
+        {{else}}<button class="small" name="status" value="paused">{{t "action.pause"}}</button>{{end}}
+      </form>
     </li>
     {{- end}}
   </ul>

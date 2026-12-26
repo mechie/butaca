@@ -387,7 +387,8 @@ func TestLiveSteamWishlist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(items) != 1 || items[0].AppID != 620 || items[0].Name == "" || items[0].Release.Precision() != fuzzy.Day || items[0].Coming {
+	if len(items) != 1 || items[0].AppID != 620 || items[0].Name == "" || items[0].Release.Precision() != fuzzy.Day || items[0].Coming ||
+		items[0].Cover == "" {
 		t.Error("the store's answer about 620 has changed")
 	}
 	// Some of what isn't out has a date; of a few, maybe none.

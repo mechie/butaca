@@ -83,6 +83,8 @@ type PassInput struct {
 	// KeepCompanions leaves the pass's people as they are; Companions
 	// is then unused (an edit that doesn't name them).
 	KeepCompanions bool
+	// Today is the user's day, for a pass put back in progress; "": UTC's.
+	Today fuzzy.Date
 }
 
 // detailsPatch is a JSON merge patch for passes.details: set fields are
@@ -243,14 +245,14 @@ func (s *Store) UpdatePass(ctx context.Context, userID, id int64, in PassInput) 
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE passes SET season_work_id = ?1, status = ?2, ongoing = ?3, started = ?4, finished = ?5,
+		if _, err := tx.ExecContext(ctx, `UPDATE passes SET season_work_id = ?1, status = ?2, ongoing = ?20, started = ?4, finished = ?5,
 			score = ?6, score_declined = ?7, notes = ?8, format = ?9, service = ?10, platform = ?11, completion = ?12, hours = ?13, progress = ?14, is_repeat = ?15,
-			details = nullif(json_patch(coalesce(details, '{}'), ?16), '{}'), stopped_at = `+stoppedSQL+`,
+			details = nullif(json_patch(coalesce(details, '{}'), ?16), '{}'), stopped_at = `+stoppedSQL+`, still_on = `+stillSQL+`,
 			hours_typed_at = CASE WHEN NOT ?18 THEN hours_typed_at WHEN NOT ?19 THEN `+nowSQL+` END, updated_at = `+nowSQL+` WHERE id = ?17`,
-			nullID(in.SeasonID), in.Status, boolInt(in.Ongoing), in.Started.Null(), in.Finished.Null(),
+			nullID(in.SeasonID), in.Status, in.Today.Null(), in.Started.Null(), in.Finished.Null(),
 			nullInt(in.Score), boolInt(in.ScoreDeclined), nullString(in.Notes), nullString(in.Format), nullString(in.Service), nullString(in.Platform),
 			nullString(in.Completion), nullFloat(in.Hours), nullString(in.Progress), boolInt(in.IsRepeat),
-			in.detailsPatch(), id, typed, steams); err != nil {
+			in.detailsPatch(), id, typed, steams, boolInt(in.Ongoing)); err != nil {
 			return err
 		}
 		if !in.KeepCompanions {
@@ -270,6 +272,10 @@ func (s *Store) UpdatePass(ctx context.Context, userID, id int64, in PassInput) 
 // stoppedSQL is passes.stopped_at as the status becomes ?2: when it
 // stopped being in progress, or NULL again.
 const stoppedSQL = `CASE WHEN ?2 = 'in_progress' THEN NULL WHEN status = 'in_progress' THEN ` + nowSQL + ` ELSE stopped_at END`
+
+// stillSQL is passes.still_on as the status becomes ?2 on day ?3: one put back in
+// progress is still going.
+const stillSQL = `CASE WHEN ?2 = 'in_progress' AND status <> 'in_progress' THEN coalesce(?3, date('now')) ELSE still_on END`
 
 // PreviousPass is the latest live pass of the same entry and season (or
 // of the whole show, for a season's pass) that comes before another, in the order the stats use (started, else
@@ -467,9 +473,20 @@ func (s *Store) TrashPass(ctx context.Context, userID, id int64) error {
 	})
 }
 
-// SetPassStatus changes a pass's status (e.g. pause it), leaving its
-// dates alone.
-func (s *Store) SetPassStatus(ctx context.Context, userID, id int64, status string) error {
+// StillOnPass records that the user said, on a day, that a pass in
+// progress still is.
+func (s *Store) StillOnPass(ctx context.Context, userID, id int64, day fuzzy.Date) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := passEntry(ctx, tx, userID, id); err != nil {
+			return err
+		}
+		return mustAffect(tx.ExecContext(ctx, `UPDATE passes SET still_on = ?, updated_at = `+nowSQL+` WHERE id = ? AND status = 'in_progress'`, string(day), id))
+	})
+}
+
+// SetPassStatus changes a pass's status (e.g. pause it) on the user's day,
+// leaving its dates alone.
+func (s *Store) SetPassStatus(ctx context.Context, userID, id int64, status string, day fuzzy.Date) error {
 	if !slices.Contains(Statuses, status) {
 		return invalid("status", "error.status")
 	}
@@ -479,7 +496,7 @@ func (s *Store) SetPassStatus(ctx context.Context, userID, id int64, status stri
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE passes SET status = ?2, ongoing = CASE WHEN ?2 = 'in_progress' THEN ongoing ELSE 0 END,
-			stopped_at = `+stoppedSQL+`, updated_at = `+nowSQL+` WHERE id = ?1`, id, status); err != nil {
+			stopped_at = `+stoppedSQL+`, still_on = `+stillSQL+`, updated_at = `+nowSQL+` WHERE id = ?1`, id, status, day.Null()); err != nil {
 			return err
 		}
 		return s.playthroughChanged(ctx, tx, userID, entryID)

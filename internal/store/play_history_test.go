@@ -225,6 +225,7 @@ func TestPlayRecordKnowsStretches(t *testing.T) {
 		"its last minute":                    {seenPlay(60, "2025-12-31 23:59", "2026-01-01 05:00"), false, false},
 		"begun once it was over":             {seenPlay(60, "2026-01-01 00:00", "2026-01-01 05:00"), false, true},
 		"over before it began":               {seenPlay(60, "2024-12-31 00:00", "2024-12-31 23:59"), false, true},
+		"its first moment":                   {seenPlay(60, "2024-12-31 00:00", "2025-01-01 00:00"), false, false},
 		"last played before it, seen within": {PlayStretch{Minutes: 60, Since: utc("2024-12-31 00:00"), Seen: utc("2025-03-01 00:00"), Played: utc("2024-12-31 05:00")}, false, true},
 	} {
 		rec := PlayRecord{RecordedFrom: utc("2024-01-01 00:00"), Stretches: []PlayStretch{c.stretch}, ReplayRead: map[int]time.Time{}}
@@ -234,6 +235,49 @@ func TestPlayRecordKnowsStretches(t *testing.T) {
 		if got := rec.Knows(2025, time.UTC); got != c.want {
 			t.Errorf("%s: %v", name, got)
 		}
+	}
+}
+
+// Play a game brings when it turns up may be of any time before: only from
+// then on is its play surely recorded.
+func TestPlayRecordOldPlay(t *testing.T) {
+	t.Parallel()
+	c := newPlayClock(t, 100)
+	first := c.now
+	late := must[int64](t)(c.s.AddEntry(c.ctx, c.u, NewEntry{Type: "game", Title: "Kite Season", ExternalIDs: map[string]any{"steam": "2"}}))
+	c.plays(30, 0)
+	from := func(entry int64) time.Time {
+		t.Helper()
+		return must[PlayRecord](t)(c.s.PlayRecord(c.ctx, c.u, entry)).RecordedFrom
+	}
+	save := func(minutes int64, last time.Time) time.Time {
+		t.Helper()
+		c.now = c.now.Add(6 * time.Hour)
+		check(t, c.s.SaveSteamGames(c.ctx, c.u, []SteamOwned{{AppID: 1, Name: "Orbit Gardener", Minutes: c.total, LastPlayed: c.now},
+			{AppID: 2, Name: "Kite Season", Minutes: minutes, LastPlayed: last}}, c.now))
+		return c.now
+	}
+	months := first.AddDate(0, -5, 0)
+	found := save(600, months)
+	if got := from(late); !got.Equal(found) {
+		t.Errorf("listed with old play at %s: recorded from %s", found, got)
+	}
+	save(600, months)
+	save(630, c.now)
+	if got := from(late); !got.Equal(found) {
+		t.Errorf("played since: recorded from %s, not %s", got, found)
+	}
+	if got := from(c.entry); !got.Equal(first) {
+		t.Errorf("one there from the start: recorded from %s, not %s", got, first)
+	}
+
+	// Another account's first sync finds nothing late.
+	check(t, c.s.SetSteamID(c.ctx, c.u, steamB))
+	second := save(600, months)
+	c.total += 20
+	save(600, months)
+	if got := from(late); !got.Equal(second) {
+		t.Errorf("another account: recorded from %s, not %s", got, second)
 	}
 }
 

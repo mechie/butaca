@@ -76,7 +76,9 @@ func TestReviewQueue(t *testing.T) {
 
 	// The jobs run in the background: Northbound is matched on its own,
 	// the two shows wait for review, and the page shows them as they come.
-	s.wantContains("main p[role=status]", "waiting to be matched")
+	s.eventually("the page to say some wait", func(ctx context.Context) bool {
+		return strings.Contains(s.textNow(ctx, "main p[role=status]"), "waiting to be matched")
+	})
 	items := `main [data-hook=title][href^="/review/"]`
 	s.eventually("the shows to wait for review", func(ctx context.Context) bool {
 		return s.count(items) == 2 && strings.Contains(s.textNow(ctx, "#review-status"), "1 matched")

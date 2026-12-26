@@ -412,6 +412,7 @@ func TestAllowedHosts(t *testing.T) {
 	}{
 		{"https://image.tmdb.org/t/p/w500/a.jpg", false, true},
 		{"https://images.igdb.com/a.jpg", false, true},
+		{"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1/a.jpg", false, true},
 		{"https://covers.openlibrary.org/b/id/1-L.jpg", false, true},
 		{"https://s4.anilist.co/a.jpg", false, true},
 		{"https://assets.hardcover.app/a.jpg", false, true},

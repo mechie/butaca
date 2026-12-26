@@ -92,7 +92,7 @@ func (sd *seeder) covers(dir string) {
 			}
 			var name string
 			if name, err = writeCover(dir, strconv.FormatInt(c.AppID, 10), igdbCover); err == nil {
-				_, err = sd.s.SetSteamCover(sd.ctx, sd.u, c.AppID, name)
+				_, err = sd.s.SetSteamCover(sd.ctx, sd.u, c.AppID, c.URL, name)
 			}
 		}
 		return err
@@ -105,7 +105,7 @@ func (sd *seeder) covers(dir string) {
 			}
 			var name string
 			if name, err = writeCover(dir, strconv.FormatInt(c.AppID, 10), igdbCover); err == nil {
-				_, err = sd.s.SetSteamWishCover(sd.ctx, sd.u, demoSteamID, c.AppID, name)
+				_, err = sd.s.SetSteamWishCover(sd.ctx, sd.u, demoSteamID, c.AppID, c.URL, name)
 			}
 		}
 		return err

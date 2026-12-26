@@ -67,6 +67,7 @@ type entryData struct {
 	Achievements    *achievementsView
 	Play            *playOffer // Steam play waiting for an answer
 	PlayHistory     *playHistory
+	Still           *store.StalledPass // a playthrough Steam hasn't seen played for months
 }
 
 // entryPage gathers what an entry's page shows.
@@ -168,6 +169,7 @@ func (s *server) entryPage(r *http.Request, id int64) (*entryData, error) {
 	seasons := seasonsOf(e.Seasons, passes, fuzzy.DayOf(s.today(r)))
 	var achievements *achievementsView
 	var play *playOffer
+	var still *store.StalledPass
 	var history *playHistory
 	if e.Work.Type == "game" {
 		if history, err = s.playHistory(r, e, passes); err != nil {
@@ -183,10 +185,14 @@ func (s *server) entryPage(r *http.Request, id int64) (*entryData, error) {
 		if waits {
 			v := s.playOfferOf(r, o, e)
 			play = &v
+		} else if x, ok, err := s.store.StillPlaying(ctx, u, id, s.today(r)); err != nil {
+			return nil, err
+		} else if ok {
+			still = &x
 		}
 	}
 	return &entryData{
-		Achievements: achievements, Play: play, PlayHistory: history,
+		Achievements: achievements, Play: play, PlayHistory: history, Still: still,
 		RefreshFrom: refreshFrom, Fetched: fetched, Rematch: s.canRematch(e.Work),
 		Collections: collections, MyCollections: mine, MyTags: myTags,
 		Entry: e, Passes: passes, Activity: activity, Recommendations: recs, Tags: tags,

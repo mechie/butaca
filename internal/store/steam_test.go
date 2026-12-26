@@ -131,7 +131,7 @@ func TestSteamInbox(t *testing.T) {
 	if !slices.Equal(todo, []int64{10, 20, 30, 40, 50}) {
 		t.Errorf("to match %v", todo)
 	}
-	check(t, s.SetSteamMatches(ctx, u, []int64{10, 20, 50}, map[int64]SteamMatch{10: {7010, "https://images.igdb.com/c.jpg"}, 50: {Game: 7050}}, day1))
+	check(t, s.SetSteamMatches(ctx, u, []int64{10, 20, 50}, map[int64]SteamMatch{10: {Game: 7010, CoverURL: "https://images.igdb.com/c.jpg"}, 20: {CoverURL: "https://images.igdb.com/d.jpg"}, 50: {Game: 7050}}, day1))
 	if got := must[[]int64](t)(s.SteamToMatch(ctx, u, day1.Add(-24*time.Hour))); !slices.Equal(got, []int64{30, 40}) {
 		t.Errorf("to match after %v", got)
 	}

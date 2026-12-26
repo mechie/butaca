@@ -414,6 +414,7 @@ func (s *server) passEdit(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		in.KeepCompanions = p.Form.Get("companions") == now.Get("companions")
+		in.Today = fuzzy.DayOf(s.today(r))
 		return s.store.UpdatePass(ctx, u, id, in)
 	})
 	if err != nil {
@@ -635,9 +636,18 @@ func finishSummary(p *i18n.Printer, was store.Pass, in store.PassInput) string {
 	return strings.Join(parts, " · ")
 }
 
+// passStill leaves alone a pass the user is still on.
+func (s *server) passStill(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
+		return s.store.StillOnPass(ctx, u, id, fuzzy.DayOf(s.today(r)))
+	}); ok {
+		redirect(w, r, "/")
+	}
+}
+
 func (s *server) passStatus(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
-		return s.store.SetPassStatus(ctx, u, id, r.PostFormValue("status"))
+		return s.store.SetPassStatus(ctx, u, id, r.PostFormValue("status"), fuzzy.DayOf(s.today(r)))
 	}); ok {
 		redirect(w, r, "/")
 	}

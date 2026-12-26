@@ -91,7 +91,7 @@ var historyFields = map[string]map[string]fieldKind{
 		"score": fieldScore, "score_declined": fieldFlag, "notes": fieldText, "format": fieldFormat, "service": fieldService, "platform": fieldText,
 		"completion": fieldCompletion, "hours": fieldNumber, "progress": fieldText,
 		"details": fieldDetails, "is_repeat": fieldFlag, "season_work_id": fieldText, "entry_id": fieldMove,
-		"stopped_at": fieldHidden, "hours_typed_at": fieldHidden,
+		"still_on": fieldDate, "stopped_at": fieldHidden, "hours_typed_at": fieldHidden,
 		"source_ref": fieldHidden, "source_order": fieldHidden, "deleted_at": fieldHidden,
 	},
 	"activity": {

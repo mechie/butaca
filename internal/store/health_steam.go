@@ -61,6 +61,9 @@ func mayBeSteams(service, platform string) bool {
 	return service == ServiceSteam || service == "" && slices.Contains(computers, strings.ToLower(platform))
 }
 
+// mayBeSteamsSQL is mayBeSteams for the passes row named p.
+var mayBeSteamsSQL = `(p.service IS '` + ServiceSteam + `' OR coalesce(p.service, '') = '' AND lower(coalesce(p.platform, '')) IN ('` + strings.Join(computers, `', '`) + `'))`
+
 // MayBeSteams says whether the playthrough is Steam's, or may be.
 func (p Pass) MayBeSteams() bool { return mayBeSteams(p.Service, p.Platform) }
 

@@ -19,14 +19,15 @@ type SteamWish struct {
 
 // WishlistGame is a game from the user's Steam wishlist.
 type WishlistGame struct {
-	AppID   int64
-	Name    string
-	Added   time.Time // to the wishlist; zero: Steam didn't say
-	Release fuzzy.Date
-	Quarter int // of Release's year, when no more is known; else 0
-	IGDBID  int64
-	Cover   string
-	EntryID int64 // the library entry tracking it; 0: untracked
+	AppID    int64
+	Name     string
+	Added    time.Time // to the wishlist; zero: Steam didn't say
+	Release  fuzzy.Date
+	Quarter  int // of Release's year, when no more is known; else 0
+	IGDBID   int64
+	Cover    string
+	CoverURL string // where Cover is from
+	EntryID  int64  // the library entry tracking it; 0: untracked
 
 	seen       time.Time // when a sync first listed it
 	listed     bool      // still on the wishlist
@@ -140,7 +141,8 @@ func (s *Store) SteamWishesToAsk(ctx context.Context, userID int64, steamID stri
 	return apps, nil
 }
 
-// WishDetails is what's known of a wishlist game. CoverURL is IGDB's.
+// WishDetails is what's known of a wishlist game. CoverURL is
+// IGDB's, or Steam's when it has none.
 type WishDetails struct {
 	Name       string
 	IGDBID     int64
@@ -183,7 +185,7 @@ func (s *Store) SetSteamWishDetails(ctx context.Context, userID int64, steamID s
 	})
 }
 
-// SteamWishCoversToFetch returns the account's wishlist games whose IGDB
+// SteamWishCoversToFetch returns the account's wishlist games whose
 // cover isn't downloaded yet.
 func (s *Store) SteamWishCoversToFetch(ctx context.Context, userID int64, steamID string) ([]SteamCover, error) {
 	return queryList(ctx, s.q(ctx), func(r scanner) (SteamCover, error) {
@@ -193,12 +195,15 @@ func (s *Store) SteamWishCoversToFetch(ctx context.Context, userID int64, steamI
 }
 
 // SetSteamWishCover is SetSteamCover for a wishlist game.
-func (s *Store) SetSteamWishCover(ctx context.Context, userID int64, steamID string, appID int64, file string) (string, error) {
-	var old string
+func (s *Store) SetSteamWishCover(ctx context.Context, userID int64, steamID string, appID int64, url, file string) (string, error) {
+	var old, now string
 	err := s.steamTx(ctx, userID, steamID, func(tx *sql.Tx) error {
 		const row = ` WHERE user_id = ? AND steam_id = ? AND app_id = ?`
-		if err := tx.QueryRowContext(ctx, `SELECT coalesce(cover_path, '') FROM steam_wishlist`+row, userID, steamID, appID).Scan(&old); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT coalesce(cover_path, ''), coalesce(cover_url, '') FROM steam_wishlist`+row, userID, steamID, appID).Scan(&old, &now); err != nil {
 			return notFound(err)
+		}
+		if now != url {
+			return ErrStale
 		}
 		if file == "" {
 			_, err := tx.ExecContext(ctx, `UPDATE steam_wishlist SET cover_url = '', cover_path = NULL`+row, userID, steamID, appID)
@@ -213,7 +218,7 @@ func (s *Store) SetSteamWishCover(ctx context.Context, userID int64, steamID str
 	return old, err
 }
 
-const wishlistCols = `w.app_id, w.name, coalesce(w.wished_at, ''), coalesce(w.release, ''), coalesce(w.quarter, 0), coalesce(w.igdb_id, 0), coalesce(w.cover_path, ''),
+const wishlistCols = `w.app_id, w.name, coalesce(w.wished_at, ''), coalesce(w.release, ''), coalesce(w.quarter, 0), coalesce(w.igdb_id, 0), coalesce(w.cover_path, ''), coalesce(w.cover_url, ''),
 	w.seen_at, w.unreleased, w.skipped_at IS NOT NULL,
 	w.synced_at = l.synced_at
 	FROM steam_wishlist w JOIN users u ON u.id = w.user_id AND u.steam_id = w.steam_id
@@ -223,7 +228,7 @@ const wishlistCols = `w.app_id, w.name, coalesce(w.wished_at, ''), coalesce(w.re
 func scanWishlistGame(r scanner) (WishlistGame, error) {
 	var g WishlistGame
 	var added, seen string
-	err := r.Scan(&g.AppID, &g.Name, &added, &g.Release, &g.Quarter, &g.IGDBID, &g.Cover, &seen, &g.unreleased, &g.skipped, &g.listed)
+	err := r.Scan(&g.AppID, &g.Name, &added, &g.Release, &g.Quarter, &g.IGDBID, &g.Cover, &g.CoverURL, &seen, &g.unreleased, &g.skipped, &g.listed)
 	if added != "" {
 		g.Added, _ = time.Parse(tsLayout, added)
 	}

@@ -343,7 +343,7 @@ func undoStep(ctx context.Context, t *testing.T, s *Store, u, e int64, p *undoPr
 	case 2:
 		return "trash a pass", s.TrashPass(ctx, u, pickID(livePass))
 	case 3:
-		return "set a pass's status", s.SetPassStatus(ctx, u, pickID(livePass), pickOf(p, Statuses))
+		return "set a pass's status", s.SetPassStatus(ctx, u, pickID(livePass), pickOf(p, Statuses), "")
 	case 4:
 		return "rate a pass", s.RatePass(ctx, u, pickID(livePass), pickRating(p), pickOf(p, append([]string{""}, Completions...)), pickOf(p, []string{"", "PC", "cinema"}))
 	case 5:

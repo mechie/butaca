@@ -68,7 +68,8 @@ func TestStoreItems(t *testing.T) {
 	a, asked := answering(t, itemsPath, testdata(t, "store_items.json"))
 	got, err := a.StoreItems(t.Context(), []int64{1, 2})
 	want := []StoreItem{
-		{AppID: 1, Name: "Saltpan Express", Release: "2024-05-03"},
+		{AppID: 1, Name: "Saltpan Express", Release: "2024-05-03",
+			Cover: "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1/abc/library_600x900_2x.jpg"},
 		{AppID: 2, Name: "Day", Release: "2027-06-30", Coming: true},
 		{AppID: 3, Name: "Month", Release: "2027-06", Coming: true},
 		{AppID: 4, Name: "Quarter", Release: "2027", Quarter: 2, Coming: true},
@@ -87,7 +88,7 @@ func TestStoreItems(t *testing.T) {
 		Request map[string]bool   `json:"data_request"`
 	}
 	if err := json.Unmarshal([]byte((*asked)[0]["input_json"][0]), &in); err != nil || len(in.IDs) != 2 || in.IDs[1].AppID != 2 ||
-		in.Context["language"] == "" || in.Context["country_code"] == "" || !in.Request["include_release"] {
+		in.Context["language"] == "" || in.Context["country_code"] == "" || !in.Request["include_release"] || !in.Request["include_assets"] {
 		t.Errorf("asked %+v, %v", in, err)
 	}
 	if _, err := a.StoreItems(t.Context(), make([]int64, MaxStoreApps)); err != nil {

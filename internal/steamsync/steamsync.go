@@ -1,7 +1,7 @@
 // Package steamsync keeps each user's Steam library in step: a job pulls
 // the owned games and lifetime playtime, asks IGDB which games the new
-// apps are (and their covers, which it then downloads), copies playtime
-// onto the passes of tracked games, and reads achievements
+// apps are (and their covers, or Steam's, which it then downloads), copies
+// playtime onto the passes of tracked games, and reads achievements
 // (achievements.go), past months' play (years.go) and the wishlist
 // (wishlist.go). It's queued every few hours for every user with a Steam ID;
 // Settings queues it on demand. See docs/decisions.md, "Steam import".
@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -201,7 +202,7 @@ func (s *Syncer) sync(ctx context.Context, payload json.RawMessage) error {
 
 // match asks IGDB about the apps it hasn't been asked about (or didn't
 // know a month ago), skipping the response cache: the answer may have
-// changed.
+// changed. Those it has no cover for take Steam's.
 func (s *Syncer) match(ctx context.Context, userID int64, now time.Time) (int, error) {
 	apps, err := s.Store.SteamToMatch(ctx, userID, now.Add(-recheck))
 	if err != nil || len(apps) == 0 {
@@ -215,16 +216,56 @@ func (s *Syncer) match(ctx context.Context, userID int64, now time.Time) (int, e
 	for app, g := range found {
 		matches[app] = store.SteamMatch{Game: g.ID, CoverURL: g.CoverURL}
 	}
-	return len(found), s.Store.SetSteamMatches(ctx, userID, apps, matches, now)
+	bare := slices.DeleteFunc(slices.Clone(apps), func(app int64) bool { return matches[app].CoverURL != "" })
+	items, unasked, err := s.storeItems(ctx, bare)
+	if err != nil {
+		s.Log.Warn("steam sync: covers from Steam's store failed", "user", userID, "err", err)
+	}
+	for _, app := range bare {
+		m := matches[app]
+		m.CoverUnknown = slices.Contains(unasked, app)
+		if i := slices.IndexFunc(items, func(it steam.StoreItem) bool { return it.AppID == app }); i >= 0 {
+			m.CoverURL = items[i].Cover
+		}
+		matches[app] = m
+	}
+	urls := make(map[int64]string, len(matches))
+	for app, m := range matches {
+		urls[app] = m.CoverURL
+	}
+	return len(found), s.replaceCovers(ctx, userID, "", urls, func(ctx context.Context) error {
+		return s.Store.SetSteamMatches(ctx, userID, apps, matches, now)
+	})
 }
 
 type coverJob struct {
-	UserID int64  `json:"user_id"`
-	AppID  int64  `json:"app_id"`
-	URL    string `json:"url"`
+	UserID int64 `json:"user_id"`
+	AppID  int64 `json:"app_id"`
 	// Wishlist is the account on whose wishlist the game is; "" for an
 	// owned one.
 	Wishlist string `json:"wishlist,omitempty"`
+}
+
+// replaceCovers saves the games' new cover URLs, by app, with save, and
+// deletes the covers downloaded from others.
+func (s *Syncer) replaceCovers(ctx context.Context, userID int64, wishlist string, urls map[int64]string, save func(context.Context) error) error {
+	if s.Covers == nil {
+		return save(ctx)
+	}
+	var files []string
+	err := s.Shared.Together(ctx, func(ctx context.Context) (err error) {
+		if files, err = s.Store.DropSteamCovers(ctx, userID, wishlist, urls); err != nil {
+			return err
+		}
+		return save(ctx)
+	})
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		err = errors.Join(err, s.Covers.Remove(f))
+	}
+	return err
 }
 
 // queueCovers queues a download for each of the user's games whose IGDB
@@ -234,21 +275,21 @@ func (s *Syncer) queueCovers(ctx context.Context, userID int64) error {
 	if s.Covers == nil {
 		return nil
 	}
-	todo, err := s.Store.SteamCoversToFetch(ctx, userID)
+	todo, err := s.coversToFetch(ctx, userID, "")
 	if err != nil {
 		return err
 	}
 	for _, c := range todo {
 		k := key(userID) + ":app:" + strconv.FormatInt(c.AppID, 10)
-		if err := s.Queue.Enqueue(ctx, KindCover, k, coverJob{UserID: userID, AppID: c.AppID, URL: c.URL}, s.now()); err != nil {
+		if err := s.Queue.Enqueue(ctx, KindCover, k, coverJob{UserID: userID, AppID: c.AppID}, s.now()); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// cover downloads a game's cover. One that can't be had counts as none
-// until IGDB is next asked about the app.
+// cover downloads a game's cover from where it is now. One that can't be
+// had counts as none until IGDB is next asked about the app.
 func (s *Syncer) cover(ctx context.Context, payload json.RawMessage) error {
 	var j coverJob
 	if err := json.Unmarshal(payload, &j); err != nil {
@@ -257,10 +298,19 @@ func (s *Syncer) cover(ctx context.Context, payload json.RawMessage) error {
 	if s.Covers == nil {
 		return nil
 	}
-	name, err := s.Covers.Download(ctx, j.URL, "igdb")
+	todo, err := s.coversToFetch(ctx, j.UserID, j.Wishlist)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(todo, func(c store.SteamCover) bool { return c.AppID == j.AppID })
+	if i < 0 {
+		return nil
+	}
+	url := todo[i].URL
+	name, err := s.Covers.Download(ctx, url, "igdb")
 	if errors.Is(err, covers.ErrHost) || errors.Is(err, covers.ErrImage) || errors.Is(err, provider.ErrNotFound) {
 		s.Log.Warn("steam sync: cover unavailable", "user", j.UserID, "app", j.AppID, "err", err)
-		if _, err := s.setCover(ctx, j, ""); err != nil && !errors.Is(err, store.ErrNotFound) {
+		if _, err := s.setCover(ctx, j, url, ""); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
 		return nil
@@ -268,7 +318,7 @@ func (s *Syncer) cover(ctx context.Context, payload json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	old, err := s.setCover(ctx, j, name)
+	old, err := s.setCover(ctx, j, url, name)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			err = jobs.Permanent(err)

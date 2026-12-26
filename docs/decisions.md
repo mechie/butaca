@@ -584,10 +584,13 @@ listened (`docs/research/antennapod.md` has the format).
 - **Sync** is a job per user every 6 hours, plus on demand: Steam gives
   only totals, so telling one day's play from the next's takes several a day. A private profile or
   refused key gives up at once and Settings says why.
-- **Inbox covers are IGDB's** (2026-12-07), named in the same request that
-  maps apps to games and downloaded like any cover, one job each. A game
-  without one shows no thumbnail, only its width kept blank so the text
-  lines up: a placeholder ticket would claim a type's art it doesn't have.
+- **Inbox covers are IGDB's** (2026-12-07), and Steam's own where IGDB
+  has none (2026-12-24), which the game keeps when it's added; one at a new
+  URL replaces the one downloaded. IGDB's are
+  named in the same request that maps apps to games and downloaded like
+  any cover, one job each. A game without one shows no thumbnail, only its
+  width kept blank so the text lines up: a placeholder ticket would claim
+  a type's art it doesn't have.
 
 ### Steam playtime (2026-12-24)
 - **Play is the growth of Steam's total**, recorded by sync in
@@ -630,7 +633,8 @@ listened (`docs/research/antennapod.md` has the format).
   Play seen across the start of a month gives Replay's month its share first.
   Sessions are only shown where the minutes are Replay's.
 - **"Before 2022" is Steam's total less the months**, from an hour up. It
-  says so only when every month since is known (`PlayRecord.Complete`) and
+  says so only when every month since is known (`PlayRecord.Complete`),
+  which a game that turned up with old play isn't until then, and
   the game was out by then; else it's "Undated": until a year's Replay is
   out, what was played that year before syncs began is in there too.
   It goes with days or months: a game with neither has no history, only the
@@ -994,7 +998,9 @@ filter.
   totals and stalled passes.
 - **Counting**: a year counts everything touched, plays by date; stalled
   uses a pass's start and activity, since an in-progress pass spans every
-  year up to now. A show counts by season where data allows. Repeats are
+  year up to now. A game in progress on Steam is stalled after two months
+  unplayed, and its page asks then: not the inbox, which is for news, nor
+  Home, where In progress goes by last played and lets it sink. A show counts by season where data allows. Repeats are
   a lower bound and leave out board games, replays by nature.
 - **Charts are inline SVG, no CSP exception**, numbers in text too.
   Rejected: a `style-src` nonce, more policy for no gain; a chart
