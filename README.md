@@ -37,9 +37,9 @@ See the [quickstart](docs/quickstart.md) to get up and going.
   - Open Library (books)
   - Podcast Index\* (podcasts)
   - TMDB\* (movies and shows)
-- **Updating**: providers are polled regularly for new seasons, sequels, and so on.
+- **Updating**: providers are polled regularly for new seasons, sequels, wishlists, and so on.
 - **Importing**: podcast history can be pulled via AntennaPod backups,
-  game activity and achievements are synced daily from your Steam library,
+  game activity and achievements are synced several times daily from your Steam library,
   and supports migrating from one butaca library to a new one.
 - **Stats**: crawls your history for neat insights (hours watched and played, scoring curve, companions, etc),
   both by year and all-time, and generates the obligatory (and shareable) Wrapped slideshow (below).
@@ -92,3 +92,4 @@ Not recommended for direct reading by humans:
 - The project is [MIT](LICENSE) licensed.
 - The Figtree, Atkinson Hyperlegible and Atkinson Hyperlegible Mono typefaces are used under the SIL Open Font License.
 - Go's image/jpeg library is forked under their BSD-3-Clause license.
+-  All trademarks, logos, and brand names are the property of their respective owners and are used for identification purposes only.
