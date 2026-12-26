@@ -211,6 +211,13 @@ var features = []struct{ name, query string }{
 	{"a game over 50 hours", `SELECT count(*) FROM v_passes WHERE hours > 50`},
 	{"companions", `SELECT count(*) FROM pass_people`},
 	{"a live event still to go to", `SELECT count(*) FROM v_library WHERE type = 'live_event' AND in_backlog AND pass_count = 0`},
+	// What Library's None and its No finish date and No hours find.
+	{"a finished game with no service", `SELECT count(*) FROM v_passes p JOIN works w ON w.id = p.work_id WHERE w.type = 'game' AND p.status = 'done' AND p.service IS NULL`},
+	{"a finished game with no platform", `SELECT count(*) FROM v_passes p JOIN works w ON w.id = p.work_id WHERE w.type = 'game' AND p.status = 'done' AND p.platform IS NULL`},
+	{"a finished game with no completion", `SELECT count(*) FROM v_passes p JOIN works w ON w.id = p.work_id WHERE w.type = 'game' AND p.status = 'done' AND p.completion IS NULL`},
+	{"something finished with no format", `SELECT count(*) FROM v_passes p JOIN works w ON w.id = p.work_id WHERE w.type <> 'game' AND p.status = 'done' AND p.format IS NULL`},
+	{"something finished with no finish date", `SELECT count(*) FROM v_passes WHERE status = 'done' AND finished IS NULL`},
+	{"a live event with no city", `SELECT count(*) FROM v_passes p JOIN works w ON w.id = p.work_id WHERE w.type = 'live_event' AND p.details ->> '$.city' IS NULL`},
 	{"live events in two cities", `SELECT count(DISTINCT details ->> '$.city') - 1 FROM v_passes WHERE details ->> '$.city' IS NOT NULL`},
 	{"activity with a note", `SELECT count(*) FROM activity WHERE note IS NOT NULL AND deleted_at IS NULL`},
 	{"activity in a year its pass already gives", `SELECT count(*) FROM activity a JOIN passes p ON p.id = a.pass_id

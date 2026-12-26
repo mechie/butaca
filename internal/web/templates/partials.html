@@ -224,9 +224,10 @@ choice's label), Invalid */}}
 <fieldset class="logo-pick{{if .Invalid}} invalid{{end}}">
   <legend>{{t "pass.service"}}</legend>
   <details data-pick>
-    <summary data-hook="service"><span>{{with $c}}{{serviceLogo .}}{{serviceName .}}{{else}}{{t .None}}{{end}}</span>{{icon "down"}}</summary>
+    <summary data-hook="service"><span>{{if and .Missing (eq $c "none")}}{{t "format.none"}}{{else if $c}}{{serviceLogo $c}}{{serviceName $c}}{{else}}{{t .None}}{{end}}</span>{{icon "down"}}</summary>
     <div class="options">
       <label><input type="radio" name="service" value=""{{if not $c}} checked{{end}}><span>{{t .None}}</span></label>
+      {{if .Missing}}<label><input type="radio" name="service" value="none"{{if eq $c "none"}} checked{{end}}><span>{{t "format.none"}}</span></label>{{end}}
       {{range .Services}}<label><input type="radio" name="service" value="{{.}}"{{if eq . $c}} checked{{end}}><span>{{serviceLogo .}}{{serviceName .}}</span></label>{{end}}
     </div>
   </details>

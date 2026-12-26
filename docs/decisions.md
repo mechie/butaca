@@ -701,6 +701,19 @@ Stats and Wrapped count the time on a year's games the same way
   `<select>` can't show logos, so the dropdown is radio buttons in a
   `<details>` (`service_field`).
 
+### Library finds what's missing (2026-12-26)
+- **None sits next to Any** for a pass's service, platform, completion,
+  format and city, with No finish date and No hours as checkboxes. One
+  pass without the value is enough, even if another has it, so a gap
+  never hides behind a complete pass.
+- **Only where the field belongs**: None lists only types that have the
+  field, whatever types are picked, and never what has no pass. A finish
+  date and hours are missing once a pass is finished or given up,
+  completion once it's finished, and not on a game with the 100% medal
+  (Library health has those).
+- **Rejected**: None for tags, people and notes, where empty is usually
+  the right answer; and for genres, which mostly come from providers.
+
 ### Steam achievements (2026-12-23)
 - **100% is every Steam achievement unlocked, or any playthrough marked
   100%**, on any platform. Such a game has the medal wherever it's named

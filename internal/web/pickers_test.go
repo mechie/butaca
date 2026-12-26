@@ -96,3 +96,47 @@ func TestLongDescription(t *testing.T) {
 		}
 	}
 }
+
+// None, next to Any, finds what lacks a field: picked in the sheet,
+// named in its chip, kept by a saved view, and ignored for types without
+// the field.
+func TestLibraryNone(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	add := func(typ, title string, fields ...string) {
+		t.Helper()
+		entry := strings.TrimSuffix(c.post("/add", form("type", typ, "title", title, "then", "start")), "/start")
+		c.post(entry+"/log", form(append([]string{"status", "done"}, fields...)...))
+	}
+	add("game", "Moss Circuit")
+	add("game", "Tin Harbor", "finished_y", "2025", "service", "gog", "platform", "PC", "completion", "beaten", "hours", "9")
+	add("book", "The Long Orbit")
+	add("live_event", "The Glass Opera")
+
+	for _, tc := range []struct{ query, chip, field, has, other string }{
+		{"service=none", "No service", `name="service" value="none" checked`, "Moss Circuit", "book"},
+		{"platform=none", "No platform", `<option value="none" selected>None</option>`, "Moss Circuit", "book"},
+		{"completion=none", "No completion", `<option value="none" selected>None</option>`, "Moss Circuit", "book"},
+		{"no_hours=1", "No hours", `name="no_hours" value="1" checked`, "Moss Circuit", "book"},
+		{"no_finish=1", "No finish date", `name="no_finish" value="1" checked`, "Moss Circuit", "board_game"},
+		{"format=none", "No format", `<option value="none" selected>None</option>`, "The Long Orbit", "game"},
+		{"city=none", "No city", `<option value="none" selected>None</option>`, "The Glass Opera", "game"},
+	} {
+		page := c.get("/library?" + tc.query)
+		contains(t, tc.query, page, tc.has, tc.field, `aria-label="Remove filter: `+tc.chip+`"`, `<details class="more-filters" open>`)
+		lacks(t, tc.query, page, "Tin Harbor")
+		lacks(t, tc.query+" for a type without it", c.get("/library?type="+tc.other+"&"+tc.query), "Remove filter: "+tc.chip)
+		if loc := c.post("/views", form("name", "view "+tc.query, "query", tc.query)); loc != "/library?"+tc.query {
+			t.Errorf("%s saved as %s", tc.query, loc)
+		}
+	}
+	contains(t, "service summary", c.get("/library?service=none"), `<summary data-hook="service"><span>None</span>`)
+
+	// With no value of a field in use its filter is hidden, but not while
+	// it's the one filtering.
+	empty := newClient(t)
+	for _, name := range []string{"service", "platform", "format", "city"} {
+		lacks(t, name+" unused", empty.get("/library"), `name="`+name+`"`)
+		contains(t, name+" filtering", empty.get("/library?"+name+"=none"), `name="`+name+`"`)
+	}
+}
