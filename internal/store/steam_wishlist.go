@@ -195,12 +195,15 @@ func (s *Store) SteamWishCoversToFetch(ctx context.Context, userID int64, steamI
 }
 
 // SetSteamWishCover is SetSteamCover for a wishlist game.
-func (s *Store) SetSteamWishCover(ctx context.Context, userID int64, steamID string, appID int64, file string) (string, error) {
-	var old string
+func (s *Store) SetSteamWishCover(ctx context.Context, userID int64, steamID string, appID int64, url, file string) (string, error) {
+	var old, now string
 	err := s.steamTx(ctx, userID, steamID, func(tx *sql.Tx) error {
 		const row = ` WHERE user_id = ? AND steam_id = ? AND app_id = ?`
-		if err := tx.QueryRowContext(ctx, `SELECT coalesce(cover_path, '') FROM steam_wishlist`+row, userID, steamID, appID).Scan(&old); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT coalesce(cover_path, ''), coalesce(cover_url, '') FROM steam_wishlist`+row, userID, steamID, appID).Scan(&old, &now); err != nil {
 			return notFound(err)
+		}
+		if now != url {
+			return ErrStale
 		}
 		if file == "" {
 			_, err := tx.ExecContext(ctx, `UPDATE steam_wishlist SET cover_url = '', cover_path = NULL`+row, userID, steamID, appID)

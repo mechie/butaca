@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,9 +21,12 @@ import (
 
 const imageBase = "https://images.igdb.com/igdb/image/upload/t_cover_big_2x/"
 
-// IGDB's image host, answered in this process: good.jpg is a picture,
+// IGDB's image host, answered in this process: good.jpg is a picture, and
+// so are the files whilst names, which it runs as they're asked for;
 // bad.jpg isn't one, and anything else is missing.
 func init() { http.DefaultTransport = imageHost{next: http.DefaultTransport} }
+
+var whilst sync.Map // file name to func()
 
 type imageHost struct{ next http.RoundTripper }
 
@@ -31,7 +35,12 @@ func (h imageHost) RoundTrip(r *http.Request) (*http.Response, error) {
 		return h.next.RoundTrip(r)
 	}
 	res := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Request: r, Body: http.NoBody}
-	switch filepath.Base(r.URL.Path) {
+	name := filepath.Base(r.URL.Path)
+	if f, ok := whilst.Load(name); ok {
+		f.(func())()
+		name = "good.jpg"
+	}
+	switch name {
 	case "good.jpg":
 		var buf bytes.Buffer
 		if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 264, 352))); err != nil {
@@ -164,6 +173,15 @@ func TestReplacedCovers(t *testing.T) {
 	fs.items = items
 	fi.known[20] = igdb.SteamGame{ID: 7020, CoverURL: imageBase + "owned.jpg"}
 	fi.known[30] = igdb.SteamGame{ID: 7030, CoverURL: imageBase + "wished.jpg"}
+	for _, table := range []string{"steam_games", "steam_wishlist"} {
+		if _, err := s.Store.DB.ExecContext(ctx, `CREATE TRIGGER fail_`+table+` BEFORE UPDATE OF cover_url ON `+table+` BEGIN SELECT raise(ABORT, 'full'); END`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sync("the new URLs not saved", first)
+	if _, err := s.Store.DB.ExecContext(ctx, `DROP TRIGGER fail_steam_games; DROP TRIGGER fail_steam_wishlist`); err != nil {
+		t.Fatal(err)
+	}
 	sync("IGDB's", [3]string{"", "", first[2]})
 	owned, err := s.Store.SteamCoversToFetch(ctx, u)
 	wished, errW := s.Store.SteamWishCoversToFetch(ctx, u, account)
@@ -172,5 +190,65 @@ func TestReplacedCovers(t *testing.T) {
 	}
 	if !slices.Equal(owned, []store.SteamCover{{AppID: 20, URL: imageBase + "owned.jpg"}}) || !slices.Equal(wished, []store.SteamCover{{AppID: 30, URL: imageBase + "wished.jpg"}}) {
 		t.Errorf("to fetch %v, %v", owned, wished)
+	}
+}
+
+// A download uses the URL the cover has when it runs; one that moves
+// meanwhile isn't kept, and the next try gets the new one.
+func TestMovedCover(t *testing.T) {
+	t.Parallel()
+	s, _, _, _, u := setup(t)
+	ctx := t.Context()
+	const account = "76561190000000001"
+	now := time.Now()
+	if err := errors.Join(s.Store.SetSteamID(ctx, u, account), s.Store.SetSteamWishlist(ctx, u, true),
+		s.Store.SaveSteamGames(ctx, u, []store.SteamOwned{{AppID: 20, Name: "Moss Circuit"}}, now),
+		s.Store.SaveSteamWishlist(ctx, u, account, []store.SteamWish{{AppID: 30}}, now)); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, payload string
+		move          func(url string) error
+		cover         func() (string, error)
+	}{
+		{"owned.jpg", `{"user_id":1,"app_id":20,"url":"` + imageBase + `gone.jpg"}`, func(url string) error {
+			return s.Store.SetSteamMatches(ctx, u, []int64{20}, map[int64]store.SteamMatch{20: {CoverURL: url}}, now)
+		}, func() (string, error) { g, err := s.Store.SteamGame(ctx, u, 20); return g.Cover, err }},
+		{"wished.jpg", `{"user_id":1,"app_id":30,"wishlist":"` + account + `"}`, func(url string) error {
+			return s.Store.SetSteamWishDetails(ctx, u, account, []int64{30}, map[int64]store.WishDetails{30: {Name: "Fern", CoverURL: url}}, now)
+		}, func() (string, error) { g, err := s.Store.SteamWish(ctx, u, 30); return g.Cover, err }},
+	} {
+		name := "moving-" + c.name
+		whilst.Store(name, func() {
+			if err := c.move(imageBase + "good.jpg"); err != nil {
+				t.Error(err)
+			}
+		})
+		if err := c.move(imageBase + name); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.cover(ctx, []byte(c.payload)); !errors.Is(err, store.ErrStale) {
+			t.Errorf("%s: moved meanwhile: %v", c.name, err)
+		}
+		if got, err := c.cover(); got != "" || err != nil {
+			t.Errorf("%s: kept %q, %v", c.name, got, err)
+		}
+		if err := s.cover(ctx, []byte(c.payload)); err != nil {
+			t.Errorf("%s: the next try: %v", c.name, err)
+		}
+		got, err := c.cover()
+		if got == "" || err != nil {
+			t.Errorf("%s: no cover, %v", c.name, err)
+		}
+		if err := s.cover(ctx, []byte(c.payload)); err != nil {
+			t.Errorf("%s: with it downloaded: %v", c.name, err)
+		}
+		if again, _ := c.cover(); again != got {
+			t.Errorf("%s: downloaded again", c.name)
+		}
+	}
+	files, err := os.ReadDir(s.Covers.Dir)
+	if err != nil || len(files) != 4 { // each with its thumbnail
+		t.Errorf("%v, %v", files, err)
 	}
 }

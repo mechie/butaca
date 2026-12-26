@@ -42,17 +42,16 @@ func (s *Syncer) wishlist(ctx context.Context, userID int64, steamID string, now
 		for app, d := range found {
 			urls[app] = d.CoverURL
 		}
-		if err := s.dropCovers(ctx, userID, steamID, urls); err != nil {
-			return err
-		}
 		apps = slices.DeleteFunc(apps, func(app int64) bool { return slices.Contains(left, app) })
-		if err := s.Store.SetSteamWishDetails(ctx, userID, steamID, apps, found, now); err != nil {
-			return err
-		}
-		if askErr != nil {
-			// What IGDB did say of them.
-			err := s.Store.SetSteamWishDetails(ctx, userID, steamID, left, found, time.Time{})
-			return errors.Join(askErr, err, s.queueWishCovers(ctx, userID, steamID))
+		err := s.replaceCovers(ctx, userID, steamID, urls, func(ctx context.Context) error {
+			if err := s.Store.SetSteamWishDetails(ctx, userID, steamID, apps, found, now); err != nil {
+				return err
+			}
+			// What IGDB did say of the ones still to ask about.
+			return s.Store.SetSteamWishDetails(ctx, userID, steamID, left, found, time.Time{})
+		})
+		if err := errors.Join(askErr, err); err != nil {
+			return errors.Join(err, s.queueWishCovers(ctx, userID, steamID))
 		}
 	}
 	return s.queueWishCovers(ctx, userID, steamID)
@@ -108,23 +107,32 @@ func (s *Syncer) queueWishCovers(ctx context.Context, userID int64, steamID stri
 	if s.Covers == nil {
 		return nil
 	}
-	todo, err := s.Store.SteamWishCoversToFetch(ctx, userID, steamID)
+	todo, err := s.coversToFetch(ctx, userID, steamID)
 	if err != nil {
 		return err
 	}
 	for _, c := range todo {
 		k := key(userID) + ":wish:" + strconv.FormatInt(c.AppID, 10)
-		if err := s.Queue.Enqueue(ctx, KindCover, k, coverJob{UserID: userID, AppID: c.AppID, URL: c.URL, Wishlist: steamID}, s.now()); err != nil {
+		if err := s.Queue.Enqueue(ctx, KindCover, k, coverJob{UserID: userID, AppID: c.AppID, Wishlist: steamID}, s.now()); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// setCover records a cover job's file on the game it's for.
-func (s *Syncer) setCover(ctx context.Context, j coverJob, file string) (string, error) {
-	if j.Wishlist != "" {
-		return s.Store.SetSteamWishCover(ctx, j.UserID, j.Wishlist, j.AppID, file)
+// coversToFetch returns the covers not downloaded yet, of the account's
+// wishlist or, with "", of the user's games.
+func (s *Syncer) coversToFetch(ctx context.Context, userID int64, wishlist string) ([]store.SteamCover, error) {
+	if wishlist != "" {
+		return s.Store.SteamWishCoversToFetch(ctx, userID, wishlist)
 	}
-	return s.Store.SetSteamCover(ctx, j.UserID, j.AppID, file)
+	return s.Store.SteamCoversToFetch(ctx, userID)
+}
+
+// setCover records a cover job's file, from url, on the game it's for.
+func (s *Syncer) setCover(ctx context.Context, j coverJob, url, file string) (string, error) {
+	if j.Wishlist != "" {
+		return s.Store.SetSteamWishCover(ctx, j.UserID, j.Wishlist, j.AppID, url, file)
+	}
+	return s.Store.SetSteamCover(ctx, j.UserID, j.AppID, url, file)
 }

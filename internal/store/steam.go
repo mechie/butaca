@@ -171,17 +171,17 @@ type SteamMatch struct {
 
 // SetSteamMatches records IGDB's answer for apps: found maps an app to
 // its game; apps missing from it have none. A cover already downloaded
-// stays, and so does the URL of one that couldn't be asked about.
+// stays, and so does a known URL with no other to replace it.
 func (s *Store) SetSteamMatches(ctx context.Context, userID int64, apps []int64, found map[int64]SteamMatch, at time.Time) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		stmt, err := tx.PrepareContext(ctx, `UPDATE steam_games SET igdb_id = ?, cover_url = coalesce(?, nullif(cover_url, '')), matched_at = ? WHERE user_id = ? AND app_id = ?`)
+		stmt, err := tx.PrepareContext(ctx, `UPDATE steam_games SET igdb_id = ?, cover_url = coalesce(nullif(?, ''), nullif(cover_url, ''), ?), matched_at = ? WHERE user_id = ? AND app_id = ?`)
 		if err != nil {
 			return err
 		}
 		defer stmt.Close()
 		for _, app := range apps {
 			m := found[app]
-			if _, err := stmt.ExecContext(ctx, nullID(m.Game), sql.NullString{String: m.CoverURL, Valid: !m.CoverUnknown}, ts(at), userID, app); err != nil {
+			if _, err := stmt.ExecContext(ctx, nullID(m.Game), m.CoverURL, sql.NullString{Valid: !m.CoverUnknown}, ts(at), userID, app); err != nil {
 				return err
 			}
 		}
@@ -240,20 +240,26 @@ func (s *Store) DropSteamCovers(ctx context.Context, userID int64, wishlist stri
 		}
 		return nil
 	})
-	return files, err
+	if err != nil {
+		return nil, err
+	}
+	return files, nil
 }
 
-// SetSteamCover records a Steam game's downloaded cover file, or with ""
-// that its cover couldn't be had (it's tried again when IGDB is next
-// asked about the app). It returns the file it replaces, if any, for the
-// caller to delete.
-func (s *Store) SetSteamCover(ctx context.Context, userID, appID int64, file string) (string, error) {
-	var old string
+// SetSteamCover records a Steam game's cover file, downloaded from url,
+// or with "" that its cover couldn't be had (it's tried again when IGDB is
+// next asked about the app). ErrStale means the cover is at another URL
+// now. It returns the file it replaces, if any, for the caller to delete.
+func (s *Store) SetSteamCover(ctx context.Context, userID, appID int64, url, file string) (string, error) {
+	var old, now string
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, `SELECT coalesce(cover_path, '') FROM steam_games WHERE user_id = ? AND app_id = ?`,
-			userID, appID).Scan(&old)
+		err := tx.QueryRowContext(ctx, `SELECT coalesce(cover_path, ''), coalesce(cover_url, '') FROM steam_games WHERE user_id = ? AND app_id = ?`,
+			userID, appID).Scan(&old, &now)
 		if err != nil {
 			return notFound(err)
+		}
+		if now != url {
+			return ErrStale
 		}
 		if file == "" {
 			_, err = tx.ExecContext(ctx, `UPDATE steam_games SET cover_url = '', cover_path = NULL WHERE user_id = ? AND app_id = ?`, userID, appID)

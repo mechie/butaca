@@ -282,9 +282,16 @@ func TestSteamWish(t *testing.T) {
 		}
 	}
 	toFetch(1, 2)
+	g, err := w.s.SteamWish(w.ctx, w.u, 1)
+	w.ok(err)
+	url := g.CoverURL
+	if _, err := w.s.SetSteamWishCover(w.ctx, w.u, wishAccount, 1, url+"?old", "a.jpg"); err != ErrStale {
+		t.Errorf("a cover from an old URL: %v", err)
+	}
+	toFetch(1, 2)
 	// The last can't be had: it isn't asked for again, nor kept.
 	for _, x := range []struct{ file, old string }{{"a.jpg", ""}, {"a.jpg", ""}, {"b.jpg", "a.jpg"}, {"", "b.jpg"}} {
-		if old, err := w.s.SetSteamWishCover(w.ctx, w.u, wishAccount, 1, x.file); err != nil || old != x.old {
+		if old, err := w.s.SetSteamWishCover(w.ctx, w.u, wishAccount, 1, url, x.file); err != nil || old != x.old {
 			t.Errorf("%q replaced %q, %v", x.file, old, err)
 		}
 		if g, err := w.s.SteamWish(w.ctx, w.u, 1); err != nil || g.Cover != x.file {
@@ -292,7 +299,7 @@ func TestSteamWish(t *testing.T) {
 		}
 		toFetch(2)
 	}
-	if _, err := w.s.SetSteamWishCover(w.ctx, w.u, wishAccount, 9, "a.jpg"); err != ErrNotFound {
+	if _, err := w.s.SetSteamWishCover(w.ctx, w.u, wishAccount, 9, "", "a.jpg"); err != ErrNotFound {
 		t.Errorf("a cover for a game not on it: %v", err)
 	}
 }
@@ -343,8 +350,8 @@ func TestDropSteamCovers(t *testing.T) {
 		w.s.SetSteamMatches(w.ctx, w.u, []int64{1, 2, 3, 4}, map[int64]SteamMatch{1: {CoverURL: "a"}, 2: {CoverURL: "a"}, 3: {CoverURL: "a"}, 4: {CoverURL: "a"}}, wishDay))
 	w.wish(wishDay, map[int64]WishDetails{1: {Name: "Kelp", CoverURL: "a"}, 2: {Name: "Moth", CoverURL: "a"}, 3: {Name: "Fern", CoverURL: "a"}, 4: {Name: "Reed", CoverURL: "a"}})
 	for app := int64(1); app <= 3; app++ { // 4's isn't downloaded yet
-		_, err := w.s.SetSteamCover(w.ctx, w.u, app, fmt.Sprintf("owned%d.jpg", app))
-		_, errW := w.s.SetSteamWishCover(w.ctx, w.u, wishAccount, app, fmt.Sprintf("wished%d.jpg", app))
+		_, err := w.s.SetSteamCover(w.ctx, w.u, app, "a", fmt.Sprintf("owned%d.jpg", app))
+		_, errW := w.s.SetSteamWishCover(w.ctx, w.u, wishAccount, app, "a", fmt.Sprintf("wished%d.jpg", app))
 		w.ok(err, errW)
 	}
 	covers := func() string {
@@ -375,5 +382,54 @@ func TestDropSteamCovers(t *testing.T) {
 	}
 	if files, err := w.s.DropSteamCovers(w.ctx, w.u+1, "", map[int64]string{1: "b"}); err != nil || len(files) != 0 {
 		t.Errorf("another user's: %v, %v", files, err)
+	}
+
+	// One that fails drops none, whichever came first.
+	if _, err := w.s.DB.ExecContext(w.ctx, `CREATE TRIGGER fail BEFORE UPDATE OF cover_path ON steam_games WHEN old.app_id = 3 BEGIN SELECT raise(ABORT, 'full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	left := covers()
+	for range 20 {
+		if files, err := w.s.DropSteamCovers(w.ctx, w.u, "", map[int64]string{1: "b", 3: "b"}); err == nil || files != nil {
+			t.Fatalf("a failed drop: %v, %v", files, err)
+		}
+	}
+	if got := covers(); got != left {
+		t.Errorf("a failed drop left %q, want %q", got, left)
+	}
+}
+
+// A cover's URL stays until there's another; with none known, an app
+// Steam couldn't be asked about is asked about again.
+func TestSteamMatchCovers(t *testing.T) {
+	t.Parallel()
+	w := newWisher(t)
+	w.ok(w.s.SaveSteamGames(w.ctx, w.u, []SteamOwned{{AppID: 1, Name: "Kelp"}}, wishDay))
+	for _, x := range []struct {
+		m     SteamMatch
+		url   string
+		asked bool
+	}{
+		{SteamMatch{Game: 7, CoverUnknown: true}, "", false},
+		{SteamMatch{Game: 7}, "", true},
+		{SteamMatch{Game: 7, CoverURL: "a"}, "a", true},
+		{SteamMatch{Game: 7, CoverUnknown: true}, "a", true},
+		{SteamMatch{Game: 7}, "a", true},
+		{SteamMatch{Game: 7, CoverURL: "b"}, "b", true},
+	} {
+		w.ok(w.s.SetSteamMatches(w.ctx, w.u, []int64{1}, map[int64]SteamMatch{1: x.m}, wishDay))
+		g, err := w.s.SteamGame(w.ctx, w.u, 1)
+		w.ok(err)
+		again, err := w.s.SteamToMatch(w.ctx, w.u, wishDay)
+		w.ok(err)
+		if g.CoverURL != x.url || (len(again) == 0) != x.asked {
+			t.Errorf("%+v: URL %q, to ask again %v", x.m, g.CoverURL, again)
+		}
+	}
+	if _, err := w.s.SetSteamCover(w.ctx, w.u, 1, "a", "a.jpg"); err != ErrStale {
+		t.Errorf("a cover from an old URL: %v", err)
+	}
+	if g, err := w.s.SteamGame(w.ctx, w.u, 1); err != nil || g.Cover != "" || g.CoverURL != "b" {
+		t.Errorf("after an old URL's: %+v, %v", g, err)
 	}
 }

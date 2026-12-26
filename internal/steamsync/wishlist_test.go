@@ -233,7 +233,7 @@ func TestWishlistCover(t *testing.T) {
 	}
 	j := coverJob{UserID: u, AppID: 101, Wishlist: account}
 	for _, c := range []struct{ file, replaced string }{{"a.jpg", ""}, {"b.jpg", "a.jpg"}} {
-		if old, err := s.setCover(ctx, j, c.file); err != nil || old != c.replaced {
+		if old, err := s.setCover(ctx, j, "x", c.file); err != nil || old != c.replaced {
 			t.Errorf("%s replaced %q, %v", c.file, old, err)
 		}
 		if g, err := s.Store.SteamWish(ctx, u, 101); err != nil || g.Cover != c.file {
@@ -243,7 +243,7 @@ func TestWishlistCover(t *testing.T) {
 			t.Errorf("%s can't be seen: %v", c.file, err)
 		}
 	}
-	if _, err := s.setCover(ctx, coverJob{UserID: u, AppID: 101}, "c.jpg"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := s.setCover(ctx, coverJob{UserID: u, AppID: 101}, "x", "c.jpg"); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("an owned game's cover: %v", err)
 	}
 }
