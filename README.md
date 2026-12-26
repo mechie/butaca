@@ -9,7 +9,7 @@ Also tracks recommendations, scores, notes, and stats.
 Integrates with various media info providers.
 Supports English and Catalan.
 
-![Four Butaca mobile screenshots showing some of the main screens, as well as the alternative theme (dark) and language (Catalan).](docs/screenshots/phones.png)
+![Four Butaca mobile screenshots: the home screen, a game's play history and achievements from Steam, a show's seasons, and a year in Stats, in the alternative theme (dark) and language (Catalan).](docs/screenshots/phones.png)
 
 **Requirements**:
 
@@ -41,8 +41,8 @@ See the [quickstart](docs/quickstart.md) to get up and going.
 - **Importing**: podcast history can be pulled via AntennaPod backups,
   game activity and achievements are synced daily from your Steam library,
   and supports migrating from one butaca library to a new one.
-- **Stats**: crawls your history for neat insights (hours watched, scoring curve, companions, etc),
-  both by year and all-time, and generates the obligatory (and shareable) Wrapped slideshow.
+- **Stats**: crawls your history for neat insights (hours watched and played, scoring curve, companions, etc),
+  both by year and all-time, and generates the obligatory (and shareable) Wrapped slideshow (below).
 - **Mobile**: meant primarily for mobile use (desktop fully supported),
   and installable as a [progressive web application (PWA)](https://web.dev/learn/pwa/installation).
 - **Querying**: optionally can run as an [MCP](https://modelcontextprotocol.io) server,
@@ -52,6 +52,8 @@ See the [quickstart](docs/quickstart.md) to get up and going.
 \*: these providers require registering an account with them to access their API,
     and are thus disabled by default.
     To enable them, provide working credentials to Butaca.
+
+![Five cards from a Butaca Wrapped: titles this year, the mix of types, achievements, hours played, and the year's top six.](docs/screenshots/wrapped.webp)
 
 ### Planned Features
 

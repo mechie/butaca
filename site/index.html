@@ -44,7 +44,7 @@
 <main>
   <h1>{{t "site.heading"}}</h1>
   <p class="lede">{{template "note" 1}} {{template "note" 2}}</p>
-  <p>{{template "note" 3}} {{template "note" 4}} {{template "note" 5}}</p>
+  <p>{{template "note" 3}} {{template "note" 4}} {{template "note" 5}} {{template "note" 6}} {{template "note" 7}}</p>
   <div class="go">
     <button type="button" data-open><span>{{t "site.open"}}</span><span data-state="downloading">{{t "site.downloading"}}</span><span data-state="starting">{{t "site.starting"}}</span></button>
     <p class="meta">{{t "site.limits"}}</p>
@@ -109,7 +109,7 @@
     });
     marks.forEach((m) => m.toggleAttribute("aria-current", m.dataset.note === String(n)));
   };
-  show(/^#note[1-5]$/.test(location.hash) ? Number(location.hash.slice(5)) : 0);
+  show(/^#note[1-7]$/.test(location.hash) ? Number(location.hash.slice(5)) : 0);
   requestAnimationFrame(() => slot.classList.add("fades"));
   for (const a of document.querySelectorAll("[data-note]")) {
     const n = Number(a.dataset.note);
