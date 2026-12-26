@@ -267,6 +267,27 @@ func TestAssistantNoScore(t *testing.T) {
 	}
 }
 
+// A game in the Steam library is started on Steam.
+func TestAssistantStartsOnSteam(t *testing.T) {
+	t.Parallel()
+	rig := newAssistantRig(t)
+	ctx := t.Context()
+	for _, g := range []struct{ title, app, want string }{{"Lantern Drift", "10", store.ServiceSteam}, {"Paper Harbor", "20", ""}} {
+		id, err := rig.st.AddEntry(ctx, rig.u.ID, store.NewEntry{Type: "game", Title: g.title, ExternalIDs: map[string]any{"steam": g.app}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := rig.st.SaveSteamGames(ctx, rig.u.ID, []store.SteamOwned{{AppID: 10, Name: "Lantern Drift"}}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		rig.ok("start_pass", `{"title":"`+g.title+`"}`, "Started "+g.title)
+		passes, err := rig.st.Passes(ctx, rig.u.ID, id)
+		if err != nil || len(passes) != 1 || passes[0].Service != g.want {
+			t.Errorf("%s: %+v, %v", g.title, passes, err)
+		}
+	}
+}
+
 func TestAssistantBudgets(t *testing.T) {
 	t.Parallel()
 	now := testNow()

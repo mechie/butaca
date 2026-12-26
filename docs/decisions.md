@@ -604,6 +604,18 @@ listened (`docs/research/antennapod.md` has the format).
   2022. A failure or a lower answer never replaces what was read, and one
   whose months don't add up to its year is asked for again.
 
+### Service (2026-12-24)
+- **Service is the store or launcher, platform the device**: Steam on PC,
+  the eShop on Switch. Services are a fixed list (`store.Services`), as the sync
+  has to know which playthroughs are Steam's; platforms stay as typed.
+- **Steam is the default** for a game started from the inbox or that's in
+  the user's Steam library. The sync leaves a playthrough on another
+  service, or none, alone.
+- **A tag is the logo alone**, named for screen readers and on hover
+  ("Other" has no logo, so its tag is its name). A
+  `<select>` can't show logos, so the dropdown is radio buttons in a
+  `<details>` (`service_field`).
+
 ### Steam achievements (2026-12-23)
 - **100% is every Steam achievement unlocked, or any playthrough marked
   100%**, on any platform. Such a game has the medal wherever it's named

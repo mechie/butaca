@@ -46,6 +46,8 @@
   {{else if ne $type "board_game"}}{{template "format_chips" dict "Formats" .Data.Formats "Form" $f "Invalid" (eq .Field "format")}}
   {{end}}
 
+  {{if eq $type "game"}}{{template "service_field" dict "Services" .Data.Services "Cur" ($f.Get "service") "None" "pass.service_none" "Invalid" (eq .Field "service")}}{{end}}
+
   <div class="extras">
   {{if not (or .Data.Pass $live)}}
   {{template "pass_extra" dict "Name" "recommender" "Label" "pass.recommender" "Form" $f "List" "people" "People" "recommended" "Have" .Data.Recommenders}}

@@ -217,6 +217,22 @@ Name, Value */}}
 </fieldset>
 {{end}}
 
+{{/* The store or launcher a game was played on: a dropdown with logos,
+which a <select> can't show. dict: Services, Cur, None (the first
+choice's label), Invalid */}}
+{{define "service_field"}}{{$c := .Cur}}
+<fieldset class="logo-pick{{if .Invalid}} invalid{{end}}">
+  <legend>{{t "pass.service"}}</legend>
+  <details data-pick>
+    <summary data-hook="service"><span>{{with $c}}{{serviceLogo .}}{{serviceName .}}{{else}}{{t .None}}{{end}}</span>{{icon "down"}}</summary>
+    <div class="options">
+      <label><input type="radio" name="service" value=""{{if not $c}} checked{{end}}><span>{{t .None}}</span></label>
+      {{range .Services}}<label><input type="radio" name="service" value="{{.}}"{{if eq . $c}} checked{{end}}><span>{{serviceLogo .}}{{serviceName .}}</span></label>{{end}}
+    </div>
+  </details>
+</fieldset>
+{{end}}
+
 {{/* A pass's completion, with None to clear one it has; without one, the
 empty field says so when nothing is picked. dict: Completions, Cur */}}
 {{define "completion_chips"}}{{$c := .Cur}}

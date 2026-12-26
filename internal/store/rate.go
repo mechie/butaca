@@ -80,6 +80,7 @@ type RateCard struct {
 	PassNotes     string
 	EntryNotes    string
 	Format        string
+	Service       string
 	Platform      string
 	Completion    string
 	Companions    []Person
@@ -164,11 +165,11 @@ func rateCards(ctx context.Context, userID int64, f RateFilter) (string, []any) 
 			p.entry_id AS entry_id, w.type AS type, ` + shownTitle(ctx, "w") + `, coalesce(w.release_year, 0), coalesce(s.cover_path, w.cover_path, ''),
 			coalesce(s.title, ''), p.status, ` + unloggedRepeat + `, coalesce(p.started, ''), coalesce(p.finished, ''),
 			coalesce(p.score, 0), p.score_declined, coalesce(p.notes, ''), coalesce(e.notes, ''),
-			coalesce(p.format, ''), coalesce(p.platform, ''), coalesce(p.completion, ''), 0` + passes + `
+			coalesce(p.format, ''), coalesce(p.service, ''), coalesce(p.platform, ''), coalesce(p.completion, ''), 0` + passes + `
 		UNION ALL
 		SELECT coalesce(max(pl.date), ''), 'e', e.id,
 			e.id, w.type, ` + shownTitle(ctx, "w") + `, coalesce(w.release_year, 0), coalesce(w.cover_path, ''),
-			'', '', 0, '', '', coalesce(e.score, 0), e.score_declined, '', coalesce(e.notes, ''), '', '', '', count(*)` + games + ` GROUP BY e.id)`
+			'', '', 0, '', '', coalesce(e.score, 0), e.score_declined, '', coalesce(e.notes, ''), '', '', '', '', count(*)` + games + ` GROUP BY e.id)`
 	args := append([]any{userID}, passArgs...)
 	args = append(args, userID)
 	args = append(args, gameArgs...)
@@ -180,7 +181,7 @@ func scanRateCard(r scanner) (RateCard, error) {
 	var d, started, finished string
 	err := r.Scan(&d, &c.Key.Kind, &c.Key.ID, &c.EntryID, &c.Type, &c.Title, &c.ReleaseYear, &c.CoverPath,
 		&c.SeasonTitle, &c.Status, &c.IsRepeat, &started, &finished, &c.Score, &c.ScoreDeclined, &c.PassNotes, &c.EntryNotes,
-		&c.Format, &c.Platform, &c.Completion, &c.Plays, &c.Medal)
+		&c.Format, &c.Service, &c.Platform, &c.Completion, &c.Plays, &c.Medal)
 	c.Key.Date, c.Started, c.Finished = fuzzy.Date(d), fuzzy.Date(started), fuzzy.Date(finished)
 	return c, err
 }

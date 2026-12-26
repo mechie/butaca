@@ -223,6 +223,18 @@ form.done { display: flex; flex-direction: column; gap: var(--s-4); }
 .extra > summary::-webkit-details-marker { display: none; }
 .extra[open] { order: -1; flex-basis: 100%; }
 .extra[open] > summary { display: none; }
+/* A dropdown whose options have logos (service_field). */
+.logo-pick summary { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-height: 48px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--fg); font-weight: 400; list-style: none; cursor: pointer; }
+.logo-pick summary::-webkit-details-marker { display: none; }
+.logo-pick.invalid summary { border-color: var(--danger); }
+.logo-pick span { display: inline-flex; align-items: center; gap: 12px; min-width: 0; }
+.logo-pick .options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 6px; padding: 6px; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--shadow-2); }
+.logo-pick .options label { position: relative; flex-direction: row; align-items: center; min-height: var(--tap); padding: 0 10px; border-radius: var(--r-sm); font-size: 0.9375rem; font-weight: 500; cursor: pointer; }
+.logo-pick .options label:has(:checked) { background: var(--accent-soft); color: var(--accent-soft-fg); }
+.logo-pick .options label:has(:focus-visible) { outline: 2px solid var(--accent); }
+.logo-pick .options input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+svg.service { flex: none; width: 18px; height: 18px; fill: currentColor; }
+svg.service.disc { fill: none; stroke: currentColor; stroke-width: 2; }
 legend.how { font-size: 1.125rem; font-weight: 700; margin-bottom: 10px; }
 form.done > .link { align-self: center; }
 /* What a confirm page says will happen, one short line each. */
@@ -508,7 +520,7 @@ header.item::after { content: ""; display: block; clear: both; }
 .icon-button svg.icon { width: 18px; height: 18px; }
 .card .dates { margin: 2px 0 0; font-size: 0.875rem; }
 .facts { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
-.facts span { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: var(--r-sm); background: var(--surface); border: 1px solid var(--line); font-size: 0.8125rem; }
+.facts > span { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: var(--r-sm); background: var(--surface); border: 1px solid var(--line); font-size: 0.8125rem; }
 .card .notes { margin: 10px 0 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface); font-size: 0.875rem; }
 .card .people { margin: 10px 0 0; }
 .people { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); font-size: 0.8125rem; }

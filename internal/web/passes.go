@@ -23,6 +23,7 @@ type passData struct {
 	Statuses, Completions      []string
 	People                     store.PeopleChoices
 	Formats, Platforms, Cities []string
+	Services                   []string // those used first
 	Recommenders               []string // the entry's, on the log sheet
 	Start                      bool     // starting a pass rather than logging one
 	Back                       string
@@ -55,6 +56,10 @@ func (s *server) passPage(r *http.Request, e store.Entry, title string) (*page, 
 	if err != nil {
 		return nil, nil, err
 	}
+	used, err := s.store.UsedServices(ctx, u)
+	if err != nil {
+		return nil, nil, err
+	}
 	platforms, err := s.store.Platforms(ctx, u)
 	if err != nil {
 		return nil, nil, err
@@ -67,7 +72,7 @@ func (s *server) passPage(r *http.Request, e store.Entry, title string) (*page, 
 		Cities: cities,
 		Entry:  e, Statuses: store.Statuses, Completions: store.Completions,
 		People: names, Formats: suggestions(defaultFormats[e.Work.Type], formats),
-		Platforms: platforms,
+		Platforms: platforms, Services: suggestions(used, store.Services),
 	}
 	return &page{Title: title, Data: d}, d, nil
 }
@@ -172,6 +177,17 @@ func (s *server) logSheet(w http.ResponseWriter, r *http.Request, start bool) {
 	if p := strings.TrimSpace(r.URL.Query().Get("platform")); p != "" && len(p) <= 40 {
 		f.Set("platform", p)
 	}
+	// On Steam: from its inbox, or started and in the Steam library.
+	fromSteam := r.URL.Query().Get("service") == store.ServiceSteam
+	if start && !fromSteam && e.Work.Type == "game" {
+		if fromSteam, err = s.store.OnSteam(r.Context(), userID(r), e.ID); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	if fromSteam {
+		f.Set("service", store.ServiceSteam)
+	}
 	date := "started"
 	if status == "done" || status == "dropped" {
 		date = "finished"
@@ -248,7 +264,7 @@ func (s *server) passInput(f url.Values) (store.PassInput, error) {
 	return store.PassInput{
 		SeasonID: s.formID(f, "season"), Status: f.Get("status"), Ongoing: f.Get("ongoing") == "1",
 		Started: started, Finished: finished, Score: rating.Score, ScoreDeclined: rating.Declined, Notes: f.Get("notes"),
-		Format: formFormat(f), Platform: f.Get("platform"), Completion: f.Get("completion"),
+		Format: formFormat(f), Service: f.Get("service"), Platform: f.Get("platform"), Completion: f.Get("completion"),
 		Hours: hours, Progress: f.Get("progress"), IsRepeat: f.Get("is_repeat") == "1",
 		Venue: f.Get("venue"), City: f.Get("city"), Performers: f.Get("performers"),
 		Companions: store.SplitNames(f.Get("companions")),
@@ -362,7 +378,7 @@ func (s *server) passValues(r *http.Request, ps store.Pass) url.Values {
 	if ps.Hours != 0 {
 		f.Set("hours", reqCtx(r.Context()).printer.Number(ps.Hours))
 	}
-	for k, v := range map[string]string{"notes": ps.Notes, "format": ps.Format, "platform": ps.Platform,
+	for k, v := range map[string]string{"notes": ps.Notes, "format": ps.Format, "service": ps.Service, "platform": ps.Platform,
 		"completion": ps.Completion, "progress": ps.Progress, "venue": ps.Venue, "city": ps.City, "performers": ps.Performers} {
 		f.Set(k, v)
 	}

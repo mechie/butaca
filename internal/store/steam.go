@@ -401,11 +401,10 @@ func (s *Store) steamTotals(ctx context.Context, q querier, userID int64) (map[i
 
 // SyncSteamHours copies Steam's lifetime playtime onto tracked games'
 // current passes (with SteamPlatform, unless one is set) and returns how
-// many changed. A pass gets it only when
-// it's in progress and the entry's only pass, not marked as a repeat:
-// lifetime playtime would count earlier playthroughs into a replay. Hours
-// never go down, so a higher figure typed by hand (another platform, say)
-// stays.
+// many changed. A pass gets it only when it's in progress, its service is
+// Steam, and it's the entry's only pass, not marked as a repeat: lifetime
+// playtime would count earlier playthroughs into a replay. Hours never go
+// down, so a higher figure typed by hand (another platform, say) stays.
 func (s *Store) SyncSteamHours(ctx context.Context, userID int64) (int, error) {
 	changed := 0
 	err := s.tx(ctx, func(tx *sql.Tx) error {
@@ -414,7 +413,7 @@ func (s *Store) SyncSteamHours(ctx context.Context, userID int64) (int, error) {
 			return err
 		}
 		stmt, err := tx.PrepareContext(ctx, `UPDATE passes SET hours = ?, platform = coalesce(nullif(platform, ''), '`+SteamPlatform+`'), updated_at = `+nowSQL+`
-			WHERE entry_id = ? AND deleted_at IS NULL AND status = 'in_progress' AND is_repeat = 0
+			WHERE entry_id = ? AND deleted_at IS NULL AND status = 'in_progress' AND is_repeat = 0 AND service = '`+ServiceSteam+`'
 			AND (hours IS NULL OR hours < ?)
 			AND (SELECT count(*) FROM passes q WHERE q.entry_id = passes.entry_id AND q.deleted_at IS NULL) = 1
 			AND entry_id IN (SELECT id FROM library_entries WHERE user_id = ? AND deleted_at IS NULL)`)

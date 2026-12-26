@@ -411,7 +411,7 @@ func passFieldsLost(typ string) string {
 	}
 	lost := []string{"0"}
 	if typ != "game" {
-		lost = append(lost, "platform IS NOT NULL", "completion IS NOT NULL", "hours IS NOT NULL")
+		lost = append(lost, "service IS NOT NULL", "platform IS NOT NULL", "completion IS NOT NULL", "hours IS NOT NULL")
 	} else {
 		lost = append(lost, "format IS NOT NULL")
 	}

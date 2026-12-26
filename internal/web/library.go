@@ -19,6 +19,7 @@ import (
 var filterTypes = map[string][]string{
 	"finished":     {"movie", "show", "book", "comic", "game", "podcast", "live_event", "other"},
 	"format":       {"movie", "show", "book", "comic", "podcast", "live_event", "other"},
+	"service":      {"game"},
 	"platform":     {"game"},
 	"hours_min":    {"game"},
 	"completion":   {"game"},
@@ -69,6 +70,7 @@ func (s *server) libraryFilter(q url.Values) store.Filter {
 		ScoreMax:     formIntIn(q, "score_max", 1, 10),
 		Scores:       scoreFilters[q.Get("unscored")],
 		Format:       strings.TrimSpace(q.Get("format")),
+		Service:      q.Get("service"),
 		Platform:     strings.TrimSpace(q.Get("platform")),
 		City:         strings.TrimSpace(q.Get("city")),
 		HoursMin:     hoursMin(q.Get("hours_min")),
@@ -90,6 +92,9 @@ func (s *server) libraryFilter(q url.Values) store.Filter {
 	}
 	if !fits("format") {
 		f.Format = ""
+	}
+	if !fits("service") || !slices.Contains(store.Services, f.Service) {
+		f.Service = ""
 	}
 	if !fits("platform") {
 		f.Platform = ""
@@ -120,7 +125,7 @@ var scoreFilters = map[string]store.ScoreFilter{"1": store.Unscored, "pending": 
 
 // viewParams are the library's query parameters a saved view keeps.
 var viewParams = []string{"q", "type", "status", "year_from", "year_to", "finished_from", "finished_to",
-	"score_min", "score_max", "unscored", "format", "platform", "city", "hours_min", "completion",
+	"score_min", "score_max", "unscored", "format", "service", "platform", "city", "hours_min", "completion",
 	"tag", "recommender", "companion", "genre", "notes", "repeated", "open_seasons", "sort", "dir"}
 
 // viewQuery is the canonical form of a library query: known parameters
@@ -210,6 +215,16 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	services, err := s.store.UsedServices(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// A saved view may filter by one no longer used: left out, the filter's
+	// form would drop it.
+	if f.Service != "" && !slices.Contains(services, f.Service) {
+		services = append(services, f.Service)
+	}
 	platforms, err := s.store.Platforms(ctx, u)
 	if err != nil {
 		s.fail(w, r, err)
@@ -237,7 +252,7 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 	s.renderPage(w, r, http.StatusOK, "library", &page{Nav: "library", Title: "library.title", Form: q, Data: libraryData{
 		Groups: groupRows(rows, f.Sort == "type", counts, g.From), Count: total, Grow: g, Ranked: f.Sort == "score" && f.Desc,
 		Fixed: fixed, Filter: f, Types: store.WorkTypes, Statuses: append(slices.Clone(store.Statuses), "backlog"), People: people,
-		Tags: tags, Genres: genreChoice(reqCtx(ctx).printer, genresByUse(reqCtx(ctx).printer, genres, f.Genres, peekGenres), f.Genres, peekGenres, "genre.more"), Formats: formats, Platforms: platforms, Cities: cities, Completions: store.Completions,
+		Tags: tags, Genres: genreChoice(reqCtx(ctx).printer, genresByUse(reqCtx(ctx).printer, genres, f.Genres, peekGenres), f.Genres, peekGenres, "genre.more"), Formats: formats, Services: services, Platforms: platforms, Cities: cities, Completions: store.Completions,
 		Sorts: sortLinks(q, f), Active: active, Views: views, Current: current, Query: query,
 	}})
 }
@@ -249,22 +264,22 @@ const peekGenres = 6
 // libraryData is the library: its rows by group, the filter and what it
 // can be set to, the sorts and the saved views (Current, the one shown).
 type libraryData struct {
-	Groups                                  []rowGroup
-	Count                                   int
-	Grow                                    growth
-	Ranked                                  bool
-	Fixed                                   string // the one status filtered on, which rows then leave out
-	Filter                                  store.Filter
-	Types, Statuses                         []string
-	People                                  []store.PersonSummary
-	Tags                                    []store.Tag
-	Genres                                  genrePicker // in the library, the most common first
-	Formats, Platforms, Cities, Completions []string
-	Sorts                                   []sortLink
-	Active                                  []activeFilter
-	Views                                   []savedView
-	Current                                 *savedView
-	Query                                   string
+	Groups                                            []rowGroup
+	Count                                             int
+	Grow                                              growth
+	Ranked                                            bool
+	Fixed                                             string // the one status filtered on, which rows then leave out
+	Filter                                            store.Filter
+	Types, Statuses                                   []string
+	People                                            []store.PersonSummary
+	Tags                                              []store.Tag
+	Genres                                            genrePicker // in the library, the most common first
+	Formats, Services, Platforms, Cities, Completions []string
+	Sorts                                             []sortLink
+	Active                                            []activeFilter
+	Views                                             []savedView
+	Current                                           *savedView
+	Query                                             string
 }
 
 // backlogData is the backlog, of one Type or all: Grow of its Rows, and
@@ -425,6 +440,9 @@ func (s *server) activeFilters(r *http.Request, q url.Values, people []store.Per
 		if store.IsGenre(g) {
 			out = append(out, activeFilter{p.T("genre." + g), withoutValue("genre", g)})
 		}
+	}
+	if f.Service != "" {
+		out = append(out, activeFilter{serviceName(p, f.Service), without("service")})
 	}
 	for _, x := range []struct{ val, key string }{{f.Format, "format"}, {f.Platform, "platform"}, {f.City, "city"}} {
 		if x.val != "" {

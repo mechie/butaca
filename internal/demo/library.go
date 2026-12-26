@@ -504,17 +504,17 @@ func (sd *seeder) games() {
 	orbit, _ := sd.catalog(igdbGame{ID: 9910001, Name: "Orbit Gardener", Released: fmt.Sprintf("%d-04-11", y(3)), Steam: 3910001,
 		Platforms: [][2]string{pc, sw}, Collection: 9915001, SeriesName: "Gardener",
 		Summary: "Grow a garden on a tiny planet whose gravity changes with every plant."}.work(), false)
-	sd.pass(orbit, store.PassInput{Status: "done", Started: sd.day(510), Finished: sd.day(470), Score: 9, Completion: "100%", Hours: 42, Platform: "PC"})
+	sd.pass(orbit, store.PassInput{Status: "done", Started: sd.day(510), Finished: sd.day(470), Score: 9, Completion: "100%", Hours: 42, Service: "steam", Platform: "PC"})
 	tide, _ := sd.catalog(igdbGame{ID: 9910002, Name: "Tidebound", Released: fmt.Sprintf("%d-09-30", y(2)),
 		Platforms: [][2]string{sw, ps}, Summary: "A lighthouse, a tide that won't stop rising, and forty days."}.work(), false)
-	sd.pass(tide, store.PassInput{Status: "done", Started: sd.day(290), Finished: sd.day(245), Score: 8, Completion: "beaten", Hours: 25.5, Platform: "Switch"})
+	sd.pass(tide, store.PassInput{Status: "done", Started: sd.day(290), Finished: sd.day(245), Score: 8, Completion: "beaten", Hours: 25.5, Service: "physical", Platform: "Switch"})
 	lantern, _ := sd.catalog(igdbGame{ID: 9910003, Name: "Lantern Market", Released: fmt.Sprintf("%d-02-02", y(1)), Steam: 3910003,
 		Platforms: [][2]string{pc}, Summary: "Run a night market stall in a city of paper lanterns."}.work(), false)
 	// Under way with someone, and scored already: the done sheet shows both.
-	sd.pass(lantern, store.PassInput{Status: "in_progress", Started: sd.day(45), Hours: 12, Platform: "PC", Score: 8, Companions: []string{"Alex"}})
+	sd.pass(lantern, store.PassInput{Status: "in_progress", Started: sd.day(45), Hours: 12, Service: "steam", Platform: "PC", Score: 8, Companions: []string{"Alex"}})
 	pastures, _ := sd.catalog(igdbGame{ID: 9910004, Name: "Endless Pastures", Released: fmt.Sprintf("%d-06-15", y(5)), Steam: 3910004,
 		Platforms: [][2]string{pc}, Summary: "A farming game with no ending and no hurry."}.work(), false)
-	sd.pass(pastures, store.PassInput{Status: "done", Started: sd.day(700), Finished: sd.day(520), Score: 7, Completion: "endless", Hours: 130, Platform: "PC"})
+	sd.pass(pastures, store.PassInput{Status: "done", Started: sd.day(700), Finished: sd.day(520), Score: 7, Completion: "endless", Hours: 130, Service: "gog", Platform: "PC"})
 	// Played, and never logged: Library health says so.
 	sd.catalog(igdbGame{ID: 9910007, Name: "Copper Canyon Line", Released: fmt.Sprintf("%d-10-03", y(4)), Steam: 3910007,
 		Platforms: [][2]string{pc}, Summary: "Run the last railway through the canyon, one stubborn engine at a time."}.work(), false)

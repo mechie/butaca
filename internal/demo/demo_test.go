@@ -207,6 +207,7 @@ var features = []struct{ name, query string }{
 	{"a game beaten", `SELECT count(*) FROM v_passes WHERE completion = 'beaten'`},
 	{"a game 100%'d", `SELECT count(*) FROM v_passes WHERE completion = '100%'`},
 	{"an endless game", `SELECT count(*) FROM v_passes WHERE completion = 'endless'`},
+	{"games on Steam, another store and a disc", `SELECT count(DISTINCT service) >= 3 FROM v_passes WHERE service IN ('steam', 'gog', 'physical')`},
 	{"a game over 50 hours", `SELECT count(*) FROM v_passes WHERE hours > 50`},
 	{"companions", `SELECT count(*) FROM pass_people`},
 	{"a live event still to go to", `SELECT count(*) FROM v_library WHERE type = 'live_event' AND in_backlog AND pass_count = 0`},

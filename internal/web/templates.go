@@ -112,13 +112,16 @@ func funcsFor(p *i18n.Printer, ids *pid.Codec, cs *covers.Store, photo func(int6
 			}
 			return runtime(p, minutes.(int))
 		},
-		"hours":    func(minutes int) string { return hours(p, minutes) },
-		"played":   func(hours float64) string { return runtime(p, int(math.Round(hours*60))) },
-		"episodes": func(l store.Length) string { return episodes(p, l) },
-		"names":    func(names []string) string { return andList(p, names) },
-		"month":    p.MonthName,
-		"typ":      func(t string) string { return p.T("type." + t) },
-		"status":   func(s string) string { return p.T("status." + s) },
+		"hours":       func(minutes int) string { return hours(p, minutes) },
+		"played":      func(hours float64) string { return runtime(p, int(math.Round(hours*60))) },
+		"episodes":    func(l store.Length) string { return episodes(p, l) },
+		"names":       func(names []string) string { return andList(p, names) },
+		"month":       p.MonthName,
+		"typ":         func(t string) string { return p.T("type." + t) },
+		"status":      func(s string) string { return p.T("status." + s) },
+		"serviceName": func(v string) string { return serviceName(p, v) },
+		"serviceLogo": serviceLogo,
+		"service":     func(v string) template.HTML { return serviceTag(p, v) },
 		"format": func(f string) string {
 			if knownFormat(f) {
 				return p.T("format." + f)

@@ -76,8 +76,8 @@ func (s *Store) SplitPass(ctx context.Context, userID, id int64, seasonIDs []int
 				repeat = !earlier
 			}
 			res, err := tx.ExecContext(ctx, `INSERT INTO passes (entry_id, season_work_id, status, ongoing, started, finished,
-				score, score_declined, notes, format, platform, completion, hours, is_repeat, details, source_ref, source_order)
-				SELECT entry_id, ?, status, ongoing, started, finished, score, score_declined, notes, format, platform, completion,
+				score, score_declined, notes, format, service, platform, completion, hours, is_repeat, details, source_ref, source_order)
+				SELECT entry_id, ?, status, ongoing, started, finished, score, score_declined, notes, format, service, platform, completion,
 					hours / ?, ?, details, source_ref, source_order
 				FROM passes WHERE id = ?`, sid, len(seasons), boolInt(repeat), id)
 			if err != nil {
