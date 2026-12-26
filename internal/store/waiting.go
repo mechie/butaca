@@ -12,7 +12,7 @@ import (
 // Waiting counts what waits on the user, for the More menu's badges.
 type Waiting struct {
 	Review int // import matches to review
-	Inbox  int // Steam play to place, played Steam games not in the library yet, wishlist games that are out, shows with seasons out since, and series with entries out since
+	Inbox  int // Steam play to place, played games not in the library yet, wishlist games that are out, shows with seasons out since, and series with entries out since
 	ToRate int // finished passes and played board games left to rate
 }
 
@@ -89,15 +89,11 @@ func (s *Store) countWaiting(ctx context.Context, userID int64, today fuzzy.Date
 	if err := s.q(ctx).QueryRowContext(ctx, cte+` SELECT count(*) FROM keys`, args...).Scan(&w.ToRate); err != nil {
 		return w, err
 	}
-	games, err := s.steamGames(ctx, userID)
+	games, err := s.UntrackedGames(ctx, userID, "")
 	if err != nil {
 		return w, err
 	}
-	for _, g := range games {
-		if g.EntryID == 0 && steamFilter(g) == SteamPlayed {
-			w.Inbox++
-		}
-	}
+	w.Inbox += CountUntracked(games)[SteamPlayed]
 	offers, err := s.SteamPlayOffers(ctx, userID)
 	if err != nil {
 		return w, err

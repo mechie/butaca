@@ -17,6 +17,8 @@ var sharedMethods = map[string]string{
 	"EnsureUser":                  "finds or makes the user for a login; the login comes from Tailscale",
 	"ImportAntennaPodLogin":       "the command line's AntennaPod import, for the user its operator names by login",
 	"SteamUserIDs":                "the background Steam sync's list of users to sync",
+	"StoresToSync":                "the background store sync's list of accounts to read",
+	"StoreUsersToMatch":           "the background store matching's list of users with games to ask IGDB about",
 	"ApplyAnimeChain":             "a shared AniList show's seasons, from the background chain walk",
 	"SetAnimeChainSnapshot":       "a shared AniList show's chain snapshot, from the background walk",
 	"AnimeShowsToWalk":            "the background chain walk's list of shared shows",

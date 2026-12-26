@@ -45,6 +45,7 @@ var importOmit = map[string]map[string]bool{
 	"steam_games": {"cover_path": true, "cover_url": true},
 	// Asked again with its details.
 	"steam_wishlist": {"cover_path": true, "cover_url": true, "asked_at": true},
+	"store_games":    {"cover_path": true, "cover_from": true, "igdb_cover": true, "matched_at": true},
 	"collections":    {"synced_at": true},
 }
 

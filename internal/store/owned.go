@@ -9,9 +9,9 @@ import (
 )
 
 // Where the user owns a game comes from three places (v_owned): a store's
-// own list of what they own (Steam's, synced), the services of their
+// own list of what they own, the services of their
 // playthroughs, and what they say by hand (entry_owned), which can also
-// take back what a playthrough says. Only the last is stored, so changing
+// take back what a playthrough says, or a list nothing reads again. Only the last is stored, so changing
 // or deleting a playthrough changes what it said.
 
 // ServicePhysical is a disc or cartridge, the one service that says its
@@ -27,6 +27,7 @@ type Owned struct {
 	// of playthroughs too.
 	Platforms []string
 	Synced    bool // the store says so, and only it can say otherwise
+	Listed    bool // a list of the store's that isn't read again says so (a file's), and the user can say otherwise
 	Played    bool // a playthrough is on it
 	ByHand    bool // the user said so
 }
@@ -62,6 +63,7 @@ func (s *Store) OwnedOf(ctx context.Context, userID int64, entries []int64) (map
 	type row struct {
 		entry                  int64
 		service, via, platform string
+		read                   bool // its store's list is read again
 	}
 	ids, err := json.Marshal(entries)
 	if err != nil {
@@ -69,9 +71,11 @@ func (s *Store) OwnedOf(ctx context.Context, userID int64, entries []int64) (map
 	}
 	rows, err := queryList(ctx, s.q(ctx), func(r scanner) (row, error) {
 		var x row
-		return x, r.Scan(&x.entry, &x.service, &x.via, &x.platform)
-	}, `SELECT DISTINCT entry_id, service, via, coalesce(platform, '') FROM v_owned
-		WHERE user_id = ? AND entry_id IN (SELECT value FROM json_each(?)) ORDER BY entry_id, via, 4`, userID, string(ids))
+		return x, r.Scan(&x.entry, &x.service, &x.via, &x.platform, &x.read)
+	}, `SELECT DISTINCT entry_id, service, via, coalesce(platform, ''),
+			service = '`+ServiceSteam+`' OR service IN (SELECT a.service FROM store_accounts a WHERE a.user_id = ?1 AND a.secret IS NOT NULL)
+		FROM v_owned
+		WHERE user_id = ?1 AND entry_id IN (SELECT value FROM json_each(?2)) ORDER BY entry_id, via, 4`, userID, string(ids))
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +99,7 @@ func (s *Store) OwnedOf(ctx context.Context, userID int64, entries []int64) (map
 				o.Platform = x.platform
 			}
 		default:
-			o.Synced = true
+			o.Synced, o.Listed = x.read, !x.read
 		}
 		out[x.entry] = list
 	}
@@ -164,7 +168,7 @@ func (s *Store) SetOwned(ctx context.Context, userID, entryID int64, edit OwnedE
 				}
 			case !slices.Contains(edit.Add, v) && slices.Contains(edit.Remove, v) && owned && !o.Synced:
 				say := ""
-				if o.Played {
+				if o.Played || o.Listed {
 					say = "not_owned"
 				}
 				if err := sayOwned(ctx, tx, entryID, v, say, ""); err != nil {
@@ -199,7 +203,7 @@ func sayOwned(ctx context.Context, tx *sql.Tx, entryID int64, service, state, pl
 
 // addOwned makes an entry owned on a service, a physical copy on the
 // platform if it's known. Taking back that it isn't is
-// enough where a playthrough says so.
+// enough where a playthrough or a store's list says so.
 func addOwned(ctx context.Context, tx *sql.Tx, entryID int64, service, platform string) error {
 	if err := playedOn(ctx, tx, entryID, service); err != nil {
 		return err

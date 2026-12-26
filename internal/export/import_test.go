@@ -26,6 +26,9 @@ INSERT INTO people (id, user_id, name, merged_into, deleted_at, photo_path) VALU
 INSERT INTO collections (id, user_id, name, kind, external_ids, synced_at) VALUES (93, NULL, 'Harbor Books', 'series', '{"hardcover_series": 77}', '2026-10-01T00:00:00Z');
 INSERT INTO collection_works (collection_id, work_id, position, number) VALUES (93, 16, 2, '2');
 INSERT INTO steam_games (user_id, app_id, name, minutes, cover_url, cover_path) VALUES (1, 620, 'Portal Two', 90, 'https://example.com/c.jpg', 's/620.jpg');
+INSERT INTO store_accounts (user_id, service, name, secret, synced_at) VALUES (1, 'gog', 'sam-account', 'sam-refresh-token', '2026-10-01T00:00:00Z');
+INSERT INTO store_games (user_id, service, game_id, name, igdb_uids, igdb_id, matched_at, igdb_cover, cover_path, cover_from, ignored_at)
+	VALUES (1, 'gog', '11', 'Portal Two', '["a","b"]', 72, '2026-10-01T00:00:00Z', 'https://example.com/c.jpg', 's/11.jpg', 'https://example.com/c.jpg', '2026-10-02T00:00:00Z');
 INSERT INTO steam_unlocks (user_id, app_id, key, unlocked_at) VALUES (1, 620, 'ACH_1', '2026-03-01T20:00:00Z'), (1, 620, 'ACH_2', NULL);
 UPDATE passes SET notes = 'Playthrough played' WHERE id = (SELECT max(p.id) FROM passes p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = 1 AND p.deleted_at IS NULL AND e.deleted_at IS NULL);
 INSERT INTO steam_playtime (user_id, steam_id, app_id, minutes, since, seen_at, state, added, entry_id, pass_id)
@@ -253,6 +256,11 @@ func TestImportRoundTrip(t *testing.T) {
 				WHERE s.user_id = ? AND s.state = 'added' AND p.notes = 'Playthrough played'`, user).Scan(&on)
 			if on != 1 {
 				t.Errorf("%d stretches of play on their playthrough, want 1", on)
+			}
+			var game string
+			if err := dst.QueryRowContext(t.Context(), `SELECT name || igdb_uids || igdb_id || ignored_at || coalesce(matched_at || igdb_cover || cover_path || cover_from, '') FROM store_games WHERE user_id = ?`, user).Scan(&game); err != nil ||
+				game != `Portal Two["a","b"]722026-10-02T00:00:00Z` {
+				t.Errorf("store game %q, %v", game, err)
 			}
 			// What the export doesn't carry is left for the server to fetch.
 			var covers, photos, synced, steam, createdBy int
@@ -532,5 +540,16 @@ func TestReadZipLimits(t *testing.T) {
 	}
 	if _, err := readBytes([]byte("PK\x03\x04broken")); err == nil {
 		t.Error("broken zip read")
+	}
+}
+
+// How the user signs in to a store stays on the server.
+func TestExportLeavesOutStoreSecrets(t *testing.T) {
+	t.Parallel()
+	d, _ := importSource(t)
+	for _, name := range []string{"sam-refresh-token", "sam-account"} {
+		if bytes.Contains(exportBytes(t, d, 1, false), []byte(name)) {
+			t.Errorf("the export holds %s", name)
+		}
 	}
 }

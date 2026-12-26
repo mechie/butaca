@@ -1,0 +1,565 @@
+package store
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mechie/butaca/internal/db/dbtest"
+	"github.com/mechie/butaca/internal/fuzzy"
+)
+
+var storeAt = time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC)
+
+// libraryText is what the user's untracked games are, a line each.
+func libraryText(t *testing.T, s *Store, u int64, service string) string {
+	t.Helper()
+	var out []string
+	for _, g := range must[[]UntrackedGame](t)(s.UntrackedGames(t.Context(), u, service)) {
+		out = append(out, fmt.Sprintf("%s %s %d %s", g.Name, strings.Join(g.Services, "+"), g.Minutes, g.Show()))
+	}
+	return strings.Join(out, "\n")
+}
+
+// rowOf is a store game's row.
+func rowOf(t *testing.T, s *Store, u int64, service, id string) int64 {
+	t.Helper()
+	var row int64
+	check(t, s.DB.QueryRowContext(t.Context(), `SELECT id FROM store_games WHERE user_id = ? AND service = ? AND game_id = ?`, u, service, id).Scan(&row))
+	return row
+}
+
+// matchAs says which IGDB games a store's are.
+func matchAs(t *testing.T, s *Store, u int64, service string, games map[string]int64) {
+	t.Helper()
+	var list []StoreMatch
+	for id, game := range games {
+		list = append(list, StoreMatch{ID: rowOf(t, s, u, service, id), Game: game})
+	}
+	check(t, s.SetStoreMatches(t.Context(), u, list, storeAt))
+}
+
+// What an account lists is what's owned there, down to nothing, and only
+// while it's the one connected.
+func TestStoreSync(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u, other := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
+	keep := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Lantern Keep", ExternalIDs: map[string]any{"gog": "11"}}))
+	tide := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Tidebound", ExternalIDs: map[string]any{"igdb": 7012}}))
+	theirs := must[int64](t)(s.AddEntry(ctx, other, NewEntry{Type: "game", Title: "Lantern Keep", ExternalIDs: map[string]any{"gog": 11}}))
+	is := func(what string, entry int64, want string) {
+		t.Helper()
+		if got := ownedText(t, s, u, entry); got != want {
+			t.Errorf("%s: owned on %q, want %q", what, got, want)
+		}
+	}
+	save := func(at time.Time, games ...StoreOwned) {
+		t.Helper()
+		check(t, s.SaveStoreGames(ctx, u, "gog", "one", games, at))
+	}
+	all := []StoreOwned{{ID: "11", Name: "Lantern Keep", Minutes: 90, LastPlayed: storeAt}, {ID: "12", Name: "Tidebound", IGDBUIDs: []string{"b", "a"}},
+		{ID: "13", Name: "Moss Circuit"}, {Name: "No ID"}}
+
+	check(t, s.ConnectStore(ctx, u, "gog", "alex", "one"))
+	if a := must[StoreAccount](t)(s.StoreAccount(ctx, u, "gog")); a != (StoreAccount{Service: "gog", Name: "alex", Connected: true}) {
+		t.Errorf("connected %+v", a)
+	}
+	save(storeAt, all...)
+	matchAs(t, s, u, "gog", map[string]int64{"12": 7012, "13": 0})
+	is("by the store's ID", keep, "gog s")
+	is("by IGDB's", tide, "gog s")
+	if o := must[[]Owned](t)(s.OwnedOn(ctx, other, theirs)); len(o) != 0 {
+		t.Errorf("another user owns %+v", o)
+	}
+	check(t, s.SetOwned(ctx, u, keep, OwnedEdit{Remove: []string{"gog"}}))
+	is("unticked", keep, "gog s")
+	if p := must[[]StorePlay](t)(s.StorePlays(ctx, u, keep)); !slices.Equal(p, []StorePlay{{Service: "gog", Hours: 1.5, LastPlayed: storeAt}}) {
+		t.Errorf("play %+v", p)
+	}
+	if p := must[[]StorePlay](t)(s.StorePlays(ctx, u, tide)); len(p) != 0 {
+		t.Errorf("play of an unplayed game %+v", p)
+	}
+
+	// Another secret isn't this account's: nothing changes.
+	for _, secret := range []string{"two", ""} {
+		if err := s.SaveStoreGames(ctx, u, "gog", secret, nil, storeAt.Add(time.Hour)); !errors.Is(err, ErrNotFound) {
+			t.Errorf("saved with secret %q: %v", secret, err)
+		}
+	}
+	is("after a stale sync", keep, "gog s")
+
+	// A lower total is a bad answer; a game that left the list isn't owned.
+	save(storeAt.Add(time.Hour), StoreOwned{ID: "11", Minutes: 30})
+	is("still listed", keep, "gog s")
+	is("no longer", tide, "")
+	if p := must[[]StorePlay](t)(s.StorePlays(ctx, u, keep)); len(p) != 1 || p[0].Hours != 1.5 || !p[0].LastPlayed.Equal(storeAt) {
+		t.Errorf("play after a lower total %+v", p)
+	}
+	save(storeAt.Add(2 * time.Hour))
+	is("an empty library", keep, "")
+	if a := must[StoreAccount](t)(s.StoreAccount(ctx, u, "gog")); !a.Synced.Equal(storeAt.Add(2 * time.Hour)) {
+		t.Errorf("synced %v", a.Synced)
+	}
+	save(storeAt.Add(3*time.Hour), all...)
+	is("back", tide, "gog s")
+
+	// The same account signed in again keeps its games; another's haven't
+	// been read yet.
+	check(t, s.ConnectStore(ctx, u, "gog", "alex", "two"))
+	is("signed in again", keep, "gog s")
+	check(t, s.ConnectStore(ctx, u, "gog", "sam", "three"))
+	is("another account", keep, "")
+	if a := must[StoreAccount](t)(s.StoreAccount(ctx, u, "gog")); !a.Synced.IsZero() {
+		t.Errorf("another account synced %v", a.Synced)
+	}
+	check(t, s.SaveStoreGames(ctx, u, "gog", "three", all[:1], storeAt))
+	is("its games", keep, "gog s")
+
+	check(t, s.DisconnectStore(ctx, u, "gog"))
+	is("disconnected", keep, "")
+	if _, err := s.StoreSecret(ctx, u, "gog"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("secret after disconnecting: %v", err)
+	}
+	if _, err := s.StoreAccount(ctx, u, "gog"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("account after disconnecting: %v", err)
+	}
+	for _, service := range []string{"steam", "nowhere"} {
+		if s.ConnectStore(ctx, u, service, "x", "y") == nil || s.ImportStoreGames(ctx, u, service, nil, storeAt) == nil {
+			t.Errorf("connected %s", service)
+		}
+	}
+	if s.ConnectStore(ctx, u, "gog", "x", "") == nil {
+		t.Error("connected without a secret")
+	}
+}
+
+// A file only adds, and the user has the last word on what it says.
+func TestStoreImport(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	id := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Lantern Keep", ExternalIDs: map[string]any{"battlenet": "keep"}}))
+	is := func(what, want string) {
+		t.Helper()
+		if got := ownedText(t, s, u, id); got != want {
+			t.Errorf("%s: owned on %q, want %q", what, got, want)
+		}
+	}
+	bring := func(at time.Time, ids ...string) {
+		t.Helper()
+		var games []StoreOwned
+		for _, id := range ids {
+			games = append(games, StoreOwned{ID: id, Name: "Game " + id})
+		}
+		check(t, s.ImportStoreGames(ctx, u, "battlenet", games, at))
+	}
+	bring(storeAt, "keep", "old")
+	is("imported", "battlenet")
+	if o := must[[]Owned](t)(s.OwnedOn(ctx, u, id)); len(o) != 1 || !o[0].Listed || o[0].Synced {
+		t.Errorf("owned %+v", o)
+	}
+	bring(storeAt.Add(time.Hour), "new")
+	is("missing from the next file", "battlenet")
+	if n := len(must[[]UntrackedGame](t)(s.UntrackedGames(ctx, u, "battlenet"))); n != 2 {
+		t.Errorf("%d untracked games", n)
+	}
+	if a := must[StoreAccount](t)(s.StoreAccount(ctx, u, "battlenet")); a.Connected || !a.Synced.Equal(storeAt.Add(time.Hour)) {
+		t.Errorf("account %+v", a)
+	}
+	check(t, s.SetOwned(ctx, u, id, OwnedEdit{Remove: []string{"battlenet"}}))
+	is("unticked", "")
+	bring(storeAt.Add(2*time.Hour), "keep")
+	is("unticked and brought again", "")
+	check(t, s.SetOwned(ctx, u, id, OwnedEdit{Add: []string{"battlenet"}}))
+	is("ticked", "battlenet")
+	if due := must[[]UserStore](t)(shared(s).StoresToSync(ctx, storeAt.AddDate(1, 0, 0))); len(due) != 0 {
+		t.Errorf("a file to sync: %+v", due)
+	}
+	check(t, s.DisconnectStore(ctx, u, "battlenet"))
+	is("removed", "")
+}
+
+func TestStoreAccounts(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u, other := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
+	check(t, s.ConnectStore(ctx, u, "itch", "alex", "i"))
+	check(t, s.ConnectStore(ctx, u, "gog", "alex", "g"))
+	check(t, s.ConnectStore(ctx, other, "gog", "robin", "g"))
+	if l := must[[]StoreAccount](t)(s.StoreAccounts(ctx, u)); len(l) != 2 || l[0].Service != "gog" || l[1].Service != "itch" {
+		t.Errorf("accounts %+v", l)
+	}
+	due := func(want ...UserStore) {
+		t.Helper()
+		if got := must[[]UserStore](t)(shared(s).StoresToSync(ctx, storeAt)); !slices.Equal(got, want) {
+			t.Errorf("due %+v, want %+v", got, want)
+		}
+	}
+	due(UserStore{u, "gog"}, UserStore{u, "itch"}, UserStore{other, "gog"})
+	check(t, s.SaveStoreGames(ctx, u, "itch", "i", nil, storeAt))
+	due(UserStore{u, "gog"}, UserStore{other, "gog"})
+
+	check(t, s.RenewStoreSecret(ctx, u, "gog", "g", "g2"))
+	if err := s.RenewStoreSecret(ctx, u, "gog", "g", "g3"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("renewed from an old secret: %v", err)
+	}
+	if got := must[string](t)(s.StoreSecret(ctx, other, "gog")); got != "g" {
+		t.Errorf("another user's secret became %q", got)
+	}
+	if err := s.SetStoreSignedOut(ctx, u, "gog", "g"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("signed out with an old secret: %v", err)
+	}
+	check(t, s.SetStoreSignedOut(ctx, u, "gog", "g2"))
+	due(UserStore{other, "gog"})
+	signedOut := func(want bool) {
+		t.Helper()
+		if a := must[StoreAccount](t)(s.StoreAccount(ctx, u, "gog")); a.SignedOut != want || !a.Connected {
+			t.Errorf("account %+v, want signed out %v", a, want)
+		}
+	}
+	signedOut(true)
+	check(t, s.SaveStoreGames(ctx, u, "gog", "g2", nil, storeAt.Add(-time.Hour))) // it was a hiccup
+	signedOut(false)
+	check(t, s.SetStoreSignedOut(ctx, u, "gog", "g2"))
+	check(t, s.ConnectStore(ctx, u, "gog", "alex", "g4"))
+	signedOut(false)
+}
+
+// One entry has each game: the one whose work names it, else the first
+// with its IGDB game.
+func TestStoreGameLinks(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	add := func(title string, ids map[string]any) int64 {
+		return must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: title, ExternalIDs: ids}))
+	}
+	byGame := add("Fog Lamp", map[string]any{"igdb": 7001})
+	add("Fog Lamp again", map[string]any{"igdb": 7001})
+	named := add("Fog Lamp Deluxe", map[string]any{"epic": "x2", "igdb": 7002})
+	add("Fog Lamp Deluxe again", map[string]any{"epic": "x2"})
+	check(t, s.ConnectStore(ctx, u, "epic", "", "k"))
+	check(t, s.SaveStoreGames(ctx, u, "epic", "k", []StoreOwned{{ID: "x1", Name: "Fog Lamp"}, {ID: "x2", Name: "Fog Lamp Deluxe"}}, storeAt))
+	matchAs(t, s, u, "epic", map[string]int64{"x1": 7001, "x2": 7001})
+	links := func() string {
+		return strings.Join(must[[]string](t)(queryList(ctx, s.DB, scanOne[string], `SELECT game_id || '=' || entry_id FROM v_store_games ORDER BY 1`)), " ")
+	}
+	if got, want := links(), fmt.Sprintf("x1=%d x2=%d", byGame, named); got != want {
+		t.Errorf("links %s, want %s", got, want)
+	}
+	check(t, s.TrashEntry(ctx, u, byGame))
+	if got := links(); got == fmt.Sprintf("x1=%d x2=%d", byGame, named) || !strings.HasPrefix(got, "x1=") {
+		t.Errorf("links after trashing the first %s", got)
+	}
+	// The IDs follow the work.
+	if _, err := s.DB.ExecContext(ctx, `UPDATE works SET external_ids = '{"epic": 5, "gog": ["no"], "igdb_url": "u", "steam": "1"}' WHERE title = 'Fog Lamp Deluxe'`); err != nil {
+		t.Fatal(err)
+	}
+	ids := func() string {
+		return strings.Join(must[[]string](t)(queryList(ctx, s.DB, scanOne[string], `SELECT i.service || '=' || i.game_id FROM work_store_ids i JOIN works w ON w.id = i.work_id
+			WHERE w.title = 'Fog Lamp Deluxe'`)), " ")
+	}
+	if got := ids(); got != "epic=5" {
+		t.Errorf("store IDs %s", got)
+	}
+	if _, err := s.DB.ExecContext(ctx, `UPDATE works SET type = 'book' WHERE title = 'Fog Lamp Deluxe'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(); got != "" {
+		t.Errorf("a book's store IDs %s", got)
+	}
+}
+
+func TestStoreToMatch(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	check(t, s.ConnectStore(ctx, u, "epic", "", "k"))
+	games := []StoreOwned{{ID: "a", Name: "Saltpan", Bundled: true}, {ID: "b", Name: "  Moth\n Hotel "}, {ID: "c", Name: "Kite Season", IGDBID: 7003}, {ID: "d"}}
+	save := func() { t.Helper(); check(t, s.SaveStoreGames(ctx, u, "epic", "k", games, storeAt)) }
+	due := func(what string, at time.Time, want ...string) []StoreUnmatched {
+		t.Helper()
+		list := must[[]StoreUnmatched](t)(s.StoreToMatch(ctx, u, at, 10))
+		var got []string
+		for _, g := range list {
+			got = append(got, g.Name)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: due %q, want %q", what, got, want)
+		}
+		if users := must[[]int64](t)(shared(s).StoreUsersToMatch(ctx, at)); (len(users) == 1) != (len(want) > 0) {
+			t.Errorf("%s: users due %v", what, users)
+		}
+		return list
+	}
+	save()
+	list := due("new", storeAt, "Moth Hotel", "Kite Season", "d", "Saltpan")
+	if list[1].IGDBID != 7003 || list[0].IGDBID != 0 {
+		t.Errorf("known games %+v", list)
+	}
+	if n := len(must[[]StoreUnmatched](t)(s.StoreToMatch(ctx, u, storeAt, 2))); n != 2 {
+		t.Errorf("%d of at most 2", n)
+	}
+	matchAs(t, s, u, "epic", map[string]int64{"a": 0, "b": 7002, "c": 7003, "d": 0})
+	check(t, s.SetStoreMatches(ctx, u, []StoreMatch{{ID: rowOf(t, s, u, "epic", "c"), Game: 7003, CoverURL: "https://example.com/c.jpg"}}, storeAt))
+	due("asked", storeAt)
+	due("a month later", storeAt.Add(time.Second), "Moth Hotel", "d", "Saltpan")
+	save()
+	due("synced again", storeAt)
+
+	// What IGDB doesn't know is asked about at once under another ID or
+	// name, not what it does.
+	games[0].IGDBUIDs, games[1].IGDBUIDs, games[3].Name = []string{"u1"}, []string{"u2"}, "Dune Post"
+	save()
+	due("new IDs and a name", storeAt, "Dune Post", "Saltpan")
+	matchAs(t, s, u, "epic", map[string]int64{"a": 7001, "d": 0})
+	matchAs(t, s, u, "epic", map[string]int64{"a": 7009, "b": 0}) // found games stay
+	games[2].IGDBID = 7033
+	save()
+	due("the connector knows better", storeAt, "Kite Season")
+	got := map[string]int64{}
+	for _, g := range must[[]StoreGame](t)(s.storeGames(ctx, u)) {
+		got[g.GameID] = g.IGDBID
+	}
+	if got["a"] != 7001 || got["b"] != 7002 || got["c"] != 7033 || got["d"] != 0 {
+		t.Errorf("games %v", got)
+	}
+}
+
+func TestStoreCovers(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u, other := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
+	check(t, s.ConnectStore(ctx, u, "itch", "", "k"))
+	games := []StoreOwned{{ID: "a", Name: "Saltpan", CoverURL: "store-a"}, {ID: "b", Name: "Moth Hotel", CoverURL: "store-b"}, {ID: "c", Name: "Kite", CoverURL: "store-c", Bundled: true}, {ID: "d", Name: "Dune"}}
+	check(t, s.SaveStoreGames(ctx, u, "itch", "k", games, storeAt))
+	a, b := rowOf(t, s, u, "itch", "a"), rowOf(t, s, u, "itch", "b")
+	check(t, s.SetStoreMatches(ctx, u, []StoreMatch{{ID: a, Game: 7001, CoverURL: "igdb-a"}, {ID: b}}, storeAt))
+	todo := func(want ...StoreCover) {
+		t.Helper()
+		if got := must[[]StoreCover](t)(s.StoreCoversToFetch(ctx, u)); !slices.Equal(got, want) {
+			t.Errorf("to fetch %+v, want %+v", got, want)
+		}
+	}
+	todo(StoreCover{a, "igdb-a"}, StoreCover{b, "store-b"})
+	set := func(c StoreCover, file string) string {
+		t.Helper()
+		return must[string](t)(s.SetStoreCover(ctx, u, c, file))
+	}
+	set(StoreCover{a, "igdb-a"}, "a1.jpg")
+	set(StoreCover{b, "store-b"}, "")
+	todo()
+	if !must[bool](t)(s.CoverVisible(ctx, u, "a1.jpg")) || must[bool](t)(s.CoverVisible(ctx, other, "a1.jpg")) {
+		t.Error("the cover is the user's to see, and only theirs")
+	}
+	if _, err := s.SetStoreCover(ctx, u, StoreCover{a, "store-a"}, "a2.jpg"); !errors.Is(err, ErrStale) {
+		t.Errorf("a cover from elsewhere: %v", err)
+	}
+	if _, err := s.SetStoreCover(ctx, other, StoreCover{a, "igdb-a"}, "a2.jpg"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("another user's game: %v", err)
+	}
+	// Asking IGDB again tries again what couldn't be had; a new cover
+	// replaces the old, and no answer leaves it.
+	check(t, s.SetStoreMatches(ctx, u, []StoreMatch{{ID: a, Game: 7001}, {ID: b}}, storeAt))
+	todo(StoreCover{b, "store-b"})
+	check(t, s.SetStoreMatches(ctx, u, []StoreMatch{{ID: a, Game: 7001, CoverURL: "igdb-a2"}}, storeAt))
+	todo(StoreCover{a, "igdb-a2"}, StoreCover{b, "store-b"})
+	if old := set(StoreCover{a, "igdb-a2"}, "a2.jpg"); old != "a1.jpg" {
+		t.Errorf("replaced %q", old)
+	}
+	if old := set(StoreCover{a, "igdb-a2"}, "a2.jpg"); old != "" {
+		t.Errorf("replaced itself: %q", old)
+	}
+}
+
+func TestOncePerGame(t *testing.T) {
+	t.Parallel()
+	got := oncePerGame([]StoreOwned{{ID: "a", Bundled: true, Minutes: 5}, {ID: "b", Bundled: true}, {ID: ""}, {ID: "a", LastPlayed: storeAt, Minutes: 3}, {ID: "b", Bundled: true, Minutes: 9}})
+	if len(got) != 2 || got[0].Bundled || got[0].Minutes != 5 || !got[0].LastPlayed.Equal(storeAt) || !got[1].Bundled || got[1].Minutes != 9 {
+		t.Errorf("%+v", got)
+	}
+	if got := storeName(" a\x00b \xff " + strings.Repeat("é", 400)); len([]rune(got)) != maxStoreName {
+		t.Errorf("a name of %d", len([]rune(got)))
+	}
+}
+
+func TestUntrackedGames(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	days := func(n int) time.Time { return storeAt.AddDate(0, 0, -n) }
+	check(t, s.SetSteamID(ctx, u, "76561190000000001"))
+	steam := []SteamOwned{{AppID: 1, Name: "Fog Lamp", Minutes: 60, LastPlayed: days(9)}, {AppID: 2, Name: "Fog Lamp Classic", Minutes: 600, LastPlayed: days(3)},
+		{AppID: 3, Name: "Dune Post"}, {AppID: 4, Name: "Kite"}}
+	check(t, s.SaveSteamGames(ctx, u, steam, storeAt))
+	check(t, s.SetSteamMatches(ctx, u, []int64{1, 2, 3, 4}, map[int64]SteamMatch{1: {Game: 7001}, 2: {Game: 7001}}, storeAt))
+	is := func(what, service, want string) {
+		t.Helper()
+		if got := libraryText(t, s, u, service); got != want {
+			t.Errorf("%s:\n%s\nwant\n%s", what, got, want)
+		}
+	}
+	// Steam alone: a game per app, as SteamInbox has them.
+	is("Steam alone", "", "Fog Lamp Classic steam 600 played\nFog Lamp steam 60 played\nDune Post steam 0 unplayed\nKite steam 0 unplayed")
+
+	check(t, s.ConnectStore(ctx, u, "gog", "", "g"))
+	check(t, s.ConnectStore(ctx, u, "itch", "", "i"))
+	gog := []StoreOwned{{ID: "g1", Name: "Fog Lamp GOTY", Minutes: 700, LastPlayed: days(5)}, {ID: "g2", Name: "DUNE Post™", Minutes: 30}, {ID: "g3", Name: "Lighthouse"}}
+	check(t, s.SaveStoreGames(ctx, u, "gog", "g", gog, storeAt))
+	check(t, s.SaveStoreGames(ctx, u, "itch", "i", []StoreOwned{{ID: "i1", Name: "Lighthouse"}, {ID: "i2", Name: "Lighthouse"}, {ID: "i3", Name: "Only Bundled", Bundled: true},
+		{ID: "i4", Name: "Kite", Bundled: true}, {ID: "i5", Name: "???"}, {ID: "i6", Name: "!!"}}, storeAt))
+	matchAs(t, s, u, "gog", map[string]int64{"g1": 7001, "g2": 0, "g3": 0})
+	is("everywhere", "", "Fog Lamp GOTY steam+gog 1300 played\nFog Lamp steam 60 played\nDUNE Post™ steam+gog 30 played\n!! itch 0 unplayed\n??? itch 0 unplayed\nKite steam+itch 0 unplayed\nLighthouse gog+itch 0 unplayed\nLighthouse itch 0 unplayed")
+	is("on GOG", "gog", "Fog Lamp GOTY steam+gog 1300 played\nDUNE Post™ steam+gog 30 played\nLighthouse gog+itch 0 unplayed")
+	is("on itch.io", "itch", "!! itch 0 unplayed\n??? itch 0 unplayed\nLighthouse gog+itch 0 unplayed\nLighthouse itch 0 unplayed")
+
+	game := func(id, app int64) UntrackedGame {
+		t.Helper()
+		return must[UntrackedGame](t)(s.UntrackedGame(ctx, u, id, app))
+	}
+	g := game(rowOf(t, s, u, "gog", "g1"), 0)
+	if g.AppID != 2 || g.IGDBID != 7001 || !g.Matched || !g.LastPlayed.Equal(days(3)) || g.Copies[0].Service != "gog" ||
+		g.Play() != (StorePlay{Service: "gog", Hours: 11.67, LastPlayed: days(5)}) {
+		t.Errorf("a game on two stores: %+v, play %+v", g, g.Play())
+	}
+	if ids := g.ExternalIDs(); len(ids) != 2 || ids["gog"] != "g1" || ids["steam"] != "2" {
+		t.Errorf("store IDs %v", ids)
+	}
+	if g := game(0, 4); g.Play() != (StorePlay{}) || g.ID != rowOf(t, s, u, "itch", "i4") {
+		t.Errorf("unplayed on two stores: %+v, play %+v", g, g.Play())
+	}
+	if g := game(0, 1); g.Play() != (StorePlay{Service: "steam", Hours: 1, LastPlayed: days(9)}) {
+		t.Errorf("play %+v", g.Play())
+	}
+	if g := game(rowOf(t, s, u, "itch", "i5"), 0); g.Play().Service != "itch" || g.Matched {
+		t.Errorf("on one store, unplayed: %+v", g)
+	}
+
+	counts := must[map[string]StoreCounts](t)(s.StoreCounts(ctx, u))
+	if counts["steam"] != (StoreCounts{Games: 4, Untracked: 4}) || counts["gog"] != (StoreCounts{Games: 3, Untracked: 3}) || counts["itch"] != (StoreCounts{Games: 4, Untracked: 4, Bundled: 2}) {
+		t.Errorf("counts %+v", counts)
+	}
+	if w := must[Waiting](t)(s.Waiting(ctx, u, fuzzy.DayOf(storeAt), time.UTC)); w.Inbox != 3 {
+		t.Errorf("waiting %d", w.Inbox)
+	}
+
+	// Ignored everywhere, a copy that turns up later too, one after the
+	// first left included.
+	dune := rowOf(t, s, u, "gog", "g2")
+	check(t, s.SetUntrackedIgnored(ctx, u, 0, 3, true))
+	if g := game(dune, 0); !g.Ignored || g.Show() != SteamIgnored {
+		t.Errorf("the GOG copy isn't ignored: %+v", g)
+	}
+	if g := must[SteamGame](t)(s.SteamGame(ctx, u, 3)); !g.Ignored {
+		t.Error("the Steam copy isn't ignored")
+	}
+	check(t, s.DisconnectStore(ctx, u, "gog"))
+	check(t, s.SaveSteamGames(ctx, u, steam[:2], storeAt.Add(time.Hour)))
+	check(t, s.SaveStoreGames(ctx, u, "itch", "i", []StoreOwned{{ID: "i7", Name: "Dune Post"}}, storeAt.Add(time.Hour)))
+	is("a copy that came later", "itch", "Dune Post itch 0 ignored")
+	if c := must[map[string]StoreCounts](t)(s.StoreCounts(ctx, u)); c["itch"] != (StoreCounts{Games: 1, Ignored: 1}) || c["gog"] != (StoreCounts{}) {
+		t.Errorf("counts %+v", c)
+	}
+	if _, err := s.UntrackedGame(ctx, u, dune, 0); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a game no longer owned: %v", err)
+	}
+	check(t, s.SetUntrackedIgnored(ctx, u, rowOf(t, s, u, "itch", "i7"), 0, false))
+	is("brought back", "itch", "Dune Post itch 0 unplayed")
+	check(t, s.ConnectStore(ctx, u, "gog", "", "g"))
+	check(t, s.SaveStoreGames(ctx, u, "gog", "g", gog, storeAt.Add(2*time.Hour)))
+	is("on GOG again", "gog", "Fog Lamp GOTY steam+gog 1300 played\nDUNE Post™ gog+itch 30 played\nLighthouse gog 0 unplayed")
+
+	// Tracked by one of its stores' IDs, it's gone from the list, and
+	// still found.
+	entry := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Dune Post", ExternalIDs: game(dune, 0).ExternalIDs()}))
+	is("tracked", "itch", "")
+	if g := game(dune, 0); g.EntryID != entry || g.Name != "DUNE Post™" || g.ID != dune {
+		t.Errorf("tracked %+v", g)
+	}
+	if c := must[map[string]StoreCounts](t)(s.StoreCounts(ctx, u)); c["itch"].Tracked != 1 || c["gog"] != (StoreCounts{Games: 3, Tracked: 1, Untracked: 2}) {
+		t.Errorf("counts %+v", c)
+	}
+	other := user(t, s, "robin@example.com")
+	if _, err := s.UntrackedGame(ctx, other, dune, 0); !errors.Is(err, ErrNotFound) {
+		t.Errorf("another user's game: %v", err)
+	}
+	if err := s.SetUntrackedIgnored(ctx, other, dune, 0, true); !errors.Is(err, ErrNotFound) {
+		t.Errorf("another user ignoring it: %v", err)
+	}
+	// Without a Steam ID its games are left out, as in the inbox.
+	check(t, s.SetSteamID(ctx, u, ""))
+	is("without Steam", "", "Fog Lamp GOTY gog 700 played\nLighthouse gog 0 unplayed")
+}
+
+// A large library is read by its indexes, without statistics.
+func TestStoreGamesPlan(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	for _, q := range []string{`SELECT DISTINCT service FROM v_owned WHERE user_id = 1`, `SELECT service FROM v_owned WHERE user_id = 1 AND entry_id IN (1, 2)`,
+		`SELECT entry_id, service, game_id FROM v_store_games WHERE user_id = 1`} {
+		rows := must[[]string](t)(queryList(t.Context(), s.DB, func(r scanner) (string, error) {
+			var id, parent, x int
+			var detail string
+			return detail, r.Scan(&id, &parent, &x, &detail)
+		}, `EXPLAIN QUERY PLAN `+q))
+		for _, d := range rows {
+			if d == "SCAN g" || d == "SCAN i" || d == "SCAN si" || d == "SCAN w" || d == "SCAN sw" || strings.HasPrefix(d, "SEARCH g ") && !strings.Contains(d, "igdb_id=?") && !strings.Contains(d, "game_id=?") &&
+				!strings.Contains(d, "app_id=?") {
+				t.Errorf("%s reads a table whole (%s):\n%s", q, d, strings.Join(rows, "\n"))
+			}
+		}
+	}
+}
+
+func BenchmarkUntrackedGames(b *testing.B) {
+	s, u := storeLibrary(b, 2000)
+	for b.Loop() {
+		if _, err := s.StoreCounts(b.Context(), u); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkOwnedServices(b *testing.B) {
+	s, u := storeLibrary(b, 2000)
+	for b.Loop() {
+		if _, err := s.OwnedServices(b.Context(), u); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// storeLibrary is a user with n games on each of two stores: a quarter
+// tracked by IGDB game, and some by the store's ID.
+func storeLibrary(b *testing.B, n int) (*Store, int64) {
+	b.Helper()
+	s := &Store{DB: dbtest.Migrated(b)}
+	ctx := b.Context()
+	u, err := shared(s).EnsureUser(ctx, "alex@example.com", "")
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, q := range []string{
+		`WITH n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?2) INSERT INTO works (type, title, external_ids, is_custom)
+			SELECT 'game', 'Game ' || i, iif(i % 8 = 0, json_object('gog', 'gog' || i), json_object('igdb', i)), i % 8 = 0 FROM n WHERE i % 4 = 0 AND ?1`,
+		`INSERT INTO library_entries (user_id, work_id) SELECT ?1, id FROM works WHERE ?2`,
+		`WITH n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?2) INSERT INTO store_games (user_id, service, game_id, name, igdb_id)
+			SELECT ?1, v.value, v.value || i, 'Game ' || i, iif(i % 3 = 0, NULL, i) FROM n, json_each('["gog", "itch"]') v`,
+	} {
+		if _, err := s.DB.ExecContext(ctx, q, u.ID, n); err != nil {
+			b.Fatal(err)
+		}
+	}
+	return s, u.ID
+}
