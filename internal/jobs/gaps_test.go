@@ -39,9 +39,15 @@ func TestPendingAndWake(t *testing.T) {
 	t.Parallel()
 	q, _ := testQueue(t)
 	ctx := t.Context()
+	woken, another := q.woken(), q.woken()
 	woke := func() bool {
 		select {
-		case <-q.woken():
+		case <-another:
+		default:
+			return false
+		}
+		select {
+		case <-woken:
 			return true
 		default:
 			return false
@@ -186,11 +192,7 @@ func TestRunLoop(t *testing.T) {
 	<-done
 
 	// One added behind the queue's back is found on the next tick, not by
-	// a wake-up left over or the runner's first look.
-	select {
-	case <-q.woken():
-	default:
-	}
+	// the runner's first look.
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	first := looks.Load()
@@ -310,4 +312,82 @@ func TestNightlyLogs(t *testing.T) {
 	if got := logged(); !strings.Contains(got, `msg="covers backup failed"`) {
 		t.Errorf("unreadable covers:\n%s", got)
 	}
+}
+
+// A slow job holds up only its own kind, and doesn't hide that the
+// others' lane is stuck; two of them never run at once.
+func TestSlowKinds(t *testing.T) {
+	t.Parallel()
+	q, _ := testQueue(t)
+	started, release, quick := make(chan string), make(chan struct{}), make(chan struct{}, 1)
+	r := &Runner{Queue: q, Log: slog.New(slog.DiscardHandler), Every: time.Hour, Slow: []string{"slow"}, Handlers: map[string]Handler{
+		"slow": func(ctx context.Context, p json.RawMessage) error {
+			select {
+			case started <- string(p):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			<-release
+			return nil
+		},
+		"quick": func(context.Context, json.RawMessage) error { quick <- struct{}{}; return nil },
+	}}
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { r.Run(ctx); close(done) }()
+	for _, n := range []string{"1", "2"} {
+		if err := q.Enqueue(ctx, "slow", n, n, time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := <-started; got != `"1"` {
+		t.Errorf("started %s", got)
+	}
+	if err := q.Enqueue(ctx, "quick", "a", nil, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	<-quick
+	select {
+	case n := <-started:
+		t.Errorf("%s started beside another", n)
+	case <-time.After(20 * time.Millisecond):
+	}
+	release <- struct{}{}
+	if got := <-started; got != `"2"` {
+		t.Errorf("then started %s", got)
+	}
+	release <- struct{}{}
+	stop()
+	<-done
+}
+
+// A job waiting for its time isn't about to run; one asked for again has
+// no error yet.
+func TestLatestWaiting(t *testing.T) {
+	t.Parallel()
+	q, now := testQueue(t)
+	ctx := t.Context()
+	r := &Runner{Queue: q, Log: slog.New(slog.DiscardHandler), Handlers: map[string]Handler{
+		"k": func(context.Context, json.RawMessage) error { return errors.New("no luck") }}}
+	want := func(what string, waiting bool, problem string) {
+		t.Helper()
+		st, ok, err := q.Latest(ctx, "k", "a")
+		if err != nil || !ok || !st.Pending || st.Waiting != waiting || st.LastError != problem {
+			t.Errorf("%s: %+v %v %v", what, st, ok, err)
+		}
+	}
+	if err := q.Enqueue(ctx, "k", "a", nil, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	want("scheduled", true, "")
+	*now = now.Add(time.Minute)
+	want("due", false, "")
+	if _, err := r.RunOne(ctx); err != nil {
+		t.Fatal(err)
+	}
+	want("to retry", false, "no luck")
+	if err := q.EnqueueNow(ctx, "k", "a", nil); err != nil {
+		t.Fatal(err)
+	}
+	want("asked for again", false, "")
 }

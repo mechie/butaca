@@ -19,15 +19,18 @@ type Queue struct {
 	DB  *sql.DB
 	Now func() time.Time // time.Now if nil
 
-	wakeOnce sync.Once
-	wake     chan struct{}
+	mu    sync.Mutex
+	wakes []chan struct{} // one for each lane of the runner
 }
 
-// woken is the channel that wakes the runner, made on first use so a
-// job enqueued before Run starts is never missed or raced over.
+// woken is a channel that wakes whoever reads it at every new job, from
+// here on: look for due jobs after asking for it.
 func (q *Queue) woken() chan struct{} {
-	q.wakeOnce.Do(func() { q.wake = make(chan struct{}, 1) })
-	return q.wake
+	c := make(chan struct{}, 1)
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.wakes = append(q.wakes, c)
+	return c
 }
 
 func (q *Queue) now() time.Time {
@@ -59,9 +62,13 @@ func (q *Queue) Enqueue(ctx context.Context, kind, key string, payload any, runA
 
 // poke wakes the runner, if one is waiting, to look for due jobs.
 func (q *Queue) poke() {
-	select {
-	case q.woken() <- struct{}{}:
-	default:
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, c := range q.wakes {
+		select {
+		case c <- struct{}{}:
+		default:
+		}
 	}
 }
 
@@ -75,15 +82,15 @@ func (q *Queue) Pending(ctx context.Context, kind, key string) (bool, error) {
 
 // EnqueueNow adds a job to run now, or moves the pending one with the same
 // kind and key up to now (e.g. waiting out a retry), with this payload and
-// its attempts afresh: the user asked, and for this. One running then runs
-// again.
+// its attempts and error afresh: the user asked, and for this. One running
+// then runs again.
 func (q *Queue) EnqueueNow(ctx context.Context, kind, key string, payload any) error {
 	b, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
 	_, err = q.DB.ExecContext(ctx, `INSERT INTO jobs (kind, key, payload, run_after) VALUES (?, ?, ?, ?)
-		ON CONFLICT (kind, key) WHERE done_at IS NULL DO UPDATE SET payload = excluded.payload, run_after = min(run_after, excluded.run_after), attempts = 0`,
+		ON CONFLICT (kind, key) WHERE done_at IS NULL DO UPDATE SET payload = excluded.payload, run_after = min(run_after, excluded.run_after), attempts = 0, last_error = NULL`,
 		kind, key, string(b), db.Time(q.now()))
 	if err == nil {
 		q.poke()
@@ -94,6 +101,7 @@ func (q *Queue) EnqueueNow(ctx context.Context, kind, key string, payload any) e
 // State is the latest job of a kind and key.
 type State struct {
 	Pending   bool      // not done yet (maybe waiting to retry)
+	Waiting   bool      // pending, not tried yet and not due yet
 	Failed    bool      // gave up
 	LastError string    // the latest attempt's error, if it failed
 	Succeeded time.Time // when one last did; zero: never
@@ -103,9 +111,9 @@ type State struct {
 // is false if there is none.
 func (q *Queue) Latest(ctx context.Context, kind, key string) (st State, ok bool, err error) {
 	var succeeded string
-	err = q.DB.QueryRowContext(ctx, `SELECT done_at IS NULL, failed, coalesce(last_error, ''),
+	err = q.DB.QueryRowContext(ctx, `SELECT done_at IS NULL, done_at IS NULL AND attempts = 0 AND run_after > ?3, failed, coalesce(last_error, ''),
 			coalesce((SELECT max(done_at) FROM jobs WHERE kind = ?1 AND key = ?2 AND NOT failed), '')
-		FROM jobs WHERE kind = ?1 AND key = ?2 ORDER BY id DESC LIMIT 1`, kind, key).Scan(&st.Pending, &st.Failed, &st.LastError, &succeeded)
+		FROM jobs WHERE kind = ?1 AND key = ?2 ORDER BY id DESC LIMIT 1`, kind, key, db.Time(q.now())).Scan(&st.Pending, &st.Waiting, &st.Failed, &st.LastError, &succeeded)
 	if errors.Is(err, sql.ErrNoRows) {
 		return st, false, nil
 	}
@@ -125,11 +133,15 @@ func (p permanent) Unwrap() error { return p.error }
 // Permanent marks an error that retrying won't fix.
 func Permanent(err error) error { return permanent{err} }
 
-// Runner runs due jobs one at a time.
+// Runner runs due jobs one at a time, and those of the Slow kinds beside
+// them, one at a time too.
 type Runner struct {
 	Queue    *Queue
 	Handlers map[string]Handler
 	Log      *slog.Logger
+	// Slow are the kinds that can take many minutes. Their handlers set
+	// their own limit, as LastPass doesn't tell when one is stuck.
+	Slow []string
 	// Every is how often it looks for due jobs when nothing wakes it.
 	Every time.Duration
 	// MaxAttempts before a job is given up (marked failed).
@@ -140,7 +152,7 @@ type Runner struct {
 	pass atomic.Int64 // when Run last finished a job or a look for one (Unix ns)
 }
 
-// LastPass is when Run last finished a job or a look for due ones; zero
+// LastPass is when Run last finished a job, but a slow one, or a look for due ones; zero
 // before it starts. A runner stuck in a job, or no longer running, stops
 // moving it.
 func (r *Runner) LastPass() time.Time {
@@ -159,8 +171,29 @@ func retryDelay(attempts int) time.Duration {
 	return min(d, 24*time.Hour)
 }
 
+// lane is which jobs one loop of the runner takes.
+type lane string
+
+const (
+	anyKind lane = ""
+	quick   lane = " AND kind NOT IN (SELECT value FROM json_each(?))"
+	slow    lane = " AND kind IN (SELECT value FROM json_each(?))"
+)
+
 // Run works until ctx is done.
 func (r *Runner) Run(ctx context.Context) {
+	if len(r.Slow) == 0 {
+		r.run(ctx, anyKind)
+		return
+	}
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Go(func() { r.run(ctx, slow) })
+	r.run(ctx, quick)
+}
+
+func (r *Runner) run(ctx context.Context, l lane) {
+	woken := r.Queue.woken()
 	every := r.Every
 	if every == 0 {
 		every = time.Minute
@@ -169,8 +202,10 @@ func (r *Runner) Run(ctx context.Context) {
 	defer t.Stop()
 	for {
 		for {
-			ran, err := r.RunOne(ctx)
-			r.passed()
+			ran, err := r.runOne(ctx, l)
+			if l != slow {
+				r.passed()
+			}
 			if err != nil && ctx.Err() == nil {
 				r.Log.Error("jobs: queue", "err", err)
 			}
@@ -185,16 +220,19 @@ func (r *Runner) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-		case <-r.Queue.woken():
+		case <-woken:
 		}
 	}
 }
 
-// RunOne runs the next due job, if any, and reports whether it ran one.
+// RunOne runs the next due job of any kind, if there is one, and reports
+// whether it ran one.
+func (r *Runner) RunOne(ctx context.Context) (bool, error) { return r.runOne(ctx, anyKind) }
+
 // The attempt is counted before the handler starts, so a job that takes the
 // whole process down (out of memory, say) backs off like any other failure
 // and eventually gives up, instead of running again on every restart.
-func (r *Runner) RunOne(ctx context.Context) (bool, error) {
+func (r *Runner) runOne(ctx context.Context, l lane) (bool, error) {
 	q := r.Queue
 	now := q.now()
 	var (
@@ -204,9 +242,17 @@ func (r *Runner) RunOne(ctx context.Context) (bool, error) {
 		attempts int
 		runAfter string
 	)
+	args := []any{db.Time(now)}
+	if l != anyKind {
+		kinds, err := json.Marshal(r.Slow)
+		if err != nil {
+			return false, err
+		}
+		args = append(args, string(kinds))
+	}
+	// #nosec G202 -- a lane is constant SQL
 	err := q.DB.QueryRowContext(ctx, `SELECT id, kind, payload, attempts, run_after FROM jobs
-		WHERE done_at IS NULL AND run_after <= ? ORDER BY run_after, id LIMIT 1`,
-		db.Time(now)).Scan(&id, &kind, &payload, &attempts, &runAfter)
+		WHERE done_at IS NULL AND run_after <= ?`+string(l)+` ORDER BY run_after, id LIMIT 1`, args...).Scan(&id, &kind, &payload, &attempts, &runAfter)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
