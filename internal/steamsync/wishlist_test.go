@@ -247,3 +247,27 @@ func TestWishlistCover(t *testing.T) {
 		t.Errorf("an owned game's cover: %v", err)
 	}
 }
+
+// An answer cut short is an error, and what it did say is kept.
+func TestWishlistCutShort(t *testing.T) {
+	t.Parallel()
+	s, fs, fi, _, u := setup(t)
+	ctx := t.Context()
+	const account = "76561190000000001"
+	if err := errors.Join(s.Store.SetSteamID(ctx, u, account), s.Store.SetSteamWishlist(ctx, u, true)); err != nil {
+		t.Fatal(err)
+	}
+	fs.wishes = []steam.Wish{{AppID: 30}}
+	fi.known[30] = igdb.SteamGame{ID: 7030, Name: "Fern", CoverURL: imageBase + "good.jpg"}
+	fi.err = errors.New("down")
+	if err := s.wishlist(ctx, u, account, time.Now()); !errors.Is(err, fi.err) {
+		t.Errorf("cut short: %v", err)
+	}
+	if g, err := s.Store.SteamWish(ctx, u, 30); err != nil || g.Name != "Fern" {
+		t.Errorf("kept %+v, %v", g, err)
+	}
+	fi.err = nil
+	if err := s.wishlist(ctx, u, account, time.Now()); err != nil {
+		t.Errorf("answered: %v", err)
+	}
+}

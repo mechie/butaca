@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -21,9 +22,9 @@ import (
 
 const imageBase = "https://images.igdb.com/igdb/image/upload/t_cover_big_2x/"
 
-// IGDB's image host, answered in this process: good.jpg is a picture, and
-// so are the files whilst names, which it runs as they're asked for;
-// bad.jpg isn't one, and anything else is missing.
+// IGDB's image host, answered in this process: good.jpg is a picture,
+// bad.jpg isn't one, and anything else is missing. A file whilst names
+// runs its func as it's asked for, and answers as the one after its dash.
 func init() { http.DefaultTransport = imageHost{next: http.DefaultTransport} }
 
 var whilst sync.Map // file name to func()
@@ -38,7 +39,7 @@ func (h imageHost) RoundTrip(r *http.Request) (*http.Response, error) {
 	name := filepath.Base(r.URL.Path)
 	if f, ok := whilst.Load(name); ok {
 		f.(func())()
-		name = "good.jpg"
+		name = name[strings.LastIndex(name, "-")+1:]
 	}
 	switch name {
 	case "good.jpg":
@@ -218,7 +219,7 @@ func TestMovedCover(t *testing.T) {
 			return s.Store.SetSteamWishDetails(ctx, u, account, []int64{30}, map[int64]store.WishDetails{30: {Name: "Fern", CoverURL: url}}, now)
 		}, func() (string, error) { g, err := s.Store.SteamWish(ctx, u, 30); return g.Cover, err }},
 	} {
-		name := "moving-" + c.name
+		name := "moving-" + strings.TrimSuffix(c.name, ".jpg") + "-good.jpg"
 		whilst.Store(name, func() {
 			if err := c.move(imageBase + "good.jpg"); err != nil {
 				t.Error(err)
@@ -250,5 +251,44 @@ func TestMovedCover(t *testing.T) {
 	files, err := os.ReadDir(s.Covers.Dir)
 	if err != nil || len(files) != 4 { // each with its thumbnail
 		t.Errorf("%v, %v", files, err)
+	}
+}
+
+// A picture that can't be had is forgotten unless the cover moved
+// meanwhile; with the game gone, there's nothing to do.
+func TestMovedBadCover(t *testing.T) {
+	t.Parallel()
+	s, _, _, _, u := setup(t)
+	ctx := t.Context()
+	now := time.Now()
+	if err := s.Store.SaveSteamGames(ctx, u, []store.SteamOwned{{AppID: 20, Name: "Moss Circuit"}}, now); err != nil {
+		t.Fatal(err)
+	}
+	move := func(url string) {
+		t.Helper()
+		if err := s.Store.SetSteamMatches(ctx, u, []int64{20}, map[int64]store.SteamMatch{20: {CoverURL: url}}, now); err != nil {
+			t.Error(err)
+		}
+	}
+	whilst.Store("moved-bad.jpg", func() { move(imageBase + "good.jpg") })
+	whilst.Store("deleted-bad.jpg", func() {
+		if _, err := s.Store.DB.ExecContext(ctx, `DELETE FROM steam_games`); err != nil {
+			t.Error(err)
+		}
+	})
+	job := []byte(`{"user_id":1,"app_id":20}`)
+	move(imageBase + "moved-bad.jpg")
+	if err := s.cover(ctx, job); !errors.Is(err, store.ErrStale) {
+		t.Errorf("moved meanwhile: %v", err)
+	}
+	if g, err := s.Store.SteamGame(ctx, u, 20); err != nil || g.CoverURL != imageBase+"good.jpg" {
+		t.Errorf("moved to %q, %v", g.CoverURL, err)
+	}
+	move(imageBase + "deleted-bad.jpg")
+	if err := s.cover(ctx, job); err != nil {
+		t.Errorf("game gone: %v", err)
+	}
+	if _, err := s.Store.SteamGame(ctx, u, 20); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the game: %v", err)
 	}
 }
