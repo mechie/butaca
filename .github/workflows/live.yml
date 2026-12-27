@@ -35,3 +35,4 @@ jobs:
           PODCASTINDEX_API_SECRET: ${{ secrets.PODCASTINDEX_API_SECRET }}
           STEAM_API_KEY: ${{ secrets.STEAM_API_KEY }}
           BUTACA_LIVE_STEAM_ID: ${{ secrets.BUTACA_LIVE_STEAM_ID }}
+          BUTACA_LIVE_ITCH_TOKEN: ${{ secrets.BUTACA_LIVE_ITCH_TOKEN }}
