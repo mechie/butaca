@@ -1432,7 +1432,7 @@ var ca = map[string]string{
 	"import.error.invalid":       "No s'ha pogut afegir la fila %[2]d de la taula %[1]s, així que no s'ha importat res.",
 	"import.error.invalid_table": "No s'ha pogut afegir la taula %s, així que no s'ha importat res.",
 
-	"stores.title":          "Botigues de jocs",
+	"stores.title":          "Comptes vinculats",
 	"stores.connect":        "Connecta",
 	"stores.open":           "Obre %s",
 	"stores.syncing":        "S'està sincronitzant…",

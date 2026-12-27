@@ -1297,7 +1297,7 @@ var en = map[string]string{
 	"locale.en":                  "English",
 	"locale.ca":                  "Català",
 
-	"stores.title":          "Game stores",
+	"stores.title":          "Linked accounts",
 	"stores.connect":        "Connect",
 	"stores.open":           "Open %s",
 	"stores.syncing":        "Syncing…",
