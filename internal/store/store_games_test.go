@@ -916,3 +916,31 @@ func TestRematchLeavesAnothersGoneStoreGame(t *testing.T) {
 		t.Errorf("the one naming it is owned on %q, the one moved on %q", on, other)
 	}
 }
+
+// Undoing a correction leaves alone the copy that was the other game's all
+// along.
+func TestUndoneRematchLeavesTheOtherGame(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	game := func(id int) CatalogWork {
+		return CatalogWork{Type: "game", Title: "Fog Lamp", Source: "igdb", ExternalIDs: map[string]any{"igdb": id}}
+	}
+	for i, gone := range []bool{false, true} {
+		u := user(t, s, []string{"alex@example.com", "robin@example.com"}[i])
+		moved := StoreOwned{ID: "g1", Name: "Fog Lamp"}
+		check(t, s.ConnectStore(ctx, u, "gog", "", "k"))
+		check(t, s.SaveStoreGames(ctx, u, "gog", "k", []StoreOwned{moved, {ID: "g3", Name: "Fog Lamp II"}}, storeAt))
+		matchAs(t, s, u, "gog", map[string]int64{"g1": 7001, "g3": 7002})
+		if gone {
+			check(t, s.SaveStoreGames(ctx, u, "gog", "k", []StoreOwned{moved}, storeAt))
+		}
+		e := must[Added](t)(s.AddFromCatalog(ctx, u, game(7001), false)).EntryID
+		from := must[int64](t)(s.LastChange(ctx, u, e))
+		must[Rematched](t)(s.RematchEntry(ctx, u, e, game(7002)))
+		check(t, s.UndoChanges(ctx, u, e, from+1, must[int64](t)(s.LastChange(ctx, u, e))))
+		if g1, g3 := asked(t, s, u, "gog", "g1").IGDBID, asked(t, s, u, "gog", "g3").IGDBID; g1 != 7001 || g3 != 7002 {
+			t.Errorf("gone %v: the one moved is IGDB's %d, the other %d", gone, g1, g3)
+		}
+	}
+}

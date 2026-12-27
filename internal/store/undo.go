@@ -167,7 +167,9 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 			if err := tx.QueryRowContext(ctx, `SELECT ? ->> '$.work_id'`, before.String).Scan(&work); err != nil {
 				return err
 			}
-			if err := storeGamesFollow(ctx, tx, rowID, work); err != nil {
+			// Only those that followed the move being undone, which picks
+			// their game: the entry may have found others there.
+			if _, err := tx.ExecContext(ctx, storeGamesFollowSQL(`?1`, `?2`)+` AND igdb_picked`, rowID, work); err != nil {
 				return err
 			}
 		}

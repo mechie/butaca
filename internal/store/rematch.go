@@ -85,7 +85,7 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 			}
 			res.EntryID, res.Merged = other, true
 		case errors.Is(err, ErrNotFound):
-			if err := storeGamesFollow(ctx, tx, entryID, res.WorkID); err != nil {
+			if _, err := tx.ExecContext(ctx, storeGamesFollowSQL(`?1`, `?2`), entryID, res.WorkID); err != nil {
 				return err
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE library_entries SET work_id = ?, updated_at = `+nowSQL+` WHERE id = ?`,
@@ -118,16 +118,10 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 	return res, err
 }
 
-// storeGamesFollow makes an entry's games on stores the IGDB game of the
+// storeGamesFollowSQL makes an entry's games on stores the IGDB game of the
 // work it's about to move to, so that it still owns them: those that left
-// the account too, for when they're back.
-func storeGamesFollow(ctx context.Context, tx *sql.Tx, entryID, workID int64) error {
-	_, err := tx.ExecContext(ctx, storeGamesFollowSQL(`?1`, `?2`), entryID, workID)
-	return err
-}
-
-// storeGamesFollowSQL is its statement, for the entry and the work the
-// expressions give.
+// the account too, for when they're back. The expressions give the entry
+// and the work.
 func storeGamesFollowSQL(entry, work string) string {
 	return `UPDATE store_games SET matched_at = ` + nowSQL + `, igdb_cover = iif(igdb_id IS w.igdb, igdb_cover, NULL), igdb_id = w.igdb, igdb_picked = 1
 		FROM (SELECT CAST(external_ids ->> '$.igdb' AS INTEGER) AS igdb FROM works WHERE id = ` + work + ` AND type = 'game') AS w
