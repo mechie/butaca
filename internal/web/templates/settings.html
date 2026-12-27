@@ -27,39 +27,20 @@
     <button class="primary" data-save>{{t "action.save"}}</button>
   </form>
 </section>
-<section id="steam" class="settings">
-  <h2 class="label">{{t "steam.settings"}}</h2>
-  <div class="card group">
-  {{with .Data.Steam}}
-  {{if .Enabled}}
-  <form method="post" action="/settings/steam" class="stack" data-autosave>
-    <label{{if eq $.Field "steam_id"}} class="invalid"{{end}}>{{t "steam.id_label"}}
-      <input name="steam_id" value="{{if eq $.Field "steam_id"}}{{$.Form.Get "steam_id"}}{{else}}{{.SteamID}}{{end}}" inputmode="numeric" autocomplete="off" aria-describedby="steam-hint"
-        pattern="\s*(7656[0-9]{13}|(https?://)?(www\.)?steamcommunity\.com/profiles/[0-9]{17}/?)\s*" title="{{t "steam.invalid_id"}}"></label>
-    <p class="hint" id="steam-hint"><span>{{t "steam.id_hint"}}</span><span>{{t "steam.id_hint_public"}}</span></p>
-    <button data-save>{{t "action.save"}}</button>
-  </form>
-  {{if .SteamID}}
-  <div class="setting-row">
-    <span><span class="status{{if not .Status.Problem}} status-done{{end}}">{{if .LastSync}}{{t "steam.last_sync" (date .LastSync)}}{{else}}{{t "steam.never_synced"}}{{end}}</span>{{if .Status.Pending}} · {{t "steam.sync_pending"}}{{end}}</span>
-    <form method="post" action="/settings/steam/sync"><button class="small">{{t "steam.sync_now"}}</button></form>
-  </div>
-  {{with .Status.Problem}}<p class="error">{{t .}}</p>{{end}}
-  <form method="post" action="/settings/steam/wishlist" class="stack" data-autosave>
-    <label class="check"><input type="checkbox" name="wishlist" value="1"{{if .WantsWishlist}} checked{{end}} aria-describedby="wishlist-hint"> {{t "wish.setting"}}</label>
-    <p class="hint" id="wishlist-hint"><span>{{t "wish.setting_hint"}}</span></p>
-    <button data-save>{{t "action.save"}}</button>
-  </form>
-  {{if .NoWishlist}}<p class="error">{{t "wish.none"}}</p>{{end}}
-  {{end}}
-  {{else}}
-  <p class="muted">{{t "steam.disabled"}}</p>
-  {{end}}
-  {{if or .SteamID .Summary.Tracked (index .Summary.Counts "played") (index .Summary.Counts "unplayed") (index .Summary.Counts "ignored")}}
-  <a class="setting-link" href="/inbox?show=played">{{tn "steam.inbox_link" (index .Summary.Counts "played")}}</a>
-  {{end}}
-  {{end}}
-  </div>
+<section id="stores" class="settings store-list">
+  <h2 class="label">{{t "stores.title"}}</h2>
+  <ul class="rows" data-hook="stores">
+    {{range .Data.Stores}}
+    <li class="row trailing"{{if eq .Service "steam"}} id="steam"{{end}}>
+      {{serviceLogo .Service}}
+      <span class="row-main">
+        <a class="title" href="/settings/stores/{{.Service}}">{{serviceName .Service}}</a>
+        {{if .Text}}<span class="meta">{{if .Class}}<span class="status {{.Class}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}</span>{{end}}
+      </span>
+      {{if .Action}}<a class="button small" href="/settings/stores/{{.Service}}">{{t .Action}}<span class="sr"> {{serviceName .Service}}</span></a>{{else}}{{icon "chevron"}}{{end}}
+    </li>
+    {{end}}
+  </ul>
 </section>
 {{with .Data.Remote}}
 <section id="connections" class="settings">

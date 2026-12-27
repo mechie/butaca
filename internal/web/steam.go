@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"time"
 
@@ -77,7 +76,7 @@ func (s *server) steamIDSave(w http.ResponseWriter, r *http.Request) {
 		id, ok = "", true
 	}
 	if !ok {
-		s.renderSettings(w, r, http.StatusUnprocessableEntity, "steam.invalid_id", "steam_id")
+		s.renderStore(w, r, http.StatusUnprocessableEntity, store.ServiceSteam, reqCtx(r.Context()).printer.T("steam.invalid_id"), "steam_id", "")
 		return
 	}
 	u := userID(r)
@@ -91,7 +90,7 @@ func (s *server) steamIDSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	seeOther(w, r, "/settings#steam")
+	seeOther(w, r, storeURL(store.ServiceSteam))
 }
 
 func (s *server) steamSyncNow(w http.ResponseWriter, r *http.Request) {
@@ -111,58 +110,7 @@ func (s *server) steamSyncNow(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	redirect(w, r, "/settings#steam")
-}
-
-type steamRow struct {
-	store.SteamGame
-	Played fuzzy.Date // last played, in the user's zone
-}
-
-// steamTrack adds a Steam game to the library: the IGDB game when there
-// is one, else a custom game that remembers the app. Starting or
-// finishing it goes on to the log sheet with the hours filled in, and a
-// finish on the day last played; the backlog keeps the user in the inbox.
-func (s *server) steamTrack(w http.ResponseWriter, r *http.Request) {
-	app, ok := pathInt(r, "app")
-	then := r.PostForm.Get("then")
-	if !ok || !slices.Contains([]string{afterStart, afterDone, afterBacklog}, then) {
-		s.notFound(w, r)
-		return
-	}
-	ctx, u := r.Context(), userID(r)
-	g, err := s.store.SteamGame(ctx, u, app)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	entryID := g.EntryID
-	if entryID == 0 {
-		if entryID, ok = s.addSteamGame(w, r, app, g.IGDBID, g.CoverURL, store.NewEntry{Title: g.Name, Backlog: then == afterBacklog}); !ok {
-			return
-		}
-	}
-	if g.EntryID == 0 {
-		s.queueAchievements(ctx, u, entryID)
-	}
-	switch then {
-	case afterBacklog:
-		redirect(w, r, s.steamTabURL(r.PostForm))
-	default:
-		q := url.Values{"service": {store.ServiceSteam}, "platform": {store.SteamPlatform}}
-		if h, err := s.store.SteamHours(ctx, u, entryID); err == nil && h > 0 {
-			q.Set("hours", strconv.FormatFloat(h, 'f', -1, 64))
-		}
-		if g.Progress.Unlocked > 0 {
-			q.Set("steam", strconv.FormatInt(g.AppID, 10))
-		}
-		if then == afterDone {
-			if d := s.localDay(r, g.LastPlayed); d != "" {
-				q.Set("date", string(d))
-			}
-		}
-		seeOther(w, r, s.sheetURL(entryID, then, q))
-	}
+	redirect(w, r, storeURL(store.ServiceSteam))
 }
 
 // queueAchievements reads what a game just added has at Steam, instead
@@ -237,28 +185,4 @@ func (s *server) steamInfers(r *http.Request, app string, d *passData) (started 
 		all = g.Progress.Total
 	}
 	return s.localDay(r, first), all, nil
-}
-
-// steamIgnore hides a game from the inbox for good, or brings it back.
-func (s *server) steamIgnore(w http.ResponseWriter, r *http.Request) {
-	app, ok := pathInt(r, "app")
-	if !ok {
-		s.notFound(w, r)
-		return
-	}
-	if err := s.store.SetSteamIgnored(r.Context(), userID(r), app, r.PostForm.Get("ignore") != "0"); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	redirect(w, r, s.steamTabURL(r.PostForm))
-}
-
-// steamTabURL is the inbox tab a Steam game's form was sent from, as
-// long and searched as it was.
-func (s *server) steamTabURL(form url.Values) string {
-	q := url.Values{}
-	if f := inboxFilter(form.Get("show")); f != inboxAll {
-		q.Set("show", f)
-	}
-	return s.growURL("/inbox", q, form)
 }

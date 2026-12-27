@@ -22,6 +22,7 @@ import (
 	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/steamsync"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/storesync"
 	"github.com/mechie/butaca/kit/oauth"
 	"golang.org/x/sync/semaphore"
 )
@@ -57,6 +58,7 @@ type Config struct {
 	Covers        *covers.Store      // nil: no cover downloads
 	Refresh       *refresh.Refresher // nil: failed cover downloads aren't retried
 	Steam         *steamsync.Syncer  // nil: no STEAM_API_KEY, no Steam sync
+	Stores        *storesync.Syncer  // nil: no store but Steam to connect
 	Matcher       *match.Matcher     // matches imported works; nil: no review queue actions
 	OAuth         *oauth.Server      // remote MCP's consent page, address and tokens; nil: remote MCP off
 	IDs           *pid.Codec         // the opaque IDs in URLs and forms (pid.Load)

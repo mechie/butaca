@@ -1,0 +1,385 @@
+package web
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mechie/butaca/internal/db/dbtest"
+	"github.com/mechie/butaca/internal/i18n"
+	"github.com/mechie/butaca/internal/jobs"
+	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/storesync"
+)
+
+// fakeAccount is an account at a store that answers as told.
+type fakeAccount struct {
+	service string
+	err     error // what connecting or reading it ends with
+	games   []storesync.Game
+}
+
+func (f *fakeAccount) Service() string { return f.service }
+
+func (f *fakeAccount) Connect(_ context.Context, input string) (storesync.Credentials, error) {
+	if f.err != nil {
+		return storesync.Credentials{}, f.err
+	}
+	if input != "s3cret-key" {
+		return storesync.Credentials{}, storesync.ErrInput
+	}
+	return storesync.Credentials{Name: "moss_lantern", Secret: input}, nil
+}
+
+func (f *fakeAccount) Games(context.Context, string, func(string) error) ([]storesync.Game, error) {
+	return f.games, f.err
+}
+
+// fakeFile reads a game per line.
+type fakeFile struct{}
+
+func (fakeFile) Service() string { return "battlenet" }
+
+func (fakeFile) Read(data []byte) ([]storesync.Game, error) {
+	var out []storesync.Game
+	for l := range strings.Lines(string(data)) {
+		if l = strings.TrimSpace(l); strings.HasPrefix(l, "game ") {
+			out = append(out, storesync.Game{ID: l, Name: strings.TrimPrefix(l, "game ")})
+		}
+	}
+	if len(out) == 0 {
+		return nil, storesync.ErrInput
+	}
+	return out, nil
+}
+
+func newStoresClient(t *testing.T) (c *client, gog, epic *fakeAccount, r *jobs.Runner) {
+	t.Helper()
+	last := time.Date(2026, 10, 20, 21, 0, 0, 0, time.UTC)
+	gog = &fakeAccount{service: "gog", games: []storesync.Game{
+		{ID: "1", Name: "Marble Monastery", Minutes: 120, LastPlayed: last},
+		{ID: "2", Name: "Lantern Drift", IGDBID: 7010},
+		{ID: "3", Name: "Vesper Rail"},
+	}}
+	epic = &fakeAccount{service: "epic", games: []storesync.Game{{ID: "a", Name: "Vesper Rail"}, {ID: "b", Name: "Copper Canyon"}}}
+	c = newApp(t, dbtest.Migrated(t), withSources(fakeGames{}), func(cfg *Config) {
+		cfg.Stores = &storesync.Syncer{Store: &store.Store{DB: cfg.DB}, Shared: &store.Shared{DB: cfg.DB}, Queue: &jobs.Queue{DB: cfg.DB},
+			Accounts: []storesync.Account{gog, epic}, Files: []storesync.File{fakeFile{}}, Log: cfg.Log, Now: cfg.Now}
+		r = &jobs.Runner{Queue: cfg.Stores.Queue, Handlers: cfg.Stores.Handlers(), Log: cfg.Log}
+	})
+	return c, gog, epic, r
+}
+
+// storeRow is a store's row in Settings.
+func (c *client) storeRow(service string) string {
+	c.t.Helper()
+	page := c.get("/settings")
+	list := page[strings.Index(page, `data-hook="stores"`):]
+	for row := range strings.SplitSeq(list[:strings.Index(list, "</ul>")], "</li>") {
+		if strings.Contains(row, `href="/settings/stores/`+service+`"`) {
+			return row
+		}
+	}
+	c.t.Fatalf("Settings has no row for %s", service)
+	return ""
+}
+
+func TestStoreConnect(t *testing.T) {
+	t.Parallel()
+	c, gog, _, r := newStoresClient(t)
+	contains(t, "Steam without a key", c.storeRow("steam"), `id="steam"`, "Steam isn&#39;t set up on this server.")
+	contains(t, "not connected", c.storeRow("gog"), ">Connect<")
+	contains(t, "a file's store", c.storeRow("battlenet"), ">Import<")
+
+	const path = "/settings/stores/gog"
+	page := c.get(path)
+	contains(t, "form", page, `action="/settings/stores/gog"`, `name="input"`, " required", "data-paste-send", ">Account\n", `href="/settings#stores"`)
+	lacks(t, "form", page, "/disconnect", "/sync", "data-poll", "store-hint")
+
+	for name, tc := range map[string]struct {
+		input string
+		err   error
+		code  int
+		says  string
+	}{
+		"blank":     {" ", nil, http.StatusUnprocessableEntity, "GOG doesn&#39;t take that"},
+		"refused":   {"wr0ng-key", nil, http.StatusUnprocessableEntity, "GOG doesn&#39;t take that"},
+		"no answer": {"s3cret-key", errors.New("down"), http.StatusBadGateway, "GOG isn&#39;t answering. Try again later."},
+	} {
+		gog.err = tc.err
+		w := c.req(http.MethodPost, path, form("input", tc.input))
+		if w.Code != tc.code {
+			t.Fatalf("%s: %d, want %d", name, w.Code, tc.code)
+		}
+		page := w.Body.String()
+		contains(t, name, page, `role="alert">`+tc.says+"<", `name="input"`)
+		lacks(t, name, page, "wr0ng-key", "s3cret-key")
+		if got := strings.Contains(page, `class="invalid"`); got != (tc.code == http.StatusUnprocessableEntity) {
+			t.Errorf("%s: the field marked invalid = %v", name, got)
+		}
+	}
+	gog.err = nil
+	contains(t, "nothing saved", c.storeRow("gog"), ">Connect<")
+
+	if to := c.post(path, form("input", " s3cret-key\n")); to != path {
+		t.Errorf("connected, to %q", to)
+	}
+	contains(t, "syncing", c.storeRow("gog"), "status-backlog", "Syncing…")
+	page = c.get(path)
+	contains(t, "syncing", page, `data-poll="store-status"`, "data-fallback", "moss_lantern", "/disconnect")
+	lacks(t, "syncing", page, `name="input"`, "/sync", " games", "s3cret-key")
+
+	runJobs(t, r)
+	contains(t, "synced", c.storeRow("gog"), "status-done", "3 games")
+	lacks(t, "synced", c.storeRow("gog"), ">Connect<")
+	page = c.get(path)
+	contains(t, "synced", page, "Synced 24 Oct 2026", "moss_lantern", `action="/settings/stores/gog/sync"`, "3 not in your library", `href="/inbox?show=unplayed&amp;store=gog"`, "Disconnect")
+	lacks(t, "synced", page, `name="input"`, "data-poll", "in your library</a>\n    <a", "/library?type=game", "s3cret-key")
+
+	if to := c.post(path+"/sync", nil); to != path {
+		t.Errorf("Sync now, to %q", to)
+	}
+	contains(t, "syncing again", c.get(path), "data-poll", "3 not in your library")
+
+	// A form sent from a page left open says what's wrong over the account.
+	if w := c.req(http.MethodPost, path, form("input", "wr0ng-key")); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `name="input"`) {
+		t.Errorf("refused while connected: %d", w.Code)
+	}
+
+	if to := c.post(path+"/disconnect", nil); to != "/settings#stores" {
+		t.Errorf("disconnected, to %q", to)
+	}
+	contains(t, "disconnected", c.storeRow("gog"), ">Connect<")
+}
+
+func TestStoreStates(t *testing.T) {
+	t.Parallel()
+	c, gog, _, r := newStoresClient(t)
+	const path = "/settings/stores/gog"
+	c.post(path, form("input", "s3cret-key"))
+	runJobs(t, r)
+	for _, tc := range []struct {
+		name       string
+		err        error
+		class, row string
+		page       []string
+		lacks      []string
+	}{
+		{"failed", errors.New("down"), "status-paused", "Last sync failed", []string{"Synced 24 Oct 2026", "/gog/sync"}, []string{`name="input"`, `role="alert"`}},
+		{"private", storesync.ErrPrivate, "status-failed", "Private profile", []string{"Synced 24 Oct 2026", "/gog/sync"}, []string{`name="input"`, `role="alert"`}},
+		{"signed out", storesync.ErrSignedOut, "status-failed", "Signed out", []string{`role="alert">GOG signed you out<`, `name="input"`, "Synced 24 Oct 2026"}, []string{"/gog/sync"}},
+	} {
+		gog.err = tc.err
+		c.post(path+"/sync", nil)
+		runJobs(t, r)
+		contains(t, tc.name, c.storeRow("gog"), tc.class, tc.row)
+		page := c.get(path)
+		contains(t, tc.name, page, append(tc.page, tc.class, "3 not in your library", "/disconnect")...)
+		lacks(t, tc.name, page, append(tc.lacks, "data-poll")...)
+	}
+
+	// Signed out, the inbox says so; not on tabs that have no games.
+	const notice = `href="/settings/stores/gog" data-hook="signed-out"`
+	for _, p := range []string{"/inbox", "/inbox?show=played", "/inbox?show=unplayed"} {
+		contains(t, p, c.get(p), notice, "GOG signed you out")
+	}
+	lacks(t, "upcoming", c.get("/inbox?show=coming"), notice)
+	if w := c.req(http.MethodPost, path, form("input", "wr0ng-key")); strings.Contains(w.Body.String(), "signed you out") {
+		t.Error("a refused form says both what's wrong and that it's signed out")
+	}
+
+	// Signed in again.
+	gog.err = nil
+	c.post(path, form("input", "s3cret-key"))
+	runJobs(t, r)
+	contains(t, "signed in again", c.storeRow("gog"), "3 games")
+	lacks(t, "signed in again", c.get("/inbox"), notice)
+
+	gog.games = nil
+	c.post(path+"/sync", nil)
+	runJobs(t, r)
+	contains(t, "an empty account", c.get(path), "0 games")
+}
+
+func TestStoreImport(t *testing.T) {
+	t.Parallel()
+	c, _, _, _ := newStoresClient(t)
+	const path = "/settings/stores/battlenet"
+	page := c.get(path)
+	contains(t, "form", page, `enctype="multipart/form-data"`, `type="file" name="file" multiple`, ">Import<")
+	lacks(t, "form", page, "Import again", " required", "/disconnect")
+
+	send := func(input string, files ...string) *httptest.ResponseRecorder {
+		t.Helper()
+		var body bytes.Buffer
+		mw := multipart.NewWriter(&body)
+		mw.WriteField("input", input)
+		for i, f := range files {
+			fw, err := mw.CreateFormFile("file", fmt.Sprintf("games-%d.json", i))
+			if err != nil {
+				t.Fatal(err)
+			}
+			fw.Write([]byte(f))
+		}
+		mw.Close()
+		req := httptest.NewRequest(http.MethodPost, "https://butaca.example.ts.net"+path, &body)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		req.Header.Set(loginHeader, c.login)
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		w := httptest.NewRecorder()
+		c.h.ServeHTTP(w, req)
+		return w
+	}
+	for name, w := range map[string]*httptest.ResponseRecorder{"nothing": send(""), "another page": send("nonsense-page", "more")} {
+		if w.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("%s: %d", name, w.Code)
+		}
+		contains(t, name, w.Body.String(), "Battle.net doesn&#39;t take that", `class="invalid"`)
+		lacks(t, name, w.Body.String(), "nonsense-page")
+	}
+	if w := send("game Ember Siege", "game Frost Ladder", "game Tin Regent"); w.Code != http.StatusSeeOther || w.Header().Get("Location") != path {
+		t.Fatalf("import: %d to %q", w.Code, w.Header().Get("Location"))
+	}
+	contains(t, "imported", c.storeRow("battlenet"), "status-done", "Imported 24 Oct 2026")
+	page = c.get(path)
+	contains(t, "imported", page, "3 not in your library", "Import again", ">Remove<", `name="input"`)
+	lacks(t, "imported", page, "/battlenet/sync")
+	if w := c.req(http.MethodPost, path+"/sync", nil); w.Code != http.StatusNotFound {
+		t.Errorf("syncing a file: %d", w.Code)
+	}
+	c.post(path+"/disconnect", nil)
+	contains(t, "removed", c.storeRow("battlenet"), ">Import<")
+}
+
+func TestStoreUnknown(t *testing.T) {
+	t.Parallel()
+	c, _, _, _ := newStoresClient(t)
+	none := newApp(t, dbtest.Migrated(t))
+	for _, x := range []struct {
+		c                     *client
+		method, path, service string
+	}{
+		{c, http.MethodGet, "", "itch"}, {c, http.MethodPost, "", "itch"}, {c, http.MethodPost, "/sync", "itch"}, {c, http.MethodPost, "/disconnect", "itch"},
+		{c, http.MethodPost, "", "steam"}, {c, http.MethodGet, "", "nonsense"},
+		{none, http.MethodGet, "", "gog"}, {none, http.MethodPost, "", "gog"}, {none, http.MethodPost, "/sync", "gog"}, {none, http.MethodPost, "/disconnect", "gog"},
+	} {
+		if w := x.c.req(x.method, "/settings/stores/"+x.service+x.path, form("input", "s3cret-key")); w.Code != http.StatusNotFound {
+			t.Errorf("%s %s%s: %d, want 404", x.method, x.service, x.path, w.Code)
+		}
+	}
+	contains(t, "Steam's page without a key", none.get("/settings/stores/steam"), "Steam isn&#39;t set up on this server.")
+}
+
+// A store's own words and links take the place of the plain ones.
+func TestStoreFormWords(t *testing.T) {
+	t.Parallel()
+	p := i18n.For("en")
+	f := storeForm{Label: "settings.data", Hint: "settings.about", Privacy: "https://gog.example/privacy", Area: true,
+		Open: []storeLink{{URL: "https://gog.example/a"}, {URL: "https://gog.example/b", Label: "settings.title"}}}
+	got := f.fields(p, "GOG", false, "typed")
+	if got.Label != "Your data" || got.Hint != "About" || got.Privacy != f.Privacy || !got.Area || got.File || got.Action != "stores.connect" ||
+		got.Open[0].Label != "Open GOG" || got.Open[1].Label != "Settings" {
+		t.Errorf("fields: %+v", got)
+	}
+	if got.Value != "" {
+		t.Errorf("a secret comes back: %q", got.Value)
+	}
+	if got.Sends {
+		t.Error("a form with two pages to paste is sent after the first")
+	}
+	f.Shown, f.Open = true, f.Open[:1]
+	if got := f.fields(p, "GOG", true, "typed"); got.Value != "typed" || !got.Sends || !got.File || got.Action != "import.action" {
+		t.Errorf("fields: %+v", got)
+	}
+}
+
+var gameForm = regexp.MustCompile(`action="(/inbox/games/[a-z2-7]+)/track"`)
+
+func TestStoreInbox(t *testing.T) {
+	t.Parallel()
+	c, _, _, r := newStoresClient(t)
+	lacks(t, "no store", c.get("/inbox"), `href="/inbox?show=played"`)
+	c.post("/settings/stores/gog", form("input", "s3cret-key"))
+	c.post("/settings/stores/epic", form("input", "s3cret-key"))
+	runJobs(t, r)
+
+	page := c.get("/inbox")
+	contains(t, "all", page, "Games you&#39;ve played", "Marble Monastery", "Games <span class=\"n\">1</span>")
+	lacks(t, "all", page, "Vesper Rail", "Copper Canyon")
+	played := c.get("/inbox?show=played")
+	contains(t, "played", played, "Marble Monastery", "2h", "last played 20 Oct 2026", `title="GOG"`)
+	lacks(t, "played", played, "Vesper Rail", `show=wishlist`)
+
+	others := c.get("/inbox?show=unplayed")
+	contains(t, "others", others, "3 games", "Lantern Drift", "Copper Canyon", "owned-games", `Others <span class="n">3</span>`)
+	if n := strings.Count(others, "Vesper Rail</span>"); n != 1 {
+		t.Errorf("a game on two stores has %d rows", n)
+	}
+	lacks(t, "others", others, "Marble Monastery", "chip removable")
+
+	ofEpic := c.get("/inbox?show=unplayed&store=epic&q=e")
+	contains(t, "Epic's", ofEpic, "2 games", "Copper Canyon", "Vesper Rail", `class="chip removable" href="/inbox?q=e&amp;show=unplayed"`,
+		`name="store" value="epic"`, `href="/inbox?show=played&amp;store=epic"`, `Played <span class="n">0</span>`, `Games <span class="n">1</span>`)
+	lacks(t, "Epic's", ofEpic, "Lantern Drift")
+	contains(t, "nothing played there", c.get("/inbox?show=played&store=epic"), "Nothing matches.", "chip removable")
+	contains(t, "an unknown store", c.get("/inbox?show=unplayed&store=nonsense"), "3 games")
+
+	row := func(page, name string) string {
+		t.Helper()
+		for li := range strings.SplitSeq(page, "<li ") {
+			if strings.Contains(li, ">"+name+"<") {
+				return gameForm.FindStringSubmatch(li)[1]
+			}
+		}
+		t.Fatalf("no row for %s", name)
+		return ""
+	}
+
+	// Backlog in one tap, on the page it was tapped on.
+	drift := row(others, "Lantern Drift")
+	if to := c.post(drift+"/track", form("then", "backlog", "show", "unplayed", "store", "gog", "q", "la")); to != "/inbox?q=la&show=unplayed&store=gog" {
+		t.Errorf("backlog went to %q", to)
+	}
+	contains(t, "backlog", c.get("/backlog"), "Lantern Drift")
+	contains(t, "tracked", c.get("/settings/stores/gog"), "1 in your library", `href="/library?type=game&amp;owned=gog"`, "2 not in your library")
+
+	// Finished: the store, its hours and the day last played.
+	to := c.post(row(played, "Marble Monastery")+"/track", form("then", "done"))
+	if !strings.HasSuffix(to, "/log?date=2026-10-20&hours=2&service=gog&status=done") {
+		t.Errorf("finished went to %q", to)
+	}
+	// On two stores, played on neither: no store to fill in.
+	vesper := row(others, "Vesper Rail")
+	robin := c.as(robin)
+	for _, p := range []string{"/track", "/ignore"} {
+		if w := robin.req(http.MethodPost, vesper+p, form("then", "start")); w.Code != http.StatusNotFound {
+			t.Errorf("robin's %s: %d", p, w.Code)
+		}
+	}
+	if w := c.req(http.MethodPost, vesper+"/track", form("then", "nonsense")); w.Code != http.StatusNotFound {
+		t.Errorf("bad then: %d", w.Code)
+	}
+	if to := c.post(vesper+"/ignore", form("ignore", "1", "show", "unplayed")); to != "/inbox?show=unplayed" {
+		t.Errorf("ignore went to %q", to)
+	}
+	lacks(t, "others after ignoring", c.get("/inbox?show=unplayed"), "Vesper Rail")
+	for _, v := range []string{"", "&store=gog", "&store=epic"} {
+		contains(t, "ignored"+v, c.get("/inbox?show=ignored"+v), "Vesper Rail", `value="0"`)
+	}
+	c.post(vesper+"/ignore", form("ignore", "0", "show", "ignored"))
+	if to := c.post(vesper+"/track", form("then", "start")); strings.Contains(to, "?") {
+		t.Errorf("start went to %q", to)
+	}
+	// Tracked by now: on to the same entry.
+	if again := c.post(vesper+"/track", form("then", "start")); !strings.HasPrefix(again, "/entries/") {
+		t.Errorf("tracking again went to %q", again)
+	}
+}

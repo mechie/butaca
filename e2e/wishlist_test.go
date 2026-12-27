@@ -46,7 +46,7 @@ func TestSteamWishlist(t *testing.T) {
 	nextYear := time.Now().UTC().Year() + 1
 	steam := fakeWishlist(t, nextYear)
 	s := start(t, withEnv("STEAM_API_KEY=e2e-steam-key", "BUTACA_STEAM_API_BASE="+steam.URL))
-	s.open("/settings")
+	s.open("/settings/stores/steam")
 	s.setToLoad(`input[name=steam_id]`, steamID)
 	s.tapToLoad(`input[name=wishlist]`)
 
@@ -86,7 +86,7 @@ func TestSteamWishlist(t *testing.T) {
 		t.Error("a started game is still news")
 	}
 
-	s.open("/settings")
+	s.open("/settings/stores/steam")
 	s.tapToLoad(`input[name=wishlist]`)
 	s.open("/inbox")
 	if s.count(row(203)) != 0 {

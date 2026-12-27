@@ -63,14 +63,15 @@ var tourExtra = []string{
 
 // tourEvery are routes the tour visits at every URL it finds, not only
 // the first: each of the demo's review items is a different case, and so
-// is each collection (the user's own, or shared from a provider).
-var tourEvery = []string{"/review/{id}", "/collections/{id}"}
+// is each collection (the user's own, or shared from a provider), and
+// each store.
+var tourEvery = []string{"/review/{id}", "/collections/{id}", "/settings/stores/{service}"}
 
 // tourStates are the other states of a route the tour visits too, as
 // queries: the first URL of the route a link leads to whose query holds
 // one (whatever else it holds).
 var tourStates = map[string][]string{
-	"/inbox":        {"show=seasons", "show=coming", "show=played", "show=unplayed", "show=wishlist", "show=ignored"},
+	"/inbox":        {"show=seasons", "show=coming", "show=played", "show=unplayed&store=gog", "show=unplayed", "show=wishlist", "show=ignored"},
 	"/health":       {"dismissed=1"},
 	"/library":      {"dir=desc&sort=type"},
 	"/stats/all":    {"stalled=all"},
@@ -288,7 +289,7 @@ func (tr *tour) errorPage(s *session, path, label string, status int64) {
 func (tr *tour) empty() {
 	s := tr.s.as(emptyLogin)
 	tr.prepare(s)
-	for _, p := range []string{"/", "/library", "/backlog", "/people", "/collections", "/inbox", "/health", "/trash", "/review", "/rate", "/stats", "/settings", "/import"} {
+	for _, p := range []string{"/", "/library", "/backlog", "/people", "/collections", "/inbox", "/health", "/trash", "/review", "/rate", "/stats", "/settings", "/settings/stores/epic", "/settings/stores/battlenet", "/import"} {
 		s.open(p)
 		tr.audit(s, "empty:"+p, "", nil)
 	}

@@ -347,6 +347,7 @@ and the Dockerfile sets it from its `VERSION` build argument
 | `internal/wrapbg` | Wrapped's cards: their layout and cut-paper art |
 | `internal/storycard` | draws a Wrapped card as a picture, and measures its words |
 | `internal/demo` | the sample library |
+| `internal/demostores` | its accounts at game stores, and connectors that answer for them without calling the stores |
 | `internal/demosite` | the demo site's app: the library in memory, cookies kept for the worker |
 | `kit/markdown` | the Markdown subset notes are shown in |
 | `kit/mcp` | the MCP protocol, over stdio and HTTP |

@@ -29,7 +29,7 @@ type sweepRoute struct {
 }
 
 // rawCols are wildcards and fields that aren't row IDs.
-var rawCols = map[string]bool{"year": true, "type": true, "format": true, "app": true, "name": true, "seed": true, "anilist1": true, "anilist2": true, "card": true}
+var rawCols = map[string]bool{"service": true, "year": true, "type": true, "format": true, "app": true, "name": true, "seed": true, "anilist1": true, "anilist2": true, "card": true}
 
 // Queries for rows of the user's (?1) that sweepRoutes share.
 const (
@@ -103,6 +103,7 @@ const (
 	endedGrant = `SELECT id FROM oauth_grants WHERE user_id = ?1 AND revoked_at IS NOT NULL ORDER BY id LIMIT 1`
 	action     = `SELECT id FROM agent_actions WHERE user_id = ?1 AND undone_at IS NULL ORDER BY id DESC LIMIT 1`
 	ranked     = `SELECT r.year, w.type, r.entry_id AS id FROM year_ranks r JOIN library_entries e ON e.id = r.entry_id JOIN works w ON w.id = e.work_id WHERE r.user_id = ?1 ORDER BY r.year DESC, r.rank LIMIT 1`
+	storeGame  = `SELECT id FROM store_games WHERE user_id = ?1 AND service = 'gog' AND name = 'Vesper Rail'`
 	steamApp   = `SELECT app_id AS app FROM steam_games WHERE user_id = ?1 AND ignored_at IS NULL AND matched_at IS NULL ORDER BY app_id LIMIT 1`
 	steamWish  = `SELECT app_id AS app FROM steam_wishlist WHERE user_id = ?1 AND igdb_id IS NULL AND name <> '' AND skipped_at IS NULL ORDER BY app_id LIMIT 1`
 	playPaused = `SELECT p.entry_id AS id, p.id AS pass FROM passes p JOIN library_entries e ON e.id = p.entry_id JOIN works w ON w.id = e.work_id
@@ -253,6 +254,10 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /settings/steam", form: "steam_id=", invalid: "steam_id=not+a+number"},
 	{pattern: "POST /settings/steam/sync"},
 	{pattern: "POST /settings/steam/wishlist", form: "wishlist=1"},
+	{pattern: "GET /settings/stores/{service}", ids: `SELECT 'gog' AS service WHERE ?1`},
+	{pattern: "POST /settings/stores/{service}", ids: `SELECT 'epic' AS service WHERE ?1`, form: "input=abc", invalid: "input="},
+	{pattern: "POST /settings/stores/{service}/sync", ids: `SELECT 'gog' AS service WHERE ?1`},
+	{pattern: "POST /settings/stores/{service}/disconnect", ids: `SELECT 'gog' AS service WHERE ?1`},
 	{pattern: "GET /settings/connections/{id}", ids: writeGrant},
 	{pattern: "POST /settings/connections/{id}/revoke", ids: grant},
 	{pattern: "GET /settings/connections/{id}/delete", ids: endedGrant},
@@ -277,6 +282,8 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /inbox/series/{id}/track", ids: seriesNext, form: "then=backlog"},
 	{pattern: "POST /inbox/series/{id}/skip", ids: ownSeries},
 	{pattern: "POST /inbox/series/{id}/unfollow", ids: ownSeries},
+	{pattern: "POST /inbox/games/{id}/track", ids: storeGame, form: "then=start&show=unplayed&store=gog&q=a&n=60"},
+	{pattern: "POST /inbox/games/{id}/ignore", ids: storeGame, form: "ignore=1&show=unplayed&store=gog&q=a&n=60"},
 	{pattern: "POST /inbox/steam/{app}/track", ids: steamApp, form: "then=start&show=played&q=a&n=60"},
 	{pattern: "POST /inbox/steam/{app}/ignore", ids: steamApp, form: "ignore=1&show=played&q=a&n=60"},
 	{pattern: "POST /inbox/wishlist/{app}/track", ids: steamWish, form: "then=backlog&show=wishlist&q=a&n=60"},

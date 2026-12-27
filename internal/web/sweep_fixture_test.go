@@ -28,6 +28,7 @@ import (
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/demo"
+	"github.com/mechie/butaca/internal/demostores"
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/match"
@@ -35,6 +36,7 @@ import (
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/steamsync"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/storesync"
 	"github.com/mechie/butaca/kit/oauth"
 )
 
@@ -542,12 +544,15 @@ func fullConfig(t testing.TB, d *sql.DB, ids *pid.Codec, coversDir string) Confi
 		t.Fatal(err)
 	}
 	sources := []provider.Source{&fakeSource{}}
+	stores := &storesync.Syncer{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Log: log, Now: testNow}
+	stores.Accounts, stores.Files = demostores.Connectors()
 	return Config{
 		DB: d, IDs: ids, AllowedLogins: []string{sweepVictim, sweepAttacker}, Log: log, Version: "test", Now: testNow,
 		Sources: sources,
 		Covers:  covers.New(coversDir, "", log),
 		Matcher: &match.Matcher{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Sources: sources, Log: log},
 		Steam:   &steamsync.Syncer{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Log: log, Now: testNow},
+		Stores:  stores,
 		OAuth:   auth,
 	}
 }

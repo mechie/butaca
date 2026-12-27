@@ -235,6 +235,7 @@ func startApp(t *testing.T, c config) *app {
 		"BUTACA_OPENLIBRARY_API_BASE=" + closedURL,
 		"BUTACA_ANILIST_API_BASE=" + closedURL,
 		"BUTACA_WIKIDATA_API_BASE=" + closedURL,
+		"BUTACA_DEMO_STORES=1",
 		"TZ=" + c.serverTZ,
 	}
 	if dir := os.Getenv("GOCOVERDIR"); dir != "" {

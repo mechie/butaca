@@ -125,7 +125,7 @@ func runJobs(t *testing.T, r *jobs.Runner) {
 func TestSteamSettings(t *testing.T) {
 	t.Parallel()
 	c, _, r, owned := newSteamClient(t, true)
-	page := c.get("/settings")
+	page := c.get("/settings/stores/steam")
 	contains(t, "settings", page, `action="/settings/steam"`, `name="steam_id"`)
 	lacks(t, "settings before an ID", page, `action="/settings/steam/sync"`)
 
@@ -135,16 +135,16 @@ func TestSteamSettings(t *testing.T) {
 	}
 	contains(t, "refused ID", w.Body.String(), `class="invalid"`, `value="https://steamcommunity.com/id/someone"`)
 
-	if to := c.post("/settings/steam", form("steam_id", "https://steamcommunity.com/profiles/76561190000000001/")); to != "/settings#steam" {
+	if to := c.post("/settings/steam", form("steam_id", "https://steamcommunity.com/profiles/76561190000000001/")); to != "/settings/stores/steam" {
 		t.Errorf("saved to %q", to)
 	}
-	page = c.get("/settings")
+	page = c.get("/settings/stores/steam")
 	contains(t, "settings with an ID", page, `value="76561190000000001"`, `action="/settings/steam/sync"`)
 	runJobs(t, r)
 	if owned.calls != 1 {
 		t.Errorf("%d syncs after saving the ID", owned.calls)
 	}
-	page = c.get("/settings")
+	page = c.get("/settings/stores/steam")
 	contains(t, "settings after a sync", page, `href="/inbox?show=played"`, "2 played games to sort")
 
 	if to := c.post("/settings/steam/sync", form("back", "/inbox")); to != "/inbox" {
@@ -156,13 +156,13 @@ func TestSteamSettings(t *testing.T) {
 	}
 	// Clearing the ID stops the sync.
 	c.post("/settings/steam", form("steam_id", ""))
-	lacks(t, "settings after clearing", c.get("/settings"), `action="/settings/steam/sync"`)
+	lacks(t, "settings after clearing", c.get("/settings/stores/steam"), `action="/settings/steam/sync"`)
 }
 
 func TestSteamDisabled(t *testing.T) {
 	t.Parallel()
 	c, _, _, _ := newSteamClient(t, false)
-	page := c.get("/settings")
+	page := c.get("/settings/stores/steam")
 	lacks(t, "settings without a key", page, `name="steam_id"`)
 	if w := c.req(http.MethodPost, "/settings/steam", form("steam_id", "76561190000000001")); w.Code != http.StatusNotFound {
 		t.Errorf("saving without a key: %d", w.Code)
@@ -180,9 +180,9 @@ func TestSteamInboxNoLastPlayed(t *testing.T) {
 	c.post("/settings/steam", form("steam_id", "76561190000000001"))
 	runJobs(t, r)
 	page := c.get("/inbox?show=played")
-	contains(t, "played", page, "Lantern Drift", `<span class="meta">13h</span>`)
+	contains(t, "played", page, "Lantern Drift", `</span> · 13h</span>`)
 	lacks(t, "played", page, "never played", "last played")
-	contains(t, "unplayed", c.get("/inbox?show=unplayed"), `<span class="meta">never played`)
+	contains(t, "others", c.get("/inbox?show=unplayed"), "Paper Harbor")
 }
 
 func TestSteamInbox(t *testing.T) {
@@ -197,7 +197,7 @@ func TestSteamInbox(t *testing.T) {
 	if strings.Index(page, "Lantern Drift") > strings.Index(page, "Moss Circuit") {
 		t.Error("not most recently played first")
 	}
-	contains(t, "never played", c.get("/inbox?show=unplayed"), "Paper Harbor")
+	contains(t, "others", c.get("/inbox?show=unplayed"), "Paper Harbor")
 	searched := c.get("/inbox?show=played&q=moss")
 	contains(t, "searched", searched, "Moss Circuit")
 	lacks(t, "searched", searched, "Lantern Drift")

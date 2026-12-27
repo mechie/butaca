@@ -237,7 +237,7 @@ demo:
 		BUTACA_MCP_ADDR=unix:$$dir/mcp.sock BUTACA_MCP_URL=https://butaca-mcp.example.ts.net \
 		BUTACA_APP_URL=https://butaca.example.ts.net \
 		BUTACA_OPENLIBRARY_API_BASE=http://127.0.0.1:9 BUTACA_ANILIST_API_BASE=http://127.0.0.1:9 \
-		BUTACA_WIKIDATA_API_BASE=http://127.0.0.1:9 \
+		BUTACA_WIKIDATA_API_BASE=http://127.0.0.1:9 BUTACA_DEMO_STORES=1 \
 		$$dir/butaca serve & } && app=$$! && \
 	trap "kill $$app 2>/dev/null; rm -rf $$dir" EXIT INT TERM && \
 	sleep 1 && $$dir/butaca-demo -proxy 127.0.0.1:8080 -to 127.0.0.1:8081

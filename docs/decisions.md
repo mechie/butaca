@@ -756,6 +756,19 @@ Stats and Wrapped count the time on a year's games the same way
   total at best, not when it was played.
 - **Syncs run beside other jobs** (`jobs.Runner.Slow`): a store that has to
   be asked game by game takes minutes.
+- **A row per store in Settings, and a page each** (`/settings/stores/…`),
+  Steam's too: signing in leaves the app, and a phone that drops it
+  meanwhile comes back to a page, where a sheet would be gone. Rejected:
+  five forms on one page, folded or not.
+- **One plain form, that stores add words to** (`storeForms`): the pages to
+  open, one field, and with JavaScript the paste sends it. Connecting asks
+  the store first, so a bad paste is refused where it was made.
+- **What's typed is taken for a secret** unless the store's form says it
+  isn't (`Shown`): a refused form comes back without it, and a store that
+  doesn't answer leaves it in the page that sent it.
+- **Demos never call a store**: `BUTACA_DEMO_STORES` and the demo site put
+  the sample library's own accounts (`internal/demostores`) in place of
+  every connector.
 
 ### Library finds what's missing (2026-12-26)
 - **None sits next to Any** for a pass's service, platform, completion,
@@ -995,7 +1008,7 @@ or person) is named, never shown as an ID.
 
 ### The inbox (2026-11-28)
 `/inbox` holds news from outside Butaca: Steam play to place,
-untracked Steam games, wishlist games, new seasons, new series entries. The review queue and quick rating stay in
+untracked games from Steam and the other stores, wishlist games, new seasons, new series entries. The review queue and quick rating stay in
 More: chores, not news.
 - **New seasons are derived** for shows whose latest pass is done and
   that aren't on the backlog: only seasons that came out after the show
@@ -1006,6 +1019,14 @@ More: chores, not news.
   date when the show's snapshot says it isn't out. Announced seasons wait
   under Upcoming, and the entry page dashes them. Only a series' next
   unreleased entry shows (Hardcover lists placeholders years ahead).
+- **Games a store knows were played wait; the rest are only listed**
+  (2026-12-26), under Others: hundreds nobody means to log would bury the
+  news, so they're in no count and never under All. Others, not Never
+  played: some stores don't say. Their rows are one line with Backlog in
+  one tap. Rejected: a tab per store, which would show a game owned on two
+  twice; a store's page leads to its own instead (`store=`).
+- **A store that signed the user out says so on top**, as its sync would
+  otherwise stop without a word.
 - **Skip** hides the news until a later season. Skip and Stop following
   have no Undo: they change no entry.
 - **Rejected: push notifications**: Web Push needs VAPID keys, payload

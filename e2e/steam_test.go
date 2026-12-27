@@ -43,7 +43,7 @@ func TestSteamInbox(t *testing.T) {
 	steam := fakeSteam(t)
 	s := start(t, withEnv("STEAM_API_KEY=e2e-steam-key", "BUTACA_STEAM_API_BASE="+steam.URL))
 
-	s.open("/settings")
+	s.open("/settings/stores/steam")
 	s.setToLoad(`input[name=steam_id]`, steamID)
 
 	// The sync runs in the background; it takes a moment.

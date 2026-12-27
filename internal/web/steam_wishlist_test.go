@@ -50,17 +50,17 @@ func TestSteamWishlist(t *testing.T) {
 		{AppID: 206, Name: "Hollow Tram", Release: "2021-01-01"},
 	}
 	const setting = `action="/settings/steam/wishlist"`
-	lacks(t, "settings before an ID", c.get("/settings"), setting)
+	lacks(t, "settings before an ID", c.get("/settings/stores/steam"), setting)
 	c.post("/settings/steam", form("steam_id", "76561190000000001"))
 	runJobs(t, r)
-	contains(t, "settings", c.get("/settings"), setting)
+	contains(t, "settings", c.get("/settings/stores/steam"), setting)
 	lacks(t, "off", c.get("/inbox"), "Saltpan Express", `show=wishlist`)
 	lacks(t, "off", c.get("/inbox?show=wishlist"), "Saltpan Express")
 
-	if to := c.post("/settings/steam/wishlist", form("wishlist", "1")); to != "/settings#steam" {
+	if to := c.post("/settings/steam/wishlist", form("wishlist", "1")); to != "/settings/stores/steam" {
 		t.Errorf("turned on, to %q", to)
 	}
-	contains(t, "on", c.get("/settings"), `name="wishlist" value="1" checked`)
+	contains(t, "on", c.get("/settings/stores/steam"), `name="wishlist" value="1" checked`)
 	runJobs(t, r)
 
 	page := c.get("/inbox")
@@ -70,7 +70,7 @@ func TestSteamWishlist(t *testing.T) {
 		`href="/inbox?show=seasons">New <span class="n">1</span>`, `href="/inbox?show=coming">Upcoming <span class="n">3</span>`)
 	lacks(t, "a quarter's made-up day", page, "30 Jun")
 	c.checkCatalan("/inbox")
-	contains(t, "Steam's tab counts games played and wished for", page, `href="/inbox?show=played">Steam <span class="n">4</span>`)
+	contains(t, "Steam's tab counts games played and wished for", page, `href="/inbox?show=played">Games <span class="n">4</span>`)
 	contains(t, "new tab", c.get("/inbox?show=seasons"), "Tin Observatory")
 	lacks(t, "new tab", c.get("/inbox?show=seasons"), "Saltpan Express", "Moth Hotel")
 	contains(t, "upcoming tab", c.get("/inbox?show=coming"), "Moth Hotel", "Glass Orchard", "Kelp Radio")
@@ -120,11 +120,11 @@ func TestSteamWishlist(t *testing.T) {
 		t.Errorf("track with no then: %d", w.Code)
 	}
 
-	if to := c.post("/settings/steam/wishlist", form()); to != "/settings#steam" {
+	if to := c.post("/settings/steam/wishlist", form()); to != "/settings/stores/steam" {
 		t.Errorf("turned off, to %q", to)
 	}
 	lacks(t, "off again", c.get("/inbox"), "Saltpan Express")
-	lacks(t, "off again", c.get("/settings"), `value="1" checked`)
+	lacks(t, "off again", c.get("/settings/stores/steam"), `value="1" checked`)
 }
 
 func TestSteamWishlistHidden(t *testing.T) {
@@ -133,27 +133,27 @@ func TestSteamWishlistHidden(t *testing.T) {
 	const problem = "Steam returned no wishlist"
 	c.post("/settings/steam", form("steam_id", "76561190000000001"))
 	runJobs(t, r)
-	lacks(t, "off", c.get("/settings"), problem)
+	lacks(t, "off", c.get("/settings/stores/steam"), problem)
 	c.post("/settings/steam/wishlist", form("wishlist", "1"))
-	lacks(t, "not read yet", c.get("/settings"), problem)
+	lacks(t, "not read yet", c.get("/settings/stores/steam"), problem)
 	runJobs(t, r)
-	contains(t, "hidden", c.get("/settings"), problem)
+	contains(t, "hidden", c.get("/settings/stores/steam"), problem)
 	owned.wishes = []steam.StoreItem{{AppID: 201, Name: "Saltpan Express"}}
 	c.post("/settings/steam/sync", form())
 	runJobs(t, r)
-	lacks(t, "visible", c.get("/settings"), problem)
+	lacks(t, "visible", c.get("/settings/stores/steam"), problem)
 
 	// An account that owns nothing has synced all the same.
 	c, _, r, owned = newSteamClient(t, true)
 	owned.none = true
 	c.post("/settings/steam", form("steam_id", "76561190000000001"))
 	c.post("/settings/steam/wishlist", form("wishlist", "1"))
-	contains(t, "nothing owned, before", c.get("/settings"), "Not synced yet")
+	contains(t, "nothing owned, before", c.get("/settings/stores/steam"), "Not synced yet")
 	runJobs(t, r)
-	contains(t, "nothing owned", c.get("/settings"), problem, "Last synced")
+	contains(t, "nothing owned", c.get("/settings/stores/steam"), problem, "Last synced")
 	c.post("/settings/steam/sync", form())
-	contains(t, "syncing again", c.get("/settings"), "Last synced")
-	lacks(t, "syncing again", c.get("/settings"), problem)
+	contains(t, "syncing again", c.get("/settings/stores/steam"), "Last synced")
+	lacks(t, "syncing again", c.get("/settings/stores/steam"), problem)
 
 	off, _, _, _ := newSteamClient(t, false)
 	if w := off.req(http.MethodPost, "/settings/steam/wishlist", form("wishlist", "1")); w.Code != http.StatusNotFound {

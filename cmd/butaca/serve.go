@@ -21,6 +21,7 @@ import (
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/demostores"
 	"github.com/mechie/butaca/internal/health"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/match"
@@ -154,7 +155,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	if steamSync != nil {
 		maps.Copy(handlers, steamSync.Handlers())
 	}
-	storeSync := storeSyncer(d, queue, sources, coverStore, log)
+	storeSync := storeSyncer(cfg, d, queue, sources, coverStore, log)
 	maps.Copy(handlers, storeSync.Handlers())
 	matcher := &match.Matcher{Store: &store.Store{DB: d}, Shared: shared, Queue: queue, Sources: sources, Refresh: refresher,
 		Wikidata: refresher.Wikidata, Log: log}
@@ -169,7 +170,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	background.Go(func() { syncStores(ctx, storeSync, log) })
 	app := web.Config{
 		DB: d, Changes: changes, AllowedLogins: cfg.AllowedLogins, Log: log, Version: version,
-		Sources: sources, Wikidata: refresher.Wikidata, Covers: coverStore, Refresh: refresher, Steam: steamSync,
+		Sources: sources, Wikidata: refresher.Wikidata, Covers: coverStore, Refresh: refresher, Steam: steamSync, Stores: storeSync,
 		Matcher: matcher, OAuth: mcpRemote.authServer(), IDs: ids, ListBatch: cfg.ListBatch,
 		Health: healthChecks(cfg, runner, log).Failing,
 	}
@@ -309,12 +310,15 @@ func steamSyncer(cfg config, d *sql.DB, queue *jobs.Queue, sources []provider.So
 // storeSyncer returns the sync of the stores but Steam, with those that
 // can be connected or whose files can be brought. It matches games through
 // IGDB when IGDB is configured.
-func storeSyncer(d *sql.DB, queue *jobs.Queue, sources []provider.Source, cs *covers.Store, log *slog.Logger) *storesync.Syncer {
+func storeSyncer(cfg config, d *sql.DB, queue *jobs.Queue, sources []provider.Source, cs *covers.Store, log *slog.Logger) *storesync.Syncer {
 	s := &storesync.Syncer{Store: &store.Store{DB: d}, Shared: &store.Shared{DB: d}, Queue: queue, Covers: cs, Log: log}
 	for _, src := range sources {
 		if m, ok := src.(storesync.Matcher); ok {
 			s.IGDB = m
 		}
+	}
+	if cfg.DemoStores {
+		s.Accounts, s.Files = demostores.Connectors()
 	}
 	return s
 }

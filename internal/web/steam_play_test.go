@@ -81,7 +81,7 @@ func TestPlayOfferPages(t *testing.T) {
 		inbox, page := a.get("/inbox"), a.get(a.entry)
 		contains(t, tc.name+", searched", a.get("/inbox?show=played&q=orbit"), "<h2>Played again</h2>", "&#43;40min since")
 		lacks(t, tc.name+", searched for another", a.get("/inbox?show=played&q=moss"), "Played again")
-		contains(t, tc.name, inbox, "<h2>Played again</h2>", "&#43;40min since", tc.meta, `<a href="/inbox?show=played">Steam <span class="n">1</span></a>`)
+		contains(t, tc.name, inbox, "<h2>Played again</h2>", "&#43;40min since", tc.meta, `<a href="/inbox?show=played">Games <span class="n">1</span></a>`)
 		contains(t, tc.name, page, playWaits, "Played 40min more on Steam")
 		button := regexp.MustCompile(`(?s)<button[^>]*name="(?:to|resume)"[^>]*>([^<]*)</button>`)
 		for where, html := range map[string]string{"inbox": inbox, "page": page} {
@@ -106,7 +106,7 @@ func TestPlayOfUnloggedGame(t *testing.T) {
 	a := newPlayedApp(t)
 	for _, path := range []string{"/inbox", "/inbox?show=played"} {
 		page := a.get(path)
-		contains(t, path, page, "<h2>From Steam</h2>", "11h · in your library", `action="/inbox/steam/10/track"`)
+		contains(t, path, page, "<h2>Games you&#39;ve played</h2>", "11h · in your library", `action="/inbox/steam/10/track"`)
 		lacks(t, path, page, "Played again")
 	}
 	contains(t, "Steam's own tabs", a.get("/inbox?show=played"), `<a aria-current="page" href="/inbox?show=played">Played <span class="n">1</span></a>`)

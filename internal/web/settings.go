@@ -42,17 +42,13 @@ func (s *server) restore(w http.ResponseWriter, r *http.Request) {
 	seeOther(w, r, s.growURL("/trash", url.Values{}, f))
 }
 
-func (s *server) settings(w http.ResponseWriter, r *http.Request) {
-	s.renderSettings(w, r, http.StatusOK, "", "")
-}
-
 // settingsData is the settings page: the languages, each provider's
-// credit and state, and the Steam and remote MCP sections (Remote nil
-// when remote access isn't configured).
+// credit and state, the game stores, and the remote MCP section (Remote
+// nil when remote access isn't configured).
 type settingsData struct {
 	Locales   []string
 	Providers []credit
-	Steam     steamSettings
+	Stores    []storeLine
 	Remote    *remoteData
 }
 
@@ -68,9 +64,7 @@ type trashData struct {
 	Grow  growth
 }
 
-// renderSettings draws the settings page, with a message ID and the
-// field it's about when a form on it was refused.
-func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, code int, problem, field string) {
+func (s *server) settings(w http.ResponseWriter, r *http.Request) {
 	// Each provider is credited by name and home page. Only TMDB requires
 	// a logo (unmodified, less prominent than Butaca's own mark): the page
 	// shows it with TMDB's notice. No other logos: the rest ask for at
@@ -88,7 +82,7 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, code int
 	slices.SortFunc(status, func(a, b credit) int {
 		return strings.Compare(strings.ToLower(pr.T("provider."+a.Name)), strings.ToLower(pr.T("provider."+b.Name)))
 	})
-	steam, err := s.steamSettings(r.Context(), r)
+	stores, err := s.storeLines(r)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -98,14 +92,9 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, code int
 		s.fail(w, r, err)
 		return
 	}
-	p := &page{Nav: "more", Title: "settings.title", Field: field, Data: settingsData{
-		Locales: i18n.Locales(), Providers: status, Steam: steam,
-		Remote: remote,
-	}}
-	if problem != "" {
-		p.Error = reqCtx(r.Context()).printer.T(problem)
-	}
-	s.renderPage(w, r, code, "settings", p)
+	s.render(w, r, http.StatusOK, "settings", "more", "settings.title", settingsData{
+		Locales: i18n.Locales(), Providers: status, Stores: stores, Remote: remote,
+	})
 }
 
 func (s *server) settingsSave(w http.ResponseWriter, r *http.Request) {
