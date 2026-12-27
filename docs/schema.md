@@ -122,6 +122,7 @@ rows and plays name the list line they came from, and a recommendation is
   complete)`: those with achievements.
 - `v_store_games(user_id, entry_id, service, game_id, minutes,
   last_played)`: the same for `store_games`, those still listed.
+  `v_store_copies` has the others too, with their `gone_at`.
 - `v_owned(user_id, entry_id, service, via, platform)`: **where a game is
   owned**, one row per reason to say so (`via`): `sync` (in the store's
   own list as last read; a file's, unless `entry_owned` says

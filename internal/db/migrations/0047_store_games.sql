@@ -74,25 +74,26 @@ WHERE w.type = 'game' AND x.type IN ('text', 'integer') AND x.key NOT IN ('steam
 -- A live game entry's games on those stores, as v_steam_games has Steam's
 -- apps: the ones its work names, and those of its IGDB game that no other
 -- entry names; the first entry's, if several could have one. One whose
--- game the user picked goes by that alone. CROSS JOIN
+-- game the user picked goes by that alone. Those that left the account
+-- (gone_at) are here for a rematch, which they follow. CROSS JOIN
 -- keeps SQLite from reading every game for each entry, as it would
 -- without statistics (on a new server).
-CREATE VIEW v_store_games AS
-SELECT e.user_id, e.id AS entry_id, g.service, g.game_id, g.minutes, g.last_played
+CREATE VIEW v_store_copies AS
+SELECT e.user_id, e.id AS entry_id, g.service, g.game_id, g.minutes, g.last_played, g.gone_at
 FROM library_entries e
 JOIN works w ON w.id = e.work_id AND w.type = 'game' AND w.deleted_at IS NULL
 JOIN work_store_ids i ON i.work_id = w.id
 CROSS JOIN store_games g ON g.user_id = e.user_id AND g.service = i.service AND g.game_id = i.game_id
-WHERE e.deleted_at IS NULL AND g.gone_at IS NULL AND NOT g.igdb_picked AND NOT EXISTS (
+WHERE e.deleted_at IS NULL AND NOT g.igdb_picked AND NOT EXISTS (
     SELECT 1 FROM work_store_ids si JOIN works sw ON sw.id = si.work_id AND sw.deleted_at IS NULL
     JOIN library_entries se ON se.work_id = sw.id AND se.user_id = e.user_id AND se.deleted_at IS NULL
     WHERE se.id < e.id AND si.service = g.service AND si.game_id = g.game_id)
 UNION ALL
-SELECT e.user_id, e.id, g.service, g.game_id, g.minutes, g.last_played
+SELECT e.user_id, e.id, g.service, g.game_id, g.minutes, g.last_played, g.gone_at
 FROM library_entries e
 JOIN works w ON w.id = e.work_id AND w.type = 'game' AND w.deleted_at IS NULL
 JOIN store_games g ON g.user_id = e.user_id AND g.igdb_id = CAST(w.external_ids ->> '$.igdb' AS INTEGER)
-WHERE e.deleted_at IS NULL AND g.gone_at IS NULL AND (g.igdb_picked OR NOT EXISTS (
+WHERE e.deleted_at IS NULL AND (g.igdb_picked OR NOT EXISTS (
     SELECT 1 FROM work_store_ids si JOIN works sw ON sw.id = si.work_id AND sw.deleted_at IS NULL
     JOIN library_entries se ON se.work_id = sw.id AND se.user_id = e.user_id AND se.deleted_at IS NULL
     WHERE si.service = g.service AND si.game_id = g.game_id))
@@ -100,6 +101,9 @@ WHERE e.deleted_at IS NULL AND g.gone_at IS NULL AND (g.igdb_picked OR NOT EXIST
     SELECT 1 FROM works sw JOIN library_entries se ON se.work_id = sw.id AND se.user_id = e.user_id AND se.deleted_at IS NULL
     WHERE se.id < e.id AND sw.type = 'game' AND sw.deleted_at IS NULL AND sw.external_ids ->> '$.igdb' IS NOT NULL
       AND CAST(sw.external_ids ->> '$.igdb' AS INTEGER) = g.igdb_id);
+
+CREATE VIEW v_store_games AS
+SELECT user_id, entry_id, service, game_id, minutes, last_played FROM v_store_copies WHERE gone_at IS NULL;
 
 -- v_owned as 0046 has it, with those stores as a second sync branch. A
 -- list no connected account reads again (a file's) has only the user to

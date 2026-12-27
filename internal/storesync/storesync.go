@@ -159,9 +159,10 @@ var ErrService = errors.New("no such store to connect")
 
 // Connect signs the user in to a store with what they typed or pasted, in
 // place of any account there, and queues its first sync. ErrInput: it
-// isn't what the store needs, or was refused; any other error: the store
-// isn't answering. Neither saves anything; should queuing the sync fail,
-// the account stays, for the next scheduled one.
+// isn't what the store needs, or was refused; ErrService: there's no such
+// store. Any other error is the store's, which isn't answering, or
+// Butaca's own in saving the account or queuing the sync; only after the
+// last does the account stay, for the next scheduled one.
 func (s *Syncer) Connect(ctx context.Context, userID int64, service, input string) error {
 	a := s.account(service)
 	if a == nil {

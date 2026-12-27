@@ -131,10 +131,7 @@ func storeGamesFollow(ctx context.Context, tx *sql.Tx, entryID, workID int64) er
 func storeGamesFollowSQL(entry, work string) string {
 	return `UPDATE store_games SET matched_at = ` + nowSQL + `, igdb_cover = iif(igdb_id IS w.igdb, igdb_cover, NULL), igdb_id = w.igdb, igdb_picked = 1
 		FROM (SELECT CAST(external_ids ->> '$.igdb' AS INTEGER) AS igdb FROM works WHERE id = ` + work + ` AND type = 'game') AS w
-		WHERE w.igdb IS NOT NULL AND ((user_id, service, game_id) IN (SELECT user_id, service, game_id FROM v_store_games WHERE entry_id = ` + entry + `)
-			OR gone_at IS NOT NULL AND EXISTS (SELECT 1 FROM library_entries e JOIN works o ON o.id = e.work_id
-				WHERE e.id = ` + entry + ` AND e.user_id = store_games.user_id AND (store_games.igdb_id = CAST(o.external_ids ->> '$.igdb' AS INTEGER)
-					OR NOT igdb_picked AND EXISTS (SELECT 1 FROM work_store_ids i WHERE i.work_id = o.id AND i.service = store_games.service AND i.game_id = store_games.game_id))))`
+		WHERE w.igdb IS NOT NULL AND (user_id, service, game_id) IN (SELECT user_id, service, game_id FROM v_store_copies WHERE entry_id = ` + entry + `)`
 }
 
 // rematchCustom makes the user's custom work old, the work of their

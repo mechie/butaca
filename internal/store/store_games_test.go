@@ -874,9 +874,45 @@ func TestRematchMovesGoneStoreGame(t *testing.T) {
 			if on := ownedText(t, s, u, e); on != "gog s" {
 				t.Errorf("back, owned on %q", on)
 			}
+
+			// Leaving between the two is the same.
+			from = must[int64](t)(s.LastChange(ctx, u, e))
+			must[Rematched](t)(s.RematchEntry(ctx, u, e, game(7002)))
+			listed(u, false)
+			listed(other, false)
+			check(t, s.UndoChanges(ctx, u, e, from+1, must[int64](t)(s.LastChange(ctx, u, e))))
+			is("left, undone", 7001)
+			listed(u, true)
+			if on := ownedText(t, s, u, e); on != "gog s" {
+				t.Errorf("left and back, owned on %q", on)
+			}
 			if g := asked(t, s, u, "gog", "g2"); g.IGDBID != 0 {
 				t.Errorf("another game is IGDB's %d", g.IGDBID)
 			}
 		})
+	}
+}
+
+// A copy that left the account and is another entry's by its store ID
+// stays that one's.
+func TestRematchLeavesAnothersGoneStoreGame(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	game := func(id int) CatalogWork {
+		return CatalogWork{Type: "game", Title: "Fog Lamp", Source: "igdb", ExternalIDs: map[string]any{"igdb": id}}
+	}
+	list := []StoreOwned{{ID: "g1", Name: "Fog Lamp"}}
+	check(t, s.ConnectStore(ctx, u, "gog", "", "k"))
+	check(t, s.SaveStoreGames(ctx, u, "gog", "k", list, storeAt))
+	matchAs(t, s, u, "gog", map[string]int64{"g1": 7001})
+	a := must[Added](t)(s.AddFromCatalog(ctx, u, game(7001), false)).EntryID
+	b := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Fog Lamp GOTY", ExternalIDs: map[string]any{"gog": "g1"}}))
+	check(t, s.SaveStoreGames(ctx, u, "gog", "k", nil, storeAt))
+	must[Rematched](t)(s.RematchEntry(ctx, u, a, game(7003)))
+	check(t, s.SaveStoreGames(ctx, u, "gog", "k", list, storeAt))
+	if on, other := ownedText(t, s, u, b), ownedText(t, s, u, a); on != "gog s" || other != "" {
+		t.Errorf("the one naming it is owned on %q, the one moved on %q", on, other)
 	}
 }
