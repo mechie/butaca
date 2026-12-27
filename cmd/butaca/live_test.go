@@ -33,6 +33,7 @@ import (
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
 	"github.com/mechie/butaca/internal/provider/igdb"
+	"github.com/mechie/butaca/internal/provider/itch"
 	"github.com/mechie/butaca/internal/provider/registry"
 	"github.com/mechie/butaca/internal/provider/steam"
 	"github.com/mechie/butaca/internal/provider/tmdb"
@@ -328,6 +329,18 @@ func TestLiveIGDBStores(t *testing.T) {
 	covers, err := m.Covers(ctx, []int64{1942})
 	if err != nil || !strings.HasPrefix(covers[1942].CoverURL, "https://images.igdb.com/") {
 		t.Errorf("covers %v, %v", covers, err)
+	}
+}
+
+// TestLiveItch checks that itch.io still refuses a token and a sign-in as
+// the client expects; what it answers good ones takes an account.
+func TestLiveItch(t *testing.T) {
+	a := itch.New(provider.NewClient("itch", userAgent(), itch.Limits, nil, slog.New(slog.DiscardHandler)))
+	if _, err := a.Games(t.Context(), strings.Repeat("notoken", 6), nil); !errors.Is(err, storesync.ErrSignedOut) {
+		t.Errorf("an invented token: %v", err)
+	}
+	if _, err := a.SignedIn(t.Context(), "nocode", strings.Repeat("v", 43)); !errors.Is(err, storesync.ErrInput) {
+		t.Errorf("an invented sign-in: %v", err)
 	}
 }
 

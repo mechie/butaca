@@ -1,0 +1,122 @@
+{
+ "page": 1,
+ "per_page": 500,
+ "owned_keys": [
+  {
+   "id": 7009,
+   "game_id": 880001,
+   "purchase_id": 12009,
+   "downloads": 0,
+   "created_at": "2026-05-04T10:20:30.000000000Z",
+   "updated_at": "2026-05-04T10:20:30.000000000Z",
+   "game": {
+    "id": 880001,
+    "title": " Lantern Drift ",
+    "url": "https://studio-example.itch.io/g880001",
+    "cover_url": "https://img.itch.zone/invented/880001.png",
+    "type": "default",
+    "classification": "game",
+    "min_price": 500,
+    "traits": [
+     "p_windows"
+    ],
+    "created_at": "2025-01-02T03:04:05.000000000Z",
+    "published_at": "2025-02-03T04:05:06.000000000Z",
+    "user": {
+     "id": 990100,
+     "username": "studio-example",
+     "display_name": "Studio Example",
+     "url": "https://studio-example.itch.io",
+     "cover_url": "https://img.itch.zone/invented/studio.png"
+    }
+   }
+  },
+  {
+   "id": 7008,
+   "game_id": 880002,
+   "purchase_id": 12008,
+   "downloads": 0,
+   "created_at": "2026-05-04T10:20:30.000000000Z",
+   "updated_at": "2026-05-04T10:20:30.000000000Z",
+   "game": {
+    "id": 880002,
+    "title": "Tiny Dungeon Tiles",
+    "url": "https://studio-example.itch.io/g880002",
+    "cover_url": "https://img.itch.zone/invented/880002.png",
+    "type": "default",
+    "classification": "assets",
+    "min_price": 500,
+    "traits": [
+     "p_windows"
+    ],
+    "created_at": "2025-01-02T03:04:05.000000000Z",
+    "published_at": "2025-02-03T04:05:06.000000000Z",
+    "user": {
+     "id": 990100,
+     "username": "studio-example",
+     "display_name": "Studio Example",
+     "url": "https://studio-example.itch.io",
+     "cover_url": "https://img.itch.zone/invented/studio.png"
+    }
+   }
+  },
+  {
+   "id": 7007,
+   "game_id": 880003,
+   "purchase_id": 12007,
+   "downloads": 0,
+   "created_at": "2026-05-04T10:20:30.000000000Z",
+   "updated_at": "2026-05-04T10:20:30.000000000Z",
+   "game": {
+    "id": 880003,
+    "title": "Lantern Drift Soundtrack",
+    "url": "https://studio-example.itch.io/g880003",
+    "cover_url": "https://img.itch.zone/invented/880003.png",
+    "type": "default",
+    "classification": "soundtrack",
+    "min_price": 500,
+    "traits": [
+     "p_windows"
+    ],
+    "created_at": "2025-01-02T03:04:05.000000000Z",
+    "published_at": "2025-02-03T04:05:06.000000000Z",
+    "user": {
+     "id": 990100,
+     "username": "studio-example",
+     "display_name": "Studio Example",
+     "url": "https://studio-example.itch.io",
+     "cover_url": "https://img.itch.zone/invented/studio.png"
+    }
+   }
+  },
+  {
+   "id": 7006,
+   "game_id": 880004,
+   "purchase_id": null,
+   "downloads": 0,
+   "created_at": "2026-05-04T10:20:30.000000000Z",
+   "updated_at": "2026-05-04T10:20:30.000000000Z",
+   "game": {
+    "id": 880004,
+    "title": "Moth & Ember",
+    "url": "https://studio-example.itch.io/g880004",
+    "cover_url": "https://img.itch.zone/invented/880004.gif",
+    "type": "default",
+    "classification": "game",
+    "min_price": 500,
+    "traits": [
+     "p_windows"
+    ],
+    "created_at": "2025-01-02T03:04:05.000000000Z",
+    "published_at": "2025-02-03T04:05:06.000000000Z",
+    "user": {
+     "id": 990100,
+     "username": "studio-example",
+     "display_name": "Studio Example",
+     "url": "https://studio-example.itch.io",
+     "cover_url": "https://img.itch.zone/invented/studio.png"
+    }
+   }
+  }
+ ]
+}
