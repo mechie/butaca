@@ -1285,8 +1285,8 @@ A store that signs users in sends them back to one registered address,
 but every Butaca has its own, often only reachable on a tailnet.
 - **`/landing/connect/` on the project's site passes the answer on**: the Butaca
   sends the browser there first, the page asks whether that Butaca is the
-  user's, and remembers its address in that browser until the store's
-  answer comes. The store never needs to reach the Butaca.
+  user's, and remembers its address in that browser for the answer. It's
+  good for an hour, and cleared on the next visit after that. The store never needs to reach the Butaca.
 - **What passes through is worth nothing alone**: the code needs the PKCE
   verifier, which stays on the Butaca, and the address travels after the
   `#`, which no server is sent.

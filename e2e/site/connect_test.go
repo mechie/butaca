@@ -75,6 +75,9 @@ func TestConnect(t *testing.T) {
 		localStorage.setItem("butaca-connect:bad", "{"); return true })()`)
 	run(t, ctx, "an answer that took too long", chromedp.Navigate(srv.URL+"/landing/connect/?code=c0de&state=old"))
 	waitFor(t, ctx, "run out", visible("lost"))
+	if left := eval[string](t, ctx, `Object.keys(localStorage).join()`); left != "butaca-connect:tab" {
+		t.Errorf("sign-ins left: %q", left)
+	}
 	leave()
 
 	run(t, ctx, "start", chromedp.Navigate(start("https://butaca.example:8443/ignored?x=1")))
@@ -116,7 +119,7 @@ func TestConnect(t *testing.T) {
 	}
 
 	// What isn't a Butaca's address, or isn't all there.
-	for _, bad := range []string{"javascript:alert(1)", "data:text/html,x", "butaca.example", ""} {
+	for _, bad := range []string{"javascript:alert(1)", "data:text/html,x", "butaca.example", "ftp://butaca.example", ""} {
 		leave()
 		run(t, ctx, "start for "+bad, chromedp.Navigate(start(bad)))
 		waitFor(t, ctx, "refused "+bad, visible("lost"))
@@ -139,9 +142,11 @@ func TestConnect(t *testing.T) {
 	run(t, ctx, "continue", chromedp.Click(chromedp.CSS(".connect:not([hidden]) [data-continue]")))
 	waitFor(t, ctx, "why it can't", visible("blocked"))
 
-	run(t, ctx, "a page around it", chromedp.Navigate(srv.URL+"/ca.html"))
-	eval[bool](t, ctx, `(() => { const f = document.createElement("iframe"); f.id = "around"; f.src = "`+start("https://butaca.example:8443")+`"; document.body.append(f); return true })()`)
-	waitFor(t, ctx, "refused in a frame", `!!document.querySelector("#around").contentDocument.querySelector('.connect:not([hidden]) [data-step="lost"]:not([hidden])')`)
+	for _, src := range []string{start("https://butaca.example:8443"), "/landing/connect/?code=c0de&state=tab"} {
+		run(t, ctx, "a page around "+src, chromedp.Navigate(srv.URL+"/ca.html"))
+		eval[bool](t, ctx, `(() => { const f = document.createElement("iframe"); f.id = "around"; f.src = "`+src+`"; document.body.append(f); return true })()`)
+		waitFor(t, ctx, "refused in a frame", `!!document.querySelector("#around").contentDocument.querySelector('.connect:not([hidden]) [data-step="lost"]:not([hidden])')`)
+	}
 
 	// The demo's worker leaves it to the site.
 	run(t, ctx, "the demo's page", chromedp.Navigate(srv.URL+"/ca.html"))

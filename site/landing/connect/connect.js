@@ -32,9 +32,12 @@
     }
   };
   const keep = (state, start) => {
-    Object.keys(localStorage).filter((key) => key.startsWith(KEY) && !read(key)).forEach((key) => localStorage.removeItem(key));
     localStorage.setItem(KEY + state, JSON.stringify({ ...start, at: Date.now() }));
   };
+  // Those that ran out go on the next visit, whatever it's for.
+  try {
+    Object.keys(localStorage).filter((key) => key.startsWith(KEY) && !read(key)).forEach((key) => localStorage.removeItem(key));
+  } catch {}
 
   // butaca is the address given, if a Butaca can be there.
   const butaca = (address) => {
@@ -60,6 +63,10 @@
 
   addEventListener("hashchange", () => location.reload());
 
+  // Framed, another site could have its own address approved by a tap
+  // meant for something else.
+  if (window.top !== window) return show("lost");
+
   if (answer.has("state")) {
     const start = read(KEY + answer.get("state"));
     const service = SERVICES[start?.service];
@@ -81,9 +88,7 @@
   const service = Object.hasOwn(SERVICES, asked.get("service")) ? SERVICES[asked.get("service")] : null;
   const to = butaca(asked.get("to"));
   const sent = ["client_id", "state", "code_challenge"];
-  // Framed, another site could have its own address approved by a tap
-  // meant for something else.
-  if (!service || !to || !sent.every((name) => asked.get(name)) || window.top !== window) return show("lost");
+  if (!service || !to || !sent.every((name) => asked.get(name))) return show("lost");
 
   const ask = show("ask");
   ask.querySelector("[data-host]").textContent = to.host;
