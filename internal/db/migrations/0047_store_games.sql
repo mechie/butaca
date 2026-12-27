@@ -11,6 +11,8 @@ CREATE TABLE store_accounts (
     service       TEXT NOT NULL CHECK (service <> ''), -- a key of store.Services
     name          TEXT NOT NULL DEFAULT '', -- the account's, for Settings
     secret        TEXT CHECK (secret <> ''), -- NULL: its games were brought in a file
+    -- What read-only connections see of the secret, which they can't read.
+    connected     INTEGER NOT NULL GENERATED ALWAYS AS (secret IS NOT NULL) STORED,
     signed_out_at TEXT, -- when the store stopped taking the secret; NULL: it does
     synced_at     TEXT, -- when its list was last read whole, or a file brought; NULL: never
     PRIMARY KEY (user_id, service)
@@ -110,7 +112,7 @@ UNION ALL
 SELECT g.user_id, g.entry_id, g.service, 'sync', NULL
 FROM v_store_games g
 WHERE NOT EXISTS (SELECT 1 FROM entry_owned o WHERE o.entry_id = g.entry_id AND o.service = g.service AND o.state = 'not_owned')
-   OR EXISTS (SELECT 1 FROM store_accounts a WHERE a.user_id = g.user_id AND a.service = g.service AND a.secret IS NOT NULL)
+   OR EXISTS (SELECT 1 FROM store_accounts a WHERE a.user_id = g.user_id AND a.service = g.service AND a.connected)
 UNION ALL
 SELECT p.user_id, p.entry_id, p.service, 'pass', CASE WHEN p.service = 'physical' THEN p.platform END
 FROM v_passes p

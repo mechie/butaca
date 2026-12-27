@@ -262,6 +262,10 @@ func TestImportRoundTrip(t *testing.T) {
 				game != `Portal Two["a","b"]722026-10-02T00:00:00Z` {
 				t.Errorf("store game %q, %v", game, err)
 			}
+			var account string
+			if err := dst.QueryRowContext(t.Context(), `SELECT service || name || connected || (synced_at IS NOT NULL) FROM store_accounts WHERE user_id = ?`, user).Scan(&account); err != nil || account != "gog01" {
+				t.Errorf("store account %q, %v", account, err)
+			}
 			// What the export doesn't carry is left for the server to fetch.
 			var covers, photos, synced, steam, createdBy int
 			dst.QueryRowContext(t.Context(), `SELECT

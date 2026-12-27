@@ -736,6 +736,10 @@ Stats and Wrapped count the time on a year's games the same way
   what's no longer listed, down to nothing, and a failed one changes
   nothing. An import only adds, as Battle.net's games are on two pages;
   the user can untick any, which later imports leave so.
+- **No read-only connection can read a secret** (`readOnlyAuthorizer`), so
+  no assistant with SQL ends up with one.
+- **Games in an export come back as if brought in a file**, since how to
+  sign in isn't in it: they can be removed, or the account connected.
 - **Disconnecting drops the secret and the games**, from Owned on and the
   inbox: nothing would keep them right. What was ignored is remembered.
   An account with another name starts afresh.
@@ -748,7 +752,9 @@ Stats and Wrapped count the time on a year's games the same way
   game they don't; an unmatched one can still be added. On itch.io, where
   anyone publishes, only the ID counts. An edition is its base game.
 - **The same game on several stores is one untracked game**: by IGDB game,
-  or by title when IGDB has none. Ignoring it ignores it everywhere, on
+  or by title when IGDB has none. Steam's apps keep IGDB's editions, as
+  they always did, so an edition on both shows twice: joining by title
+  would make one of any two games called the same. Ignoring it ignores it everywhere, on
   stores connected later too. Two Steam apps stay two, as before.
 - **Games owned only in a bundle count as owned but aren't offered**: a
   charity bundle has a thousand nobody chose.

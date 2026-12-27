@@ -103,7 +103,7 @@ type State struct {
 	Pending   bool      // not done yet (maybe waiting to retry)
 	Waiting   bool      // pending, not tried yet and not due yet
 	Failed    bool      // gave up
-	LastError string    // the latest attempt's error, if it failed
+	LastError string    // the latest attempt's error, if it failed; Waiting, the job before's
 	Succeeded time.Time // when one last did; zero: never
 }
 
@@ -111,7 +111,8 @@ type State struct {
 // is false if there is none.
 func (q *Queue) Latest(ctx context.Context, kind, key string) (st State, ok bool, err error) {
 	var succeeded string
-	err = q.DB.QueryRowContext(ctx, `SELECT done_at IS NULL, done_at IS NULL AND attempts = 0 AND run_after > ?3, failed, coalesce(last_error, ''),
+	err = q.DB.QueryRowContext(ctx, `SELECT done_at IS NULL, done_at IS NULL AND attempts = 0 AND run_after > ?3, failed,
+			coalesce(iif(done_at IS NULL AND attempts = 0 AND run_after > ?3, (SELECT p.last_error FROM jobs p WHERE p.kind = ?1 AND p.key = ?2 AND p.id < jobs.id ORDER BY p.id DESC LIMIT 1), last_error), ''),
 			coalesce((SELECT max(done_at) FROM jobs WHERE kind = ?1 AND key = ?2 AND NOT failed), '')
 		FROM jobs WHERE kind = ?1 AND key = ?2 ORDER BY id DESC LIMIT 1`, kind, key, db.Time(q.now())).Scan(&st.Pending, &st.Waiting, &st.Failed, &st.LastError, &succeeded)
 	if errors.Is(err, sql.ErrNoRows) {

@@ -390,4 +390,16 @@ func TestLatestWaiting(t *testing.T) {
 		t.Fatal(err)
 	}
 	want("asked for again", false, "")
+
+	// Given up on, that's still how it went while the next one waits.
+	r.MaxAttempts = 1
+	if _, err := r.RunOne(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Enqueue(ctx, "k", "a", nil, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	want("scheduled after a failure", true, "no luck")
+	*now = now.Add(time.Minute)
+	want("due after a failure", false, "")
 }

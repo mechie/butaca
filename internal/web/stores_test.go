@@ -259,6 +259,29 @@ func TestStoreImport(t *testing.T) {
 	contains(t, "removed", c.storeRow("battlenet"), ">Import<")
 }
 
+// Games that came in an export, without the account they're from, can be
+// removed, or the account connected.
+func TestStoreImportedAccount(t *testing.T) {
+	t.Parallel()
+	d := dbtest.Migrated(t)
+	c := newApp(t, d, func(cfg *Config) {
+		cfg.Stores = &storesync.Syncer{Store: &store.Store{DB: cfg.DB}, Shared: &store.Shared{DB: cfg.DB}, Queue: &jobs.Queue{DB: cfg.DB},
+			Accounts: []storesync.Account{&fakeAccount{service: "gog"}}, Log: cfg.Log, Now: cfg.Now}
+	})
+	c.get("/settings")
+	if err := (&store.Store{DB: d}).ImportStoreGames(t.Context(), 1, "gog", []store.StoreOwned{{ID: "1", Name: "Vesper Rail"}}, time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	const path = "/settings/stores/gog"
+	page := c.get(path)
+	contains(t, "before", page, "Imported 24 Oct 2026", `name="input"`, path+"/disconnect", "1 not in your library")
+	lacks(t, "before", page, path+"/sync")
+	c.post(path, form("input", "s3cret-key"))
+	page = c.get(path)
+	contains(t, "connected", page, "moss_lantern", path+"/disconnect")
+	lacks(t, "connected", page, `name="input"`)
+}
+
 func TestStoreUnknown(t *testing.T) {
 	t.Parallel()
 	c, _, _, _ := newStoresClient(t)

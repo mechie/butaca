@@ -17,7 +17,7 @@ type StoreAccount struct {
 	Synced    time.Time // when its list was last read whole, or a file brought; zero: never
 }
 
-const storeAccountCols = `service, name, secret IS NOT NULL, secret IS NOT NULL AND signed_out_at IS NOT NULL, coalesce(synced_at, '')`
+const storeAccountCols = `service, name, connected, connected AND signed_out_at IS NOT NULL, coalesce(synced_at, '')`
 
 func scanStoreAccount(r scanner) (StoreAccount, error) {
 	var a StoreAccount
@@ -47,7 +47,7 @@ func (s *Store) StoreAccount(ctx context.Context, userID int64, service string) 
 // alone. ErrNotFound: none is connected.
 func (s *Store) StoreSecret(ctx context.Context, userID int64, service string) (string, error) {
 	var secret string
-	err := s.q(ctx).QueryRowContext(ctx, `SELECT secret FROM store_accounts WHERE user_id = ? AND service = ? AND secret IS NOT NULL`, userID, service).Scan(&secret)
+	err := s.q(ctx).QueryRowContext(ctx, `SELECT secret FROM store_accounts WHERE user_id = ? AND service = ? AND connected`, userID, service).Scan(&secret)
 	return secret, notFound(err)
 }
 
@@ -125,7 +125,7 @@ func (s *Shared) StoresToSync(ctx context.Context, before time.Time) ([]UserStor
 	return queryList(ctx, s.q(ctx), func(r scanner) (UserStore, error) {
 		var u UserStore
 		return u, r.Scan(&u.UserID, &u.Service)
-	}, `SELECT user_id, service FROM store_accounts WHERE secret IS NOT NULL AND signed_out_at IS NULL
+	}, `SELECT user_id, service FROM store_accounts WHERE connected AND signed_out_at IS NULL
 		AND (synced_at IS NULL OR synced_at < ?) ORDER BY user_id, service`, ts(before))
 }
 

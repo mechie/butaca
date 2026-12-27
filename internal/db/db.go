@@ -122,11 +122,17 @@ var sideEffectPragmas = map[string]bool{
 	"wal_checkpoint":     true,
 }
 
-// readOnlyAuthorizer allows reading tables, calling functions and read-only
+// readOnlyAuthorizer allows reading tables (but what users sign in to
+// stores with, which works elsewhere), calling functions and read-only
 // pragmas, and denies everything else (writes, DDL, ATTACH/DETACH, ...).
 func readOnlyAuthorizer(action sqlite3.AuthorizerActionCode, name3rd, name4th, _, _ string) sqlite3.AuthorizerReturnCode {
 	switch action {
-	case sqlite3.AUTH_SELECT, sqlite3.AUTH_READ, sqlite3.AUTH_FUNCTION,
+	case sqlite3.AUTH_READ:
+		if name3rd == "store_accounts" && name4th == "secret" {
+			return sqlite3.AUTH_DENY
+		}
+		return sqlite3.AUTH_OK
+	case sqlite3.AUTH_SELECT, sqlite3.AUTH_FUNCTION,
 		sqlite3.AUTH_RECURSIVE, sqlite3.AUTH_TRANSACTION, sqlite3.AUTH_SAVEPOINT:
 		return sqlite3.AUTH_OK
 	case sqlite3.AUTH_PRAGMA:

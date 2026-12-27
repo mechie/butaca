@@ -24,6 +24,15 @@ func mergeWork(ctx context.Context, tx *sql.Tx, into, from int64) error {
 // over, or, if the user has one for both, everything hanging off it moves
 // into the other; collections that held from hold into.
 func mergeWorks(ctx context.Context, tx *sql.Tx, into, from int64) error {
+	// The store IDs a custom game goes by stay with it: its users' copies
+	// are from now on of into's IGDB game.
+	if _, err := tx.ExecContext(ctx, `UPDATE store_games SET matched_at = `+nowSQL+`, igdb_cover = NULL,
+			igdb_id = (SELECT CAST(external_ids ->> '$.igdb' AS INTEGER) FROM works WHERE id = ?1)
+		WHERE (service, game_id) IN (SELECT service, game_id FROM work_store_ids WHERE work_id = ?2)
+			AND user_id IN (SELECT user_id FROM library_entries WHERE work_id = ?2 AND deleted_at IS NULL)
+			AND EXISTS (SELECT 1 FROM works WHERE id = ?1 AND type = 'game' AND external_ids ->> '$.igdb' IS NOT NULL)`, into, from); err != nil {
+		return err
+	}
 	type entry struct{ id, user, other int64 }
 	entries, err := queryList(ctx, tx, func(r scanner) (entry, error) {
 		var e entry

@@ -594,6 +594,15 @@ func TestUntrackedCopies(t *testing.T) {
 	is("beside one still there", "Fog Lamp Gold steam+gog 100 played")
 	check(t, s.SaveSteamGames(ctx, u, []SteamOwned{{AppID: 4, Name: "Kite"}}, storeAt.Add(2*time.Hour)))
 	is("alone", "Fog Lamp Gold gog 100 ignored\nKite steam 0 unplayed")
+	for _, g := range must[[]UntrackedGame](t)(s.UntrackedGames(ctx, u, "")) {
+		if f := must[UntrackedGame](t)(s.UntrackedGame(ctx, u, g.ID, g.AppID)); f.Name != g.Name {
+			t.Errorf("%s is found as %s", g.Name, f.Name)
+		}
+		if g.Ignored {
+			check(t, s.SetUntrackedIgnored(ctx, u, g.ID, g.AppID, false))
+		}
+	}
+	is("brought back", "Fog Lamp Gold gog 100 played\nKite steam 0 unplayed")
 	check(t, s.SetSteamID(ctx, u, ""))
 	is("without Steam", "Fog Lamp Gold gog 100 played")
 
@@ -672,5 +681,35 @@ func TestPlayAddsUpAStoresCopies(t *testing.T) {
 		{Service: "gog", Minutes: 100}, {Service: "steam", Minutes: 60}, {Service: "steam", Minutes: 60, LastPlayed: storeAt}}}
 	if p := g.Play(); p != (StorePlay{Service: "steam", Hours: 2, LastPlayed: storeAt}) {
 		t.Errorf("play %+v", p)
+	}
+}
+
+// A custom game made of a store's stays owned there once it's matched to a
+// work the catalog already has.
+func TestRematchKeepsStoreGame(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u, other := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
+	for _, id := range []int64{u, other} {
+		check(t, s.ConnectStore(ctx, id, "gog", "", "k"))
+		check(t, s.SaveStoreGames(ctx, id, "gog", "k", []StoreOwned{{ID: "g1", Name: "Fog Lamp GOTY"}}, storeAt))
+	}
+	matchAs(t, s, u, "gog", map[string]int64{"g1": 0})
+	lamp := CatalogWork{Type: "game", Title: "Fog Lamp", Source: "igdb", ExternalIDs: map[string]any{"igdb": 7001}}
+	must[Added](t)(s.AddFromCatalog(ctx, other, lamp, false))
+	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Fog Lamp GOTY", ExternalIDs: map[string]any{"gog": "g1"}}))
+	must[Rematched](t)(s.RematchEntry(ctx, u, e, lamp))
+	if g := asked(t, s, u, "gog", "g1"); g.IGDBID != 7001 {
+		t.Errorf("GOG's game is IGDB's %d", g.IGDBID)
+	}
+	if g := asked(t, s, other, "gog", "g1"); g.IGDBID != 0 {
+		t.Errorf("another user's is IGDB's %d", g.IGDBID)
+	}
+	if l := libraryText(t, s, u, ""); l != "" {
+		t.Errorf("untracked again: %s", l)
+	}
+	if o := must[map[int64][]Owned](t)(s.OwnedOf(ctx, u, []int64{e})); len(o[e]) != 1 || o[e][0].Service != "gog" {
+		t.Errorf("owned %+v", o)
 	}
 }

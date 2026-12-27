@@ -262,7 +262,7 @@ func (s *server) storeData(r *http.Request, service, typed string, refused bool)
 		d.Synced, d.SignedOut = synced, signedOutText(p, service)
 	}
 	d.Again = file && state != storesync.None
-	if file || refused || state == storesync.None || state == storesync.SignedOut {
+	if file || refused || !d.Status.Account || state == storesync.SignedOut {
 		d.Form = form.fields(p, d.Name, file, typed)
 	}
 	if d.Status.Untracked > 0 {

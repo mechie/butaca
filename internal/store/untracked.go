@@ -194,7 +194,10 @@ func untracked(copies []ownedCopy) []UntrackedGame {
 			g = joins(byKey[k], c)
 		}
 		if g == nil {
-			g = &UntrackedGame{AppID: c.app, Progress: c.progress}
+			g = &UntrackedGame{}
+			if !c.gone { // or nothing would find the game by it
+				g.AppID, g.Progress = c.app, c.progress
+			}
 			groups = append(groups, g)
 			byKey[k] = append(byKey[k], g)
 		}
@@ -268,14 +271,14 @@ func (g *UntrackedGame) sum() {
 }
 
 // UntrackedGame finds a game by one of its copies: a StoreGame.ID, or a
-// Steam app (the other 0). One tracked by now has its EntryID, and that
+// Steam app (0: not by that). One tracked by now has its EntryID, and that
 // copy alone. ErrNotFound: the user doesn't own it.
 func (s *Store) UntrackedGame(ctx context.Context, userID, id, appID int64) (UntrackedGame, error) {
 	copies, err := s.ownedCopies(ctx, userID)
 	if err != nil {
 		return UntrackedGame{}, err
 	}
-	i := slices.IndexFunc(copies, func(c ownedCopy) bool { return !c.gone && c.ID == id && c.app == appID })
+	i := slices.IndexFunc(copies, func(c ownedCopy) bool { return !c.gone && (id != 0 && c.ID == id || appID != 0 && c.app == appID) })
 	if i < 0 {
 		return UntrackedGame{}, ErrNotFound
 	}

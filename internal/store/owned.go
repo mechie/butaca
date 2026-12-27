@@ -73,7 +73,7 @@ func (s *Store) OwnedOf(ctx context.Context, userID int64, entries []int64) (map
 		var x row
 		return x, r.Scan(&x.entry, &x.service, &x.via, &x.platform, &x.read)
 	}, `SELECT DISTINCT entry_id, service, via, coalesce(platform, ''),
-			service = '`+ServiceSteam+`' OR service IN (SELECT a.service FROM store_accounts a WHERE a.user_id = ?1 AND a.secret IS NOT NULL)
+			service = '`+ServiceSteam+`' OR service IN (SELECT a.service FROM store_accounts a WHERE a.user_id = ?1 AND a.connected)
 		FROM v_owned
 		WHERE user_id = ?1 AND entry_id IN (SELECT value FROM json_each(?2)) ORDER BY entry_id, via, 4`, userID, string(ids))
 	if err != nil {

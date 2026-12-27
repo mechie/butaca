@@ -458,6 +458,8 @@ func TestReadOnlyLayers(t *testing.T) {
 	}{
 		{sqlite3.AUTH_SELECT, "", "", sqlite3.AUTH_OK},
 		{sqlite3.AUTH_READ, "works", "title", sqlite3.AUTH_OK},
+		{sqlite3.AUTH_READ, "store_accounts", "connected", sqlite3.AUTH_OK},
+		{sqlite3.AUTH_READ, "store_accounts", "secret", sqlite3.AUTH_DENY},
 		{sqlite3.AUTH_PRAGMA, "user_version", "", sqlite3.AUTH_OK},
 		{sqlite3.AUTH_PRAGMA, "table_info", "works", sqlite3.AUTH_OK},
 		{sqlite3.AUTH_PRAGMA, "user_version", "5", sqlite3.AUTH_DENY},
