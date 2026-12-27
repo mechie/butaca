@@ -798,6 +798,15 @@ Stats and Wrapped count the time on a year's games the same way
   are in `research/providers.md`. Rejected: the code to type at
   epicgames.com/activate, easier on a phone, but only given to game
   consoles' clients, which would mean posing as a second app.
+- **Battle.net's games are brought by hand**: its OAuth has no list of them,
+  and its account site's needs the browser's session, which is as good as
+  the account. The user copies the two pages of JSON the site draws its own
+  list from. One has CD keys, which are never read, kept or logged.
+- **Battle.net lists what has been played there, not what was bought**, so
+  only what it proves counts. Free games are listed once played, as Steam's
+  are; trials and betas never; nor Modern Warfare (2019), which was
+  also the first Warzone's app and mostly had only that. The Call of Duty app
+  stands for Warzone, and StarCraft for the free game, Remastered or not.
 
 ### Library finds what's missing (2026-12-26)
 - **None sits next to Any** for a pass's service, platform, completion,

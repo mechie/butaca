@@ -1460,6 +1460,12 @@ var ca = map[string]string{
 	"stores.epic.hint":      "No oficial: hi entra com el llançador d'Epic",
 	"stores.epic.invalid":   "No hi ha cap codi vàlid. Obre Epic Games per tenir-ne un de nou.",
 
+	"stores.battlenet.games":   "Obre els jocs",
+	"stores.battlenet.classic": "Obre els jocs clàssics",
+	"stores.battlenet.pages":   "Enganxa-hi tot el text de les dues pàgines",
+	"stores.battlenet.hint":    "Si Battle.net et demana iniciar la sessió, torna a obrir la pàgina després.",
+	"stores.battlenet.refused": "Aquí no hi ha cap joc. Copia la pàgina sencera amb la sessió iniciada a Battle.net.",
+
 	"steam.disabled":         "Steam no està configurat en aquest servidor.",
 	"steam.id_label":         "El teu identificador de Steam",
 	"steam.id_hint":          "El teu SteamID64 (17 xifres) o l'enllaç del perfil",

@@ -61,3 +61,10 @@ func TestStoreConnectors(t *testing.T) {
 		}
 	}
 }
+
+func TestStoresRead(t *testing.T) {
+	s := storeSyncer(config{}, nil, nil, nil, nil, slog.New(slog.DiscardHandler))
+	if !s.CanImport("battlenet") {
+		t.Error("Battle.net's games can't be imported")
+	}
+}

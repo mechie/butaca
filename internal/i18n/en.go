@@ -1325,6 +1325,12 @@ var en = map[string]string{
 	"stores.epic.hint":      "Unofficial: signs in as Epic's launcher",
 	"stores.epic.invalid":   "No valid code there. Open Epic Games for a new one.",
 
+	"stores.battlenet.games":   "Open your games",
+	"stores.battlenet.classic": "Open your classic games",
+	"stores.battlenet.pages":   "Paste everything on both pages",
+	"stores.battlenet.hint":    "If Battle.net asks you to sign in, open the page again afterwards.",
+	"stores.battlenet.refused": "No games in that. Copy the whole page while signed in to Battle.net.",
+
 	"steam.disabled":         "Steam isn't set up on this server.",
 	"steam.id_label":         "Your Steam ID",
 	"steam.id_hint":          "Your SteamID64 (17 digits) or profile link",
