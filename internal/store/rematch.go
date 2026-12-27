@@ -132,18 +132,31 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 // lastEntryChangeSQL is the latest change of the entry ?1's own row.
 const lastEntryChangeSQL = `(SELECT max(id) FROM change_log WHERE table_name = 'library_entries' AND row_id = ?1)`
 
-// storeGamesGoBack puts back the games on stores that followed the entry in
-// a change of work, now undone by its latest change: those that haven't
-// changed game since. Undoing that one moves them again.
-func storeGamesGoBack(ctx context.Context, tx *sql.Tx, entryID, changeID int64) error {
+// storeGamesFollowed lists the games on stores that followed the entry in a
+// change of work, as a JSON array: those that haven't changed game since and
+// aren't another entry's by now. It's asked before the entry moves back,
+// which can make one look like another's.
+func storeGamesFollowed(ctx context.Context, tx *sql.Tx, entryID, changeID int64) (list string, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT json_group_array(g.id) FROM store_game_moves m
+		JOIN store_games g ON g.id = m.store_game_id AND g.igdb_id IS m.igdb_id
+		WHERE m.change_id = ? AND NOT EXISTS (SELECT 1 FROM v_store_copies c
+			WHERE c.user_id = g.user_id AND c.service = g.service AND c.game_id = g.game_id AND c.entry_id <> ?)`, changeID, entryID).Scan(&list)
+	return list, err
+}
+
+// storeGamesGoBack puts games as they were before a change of work, now
+// undone by the entry's latest change. Undoing that one moves them again.
+func storeGamesGoBack(ctx context.Context, tx *sql.Tx, entryID, changeID int64, games string) error {
 	if _, err := tx.ExecContext(ctx, `INSERT INTO store_game_moves (change_id, store_game_id, was_igdb_id, was_picked, igdb_id)
 		SELECT `+lastEntryChangeSQL+`, g.id, g.igdb_id, g.igdb_picked, m.was_igdb_id
-		FROM store_game_moves m JOIN store_games g ON g.id = m.store_game_id AND g.igdb_id IS m.igdb_id WHERE m.change_id = ?2`, entryID, changeID); err != nil {
+		FROM store_game_moves m JOIN store_games g ON g.id = m.store_game_id
+		WHERE m.change_id = ?2 AND g.id IN (SELECT value FROM json_each(?3))`, entryID, changeID, games); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE store_games SET matched_at = iif(m.was_igdb_id IS NULL, NULL, `+nowSQL+`),
 			igdb_cover = iif(store_games.igdb_id IS m.was_igdb_id, igdb_cover, NULL), igdb_id = m.was_igdb_id, igdb_picked = m.was_picked
-		FROM store_game_moves m WHERE m.change_id = ? AND store_games.id = m.store_game_id AND store_games.igdb_id IS m.igdb_id`, changeID)
+		FROM store_game_moves m WHERE m.change_id = ? AND store_games.id = m.store_game_id
+			AND store_games.id IN (SELECT value FROM json_each(?))`, changeID, games)
 	return err
 }
 

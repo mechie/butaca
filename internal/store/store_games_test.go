@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1029,7 +1030,7 @@ func TestUndoneRematchesPutStoreGamesBack(t *testing.T) {
 	check(t, s.SaveStoreGames(ctx, u, "gog", "k", []StoreOwned{{ID: "g4", Name: "Tin Boat"}}, storeAt))
 	matchAs(t, s, u, "gog", map[string]int64{"g4": 7006})
 	boat := must[Added](t)(s.AddFromCatalog(ctx, u, game(map[string]any{"igdb": 7008, "gog": "g4"}), false)).EntryID
-	must[Rematched](t)(s.RematchEntry(ctx, u, boat, game(map[string]any{"igdb": 7006})))
+	must[Rematched](t)(s.RematchEntry(ctx, u, boat, game(map[string]any{"igdb": 7006, "gog": "g4"})))
 	is("made the pick", "g1=7001 g2=7002 g3=7005 g4=7006!")
 	must[any](t)(s.DB.ExecContext(ctx, `UPDATE store_games SET igdb_cover = 'of 7006' WHERE game_id = 'g4'`))
 	undo(boat, last(boat))
@@ -1037,4 +1038,80 @@ func TestUndoneRematchesPutStoreGamesBack(t *testing.T) {
 	if covers("g4") != 1 {
 		t.Error("g4 lost its cover")
 	}
+	undo(boat, last(boat))
+	is("the pick again", "g1=7001 g2=7002 g3=7005 g4=7006!")
+}
+
+// Undoing a correction on a game in the Trash takes its copy back, unless
+// another entry has it by now.
+func TestUndoneRematchInTheTrash(t *testing.T) {
+	t.Parallel()
+	for name, taken := range map[string]bool{"still its own": false, "another entry's": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newStore(t)
+			ctx := t.Context()
+			u := user(t, s, "alex@example.com")
+			game := func(id int) CatalogWork {
+				return CatalogWork{Type: "game", Title: "Fog Lamp", Source: "igdb", ExternalIDs: map[string]any{"igdb": id}}
+			}
+			check(t, s.ConnectStore(ctx, u, "gog", "", "k"))
+			check(t, s.SaveStoreGames(ctx, u, "gog", "k", []StoreOwned{{ID: "g1", Name: "Fog Lamp"}}, storeAt))
+			matchAs(t, s, u, "gog", map[string]int64{"g1": 7001})
+			e := must[Added](t)(s.AddFromCatalog(ctx, u, game(7001), false)).EntryID
+			must[Rematched](t)(s.RematchEntry(ctx, u, e, game(7002)))
+			var change int64
+			check(t, s.DB.QueryRowContext(ctx, `SELECT max(id) FROM change_log WHERE table_name = 'library_entries' AND row_id = ?`, e).Scan(&change))
+			check(t, exec(s, `UPDATE library_entries SET deleted_at = '2026-01-02T00:00:00Z' WHERE id = `+strconv.FormatInt(e, 10)))
+			want := int64(7001)
+			if taken {
+				want = 7002
+				other := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Fog Lamp II"}))
+				check(t, exec(s, `UPDATE works SET external_ids = '{"igdb":7002}' WHERE id = (SELECT work_id FROM library_entries WHERE id = `+strconv.FormatInt(other, 10)+`)`))
+			}
+			check(t, s.UndoChanges(ctx, u, e, change, change))
+			if g := asked(t, s, u, "gog", "g1"); g.IGDBID != want {
+				t.Errorf("the copy is IGDB's %d, want %d", g.IGDBID, want)
+			}
+		})
+	}
+}
+
+// A copy an entry has by the store's ID alone, and another would have by
+// its IGDB game, goes with the first in a correction undone and redone.
+func TestRedoneRematchWithTwoOwners(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	game := func(ids map[string]any) CatalogWork {
+		return CatalogWork{Type: "game", Title: "Fog Lamp", Source: "igdb", ExternalIDs: ids}
+	}
+	check(t, s.ConnectStore(ctx, u, "gog", "", "k"))
+	check(t, s.SaveStoreGames(ctx, u, "gog", "k", []StoreOwned{{ID: "g1", Name: "Fog Lamp"}}, storeAt))
+	matchAs(t, s, u, "gog", map[string]int64{"g1": 7001})
+	byGame := must[Added](t)(s.AddFromCatalog(ctx, u, game(map[string]any{"igdb": 7001}), false)).EntryID
+	byID := must[Added](t)(s.AddFromCatalog(ctx, u, game(map[string]any{"igdb": 7005, "gog": "g1"}), false)).EntryID
+	is := func(what string, igdb int64) {
+		t.Helper()
+		if g := asked(t, s, u, "gog", "g1"); g.IGDBID != igdb {
+			t.Errorf("%s: IGDB's %d, want %d", what, g.IGDBID, igdb)
+		}
+		if on, other := ownedText(t, s, u, byID), ownedText(t, s, u, byGame); on != "gog s" || other != "" {
+			t.Errorf("%s: owned on %q, the other on %q", what, on, other)
+		}
+	}
+	undo := func() {
+		t.Helper()
+		var change int64
+		check(t, s.DB.QueryRowContext(ctx, `SELECT max(id) FROM change_log WHERE table_name = 'library_entries' AND row_id = ?`, byID).Scan(&change))
+		check(t, s.UndoChanges(ctx, u, byID, change, change))
+	}
+	is("at first", 7001)
+	must[Rematched](t)(s.RematchEntry(ctx, u, byID, game(map[string]any{"igdb": 7004})))
+	is("corrected", 7004)
+	undo()
+	is("undone", 7001)
+	undo()
+	is("redone", 7004)
 }

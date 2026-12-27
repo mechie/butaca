@@ -162,6 +162,13 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 		if !ok || len(fields) == 0 {
 			return changed
 		}
+		moved := slices.Contains(fields, "work_id") // only library_entries has one
+		var games string
+		if moved {
+			if games, err = storeGamesFollowed(ctx, tx, rowID, c.ID); err != nil {
+				return err
+			}
+		}
 		var sets []string
 		var args []any
 		for _, f := range fields {
@@ -175,8 +182,8 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 			// Back onto a work the user has another entry on since.
 			return invalid("undo", "error.undo_held_again")
 		}
-		if err == nil && slices.Contains(fields, "work_id") { // only library_entries has one
-			err = storeGamesGoBack(ctx, tx, rowID, c.ID)
+		if err == nil && moved {
+			err = storeGamesGoBack(ctx, tx, rowID, c.ID, games)
 		}
 		return err
 	case soft && (c.Op == "insert" || c.Op == "restore"):
