@@ -438,6 +438,20 @@ var features = []struct{ name, query string }{
 		AND c.row_id IN (SELECT row_id FROM change_log r WHERE r.id BETWEEN a.first_change AND a.last_change AND r.table_name = 'passes' AND r.op = 'insert') WHERE a.undone_at IS NULL`},
 	{"an assistant's change in an entry's history", `SELECT count(*) FROM agent_actions a JOIN change_log c ON c.id BETWEEN a.first_change AND a.last_change WHERE c.table_name = 'pass_people'`},
 	{"a Steam game in the inbox with its IGDB cover", `SELECT count(*) FROM steam_games WHERE minutes > 0 AND igdb_id = 9910010 AND cover_url <> ''`},
+	{"store accounts read, signed out and brought in a file", `SELECT count(*) = 1 AND sum(connected) >= 3 FROM (SELECT user_id, sum(secret IS NOT NULL) AS connected
+		FROM store_accounts GROUP BY user_id HAVING max(signed_out_at IS NOT NULL) AND max(secret IS NULL))`},
+	{"a game owned on another store by its account's list", `SELECT count(*) FROM v_owned WHERE via = 'sync' AND service = 'gog'`},
+	{"a game owned on another store by a file", `SELECT count(*) FROM v_owned o WHERE via = 'sync' AND service <> 'steam' AND service NOT IN (SELECT service FROM store_accounts WHERE secret IS NOT NULL)`},
+	{"a game tracked that's only in a bundle", `SELECT count(*) FROM v_store_games v JOIN store_games g USING (user_id, service, game_id) WHERE g.bundled`},
+	{"an untracked game on two stores", `SELECT count(*) FROM (SELECT 1 FROM store_games WHERE igdb_id = 9910020 GROUP BY user_id HAVING count(*) = 2)`},
+	{"an untracked game on Steam and another store", `SELECT count(*) FROM store_games g JOIN steam_games s USING (user_id, igdb_id) WHERE s.igdb_id = 9910010`},
+	{"an untracked store game with a cover", `SELECT count(*) FROM store_games WHERE igdb_cover IS NOT NULL AND (igdb_id, user_id) NOT IN (SELECT CAST(w.external_ids ->> '$.igdb' AS INTEGER), e.user_id
+		FROM works w JOIN library_entries e ON e.work_id = w.id WHERE w.external_ids ->> '$.igdb' IS NOT NULL)`},
+	{"a store game IGDB doesn't have", `SELECT count(*) FROM store_games WHERE matched_at IS NOT NULL AND igdb_id IS NULL AND NOT bundled`},
+	{"a store game IGDB wasn't asked about", `SELECT count(*) FROM store_games WHERE matched_at IS NULL`},
+	{"a store game ignored", `SELECT count(*) FROM store_games WHERE ignored_at IS NOT NULL`},
+	{"a store game never played", `SELECT count(*) FROM store_games WHERE minutes = 0 AND ignored_at IS NULL AND NOT bundled`},
+	{"an untracked game that's only in a bundle", `SELECT count(*) FROM store_games g WHERE bundled AND NOT EXISTS (SELECT 1 FROM v_store_games v WHERE v.service = g.service AND v.game_id = g.game_id)`},
 	{"a Steam game in the inbox matched, IGDB has no cover", `SELECT count(*) FROM steam_games WHERE minutes > 0 AND igdb_id IS NOT NULL AND cover_url = ''
 		AND app_id NOT IN (SELECT CAST(external_ids ->> '$.steam' AS INTEGER) FROM works WHERE external_ids ->> '$.steam' IS NOT NULL)`},
 }

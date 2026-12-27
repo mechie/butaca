@@ -77,6 +77,8 @@ var longColumns = []struct {
 	{"saved_views", "name", 60},
 	{"steam_games", "name", 160},
 	{"steam_wishlist", "name", 160},
+	{"store_games", "name", 160},
+	{"store_accounts", "name", 60},
 	{"steam_achievements", "name", 120},
 	{"steam_achievements", "description", 300},
 	{"oauth_clients", "name", 60},

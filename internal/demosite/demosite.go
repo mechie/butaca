@@ -118,6 +118,7 @@ func nameByContent(ctx context.Context, d *sql.DB, dir string) error {
 			`UPDATE people SET photo_path = ? WHERE photo_path = ?`,
 			`UPDATE steam_games SET cover_path = ? WHERE cover_path = ?`,
 			`UPDATE steam_wishlist SET cover_path = ? WHERE cover_path = ?`,
+			`UPDATE store_games SET cover_path = ? WHERE cover_path = ?`,
 			`UPDATE steam_achievements SET icon_path = ? WHERE icon_path = ?`,
 		} {
 			if _, err := d.ExecContext(ctx, q, name+".jpg", old+".jpg"); err != nil {

@@ -97,6 +97,19 @@ func (sd *seeder) covers(dir string) {
 		}
 		return err
 	})
+	sd.do("store games' covers", func() error {
+		todo, err := sd.s.StoreCoversToFetch(sd.ctx, sd.u)
+		for _, c := range todo {
+			if err != nil {
+				break
+			}
+			var name string
+			if name, err = writeCover(dir, "store "+strconv.FormatInt(c.ID, 10), igdbCover); err == nil {
+				_, err = sd.s.SetStoreCover(sd.ctx, sd.u, c, name)
+			}
+		}
+		return err
+	})
 	sd.do("wishlist covers", func() error {
 		todo, err := sd.s.SteamWishCoversToFetch(sd.ctx, sd.u, demoSteamID)
 		for _, c := range todo {
@@ -326,6 +339,7 @@ func (sd *seeder) run() {
 	sd.antennaPod()
 	sd.matches()
 	sd.steam()
+	sd.stores()
 	sd.wishlist()
 	sd.organize()
 	sd.health()
