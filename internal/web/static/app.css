@@ -773,6 +773,7 @@ section.settings > h2.label { margin: 0 0 var(--s-2) var(--s-1); }
 .store-list .row > svg.icon { width: 18px; height: 18px; color: var(--muted); }
 .store-list .status { color: inherit; }
 .button.step { align-self: flex-start; }
+.store-form + .card { margin-top: var(--s-4); }
 .links-list a, a.setting-link { display: flex; align-items: center; min-height: 52px; color: var(--fg); text-decoration: none; font-weight: 600; }
 .links-list a { border-bottom: 1px solid var(--line); }
 a.setting-link { border-top: 1px solid var(--line); }
@@ -1042,9 +1043,9 @@ main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .results .meta 
   :is(ol.backlog, ul.health, ul.owned-games) .row > .row-main { grid-column: 4 / 6; }
   :is(ol.backlog, ul.health, ul.owned-games) .row > .thumb { grid-row: 1 / span 2; align-self: start; }
   :is(ol.backlog, ul.health, ul.owned-games) .row > .trail { grid-column: 4 / 6; grid-row: 2; margin: var(--s-1) 0 0; }
-  ul.health .row { position: relative; }
-  ul.health .trail > .row-menu { position: static; }
-  ul.health .trail > .row-menu .pop { right: var(--s-3); top: calc(100% - 6px); }
+  :is(ul.health, ul.owned-games) .row { position: relative; }
+  :is(ul.health, ul.owned-games) .trail > .row-menu { position: static; }
+  :is(ul.health, ul.owned-games) .trail > .row-menu .pop { right: var(--s-3); top: calc(100% - 6px); }
 }
 .row-main > .title, .titled > .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* A title is cut before its medal. */
