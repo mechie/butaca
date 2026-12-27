@@ -1115,3 +1115,27 @@ func TestRedoneRematchWithTwoOwners(t *testing.T) {
 	undo()
 	is("redone", 7004)
 }
+
+// A list without a game's IDs for IGDB, as when the store wouldn't say,
+// keeps those it had and doesn't ask IGDB again.
+func TestStoreGamesKeepIGDBUIDs(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	check(t, s.ConnectStore(ctx, u, "epic", "", "k"))
+	for _, uids := range [][]string{{"u1"}, nil} {
+		check(t, s.SaveStoreGames(ctx, u, "epic", "k", []StoreOwned{{ID: "a", Name: "Saltpan", IGDBUIDs: uids}}, storeAt))
+		if g := asked(t, s, u, "epic", "a"); !slices.Equal(g.IGDBUIDs, []string{"u1"}) {
+			t.Errorf("listed with %q: %q", uids, g.IGDBUIDs)
+		}
+		if uids != nil {
+			matchAs(t, s, u, "epic", map[string]int64{"a": 0})
+		}
+	}
+	var asks int
+	check(t, s.DB.QueryRowContext(ctx, `SELECT count(*) FROM store_games WHERE matched_at IS NULL`).Scan(&asks))
+	if asks != 0 {
+		t.Error("IGDB is asked again")
+	}
+}

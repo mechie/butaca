@@ -88,16 +88,16 @@ func (s *Store) ImportStoreGames(ctx context.Context, userID int64, service stri
 }
 
 // addStoreGames adds the games, or brings those there up to date: playtime
-// only grows, and what IGDB doesn't know is asked about again under
-// another name or ID.
+// only grows, IDs for IGDB stay when a list comes without them, and what
+// IGDB doesn't know is asked about again under another name or ID.
 func addStoreGames(ctx context.Context, tx *sql.Tx, userID int64, service string, games []StoreOwned) error {
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO store_games (user_id, service, game_id, name, minutes, last_played, igdb_uids, store_cover, bundled, igdb_id)
 		VALUES (?1, ?2, ?3, coalesce(nullif(?4, ''), ?3), ?5, ?6, ?7, ?8, ?9, ?10)
 		ON CONFLICT (user_id, service, game_id) DO UPDATE SET name = coalesce(nullif(?4, ''), name), minutes = max(minutes, excluded.minutes),
 			last_played = coalesce(max(last_played, excluded.last_played), last_played, excluded.last_played),
-			igdb_uids = excluded.igdb_uids, store_cover = excluded.store_cover, bundled = excluded.bundled, gone_at = NULL,
+			igdb_uids = iif(excluded.igdb_uids = '[]', igdb_uids, excluded.igdb_uids), store_cover = excluded.store_cover, bundled = excluded.bundled, gone_at = NULL,
 			igdb_id = iif(igdb_picked, igdb_id, coalesce(?10, igdb_id)), igdb_cover = iif(NOT igdb_picked AND ?10 <> coalesce(igdb_id, 0), NULL, igdb_cover),
-			matched_at = iif(NOT igdb_picked AND ?10 <> coalesce(igdb_id, 0) OR igdb_id IS NULL AND (igdb_uids <> excluded.igdb_uids OR ?4 NOT IN ('', name)), NULL, matched_at)`)
+			matched_at = iif(NOT igdb_picked AND ?10 <> coalesce(igdb_id, 0) OR igdb_id IS NULL AND (excluded.igdb_uids NOT IN ('[]', igdb_uids) OR ?4 NOT IN ('', name)), NULL, matched_at)`)
 	if err != nil {
 		return err
 	}
