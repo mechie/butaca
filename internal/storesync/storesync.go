@@ -246,7 +246,7 @@ func (s *Syncer) Statuses(ctx context.Context, userID int64) ([]Status, error) {
 		return nil, err
 	}
 	counts := map[string]store.StoreCounts{}
-	if len(accounts) > 0 {
+	if len(accounts) > 0 { //nomutant:conditionals-boundary only saves counting for no one
 		if counts, err = s.Store.StoreCounts(ctx, userID); err != nil {
 			return nil, err
 		}

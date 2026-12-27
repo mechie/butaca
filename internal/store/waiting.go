@@ -93,7 +93,7 @@ func (s *Store) countWaiting(ctx context.Context, userID int64, today fuzzy.Date
 	if err != nil {
 		return w, err
 	}
-	w.Inbox += CountUntracked(games)[SteamPlayed]
+	w.Inbox = CountUntracked(games)[SteamPlayed]
 	offers, err := s.SteamPlayOffers(ctx, userID)
 	if err != nil {
 		return w, err

@@ -130,41 +130,31 @@ func (s *Store) ownedCopies(ctx context.Context, userID int64) ([]ownedCopy, err
 	if err != nil {
 		return nil, err
 	}
-	var apps []SteamGame
+	var out []ownedCopy
 	if steamID != "" {
-		if apps, err = s.steamGames(ctx, userID); err != nil {
+		apps, err := s.steamGames(ctx, userID)
+		if err != nil {
 			return nil, err
+		}
+		for _, g := range apps {
+			out = append(out, steamCopy(g))
+		}
+		past, err := queryList(ctx, s.q(ctx), scanSteamGame, `SELECT `+steamGameCols+` FROM steam_games
+			WHERE user_id = ?1 AND ignored_at IS NOT NULL AND synced_at < (SELECT max(synced_at) FROM steam_games WHERE user_id = ?1)`, userID)
+		if err != nil {
+			return nil, err
+		}
+		for _, g := range past {
+			c := steamCopy(g)
+			c.gone = true
+			out = append(out, c)
 		}
 	}
 	games, err := s.storeGames(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]ownedCopy, 0, len(apps)+len(games))
-	for _, g := range apps {
-		out = append(out, steamCopy(g))
-	}
-	if len(games) == 0 || steamID == "" {
-		return appendGames(out, games), nil
-	}
-	past, err := queryList(ctx, s.q(ctx), scanSteamGame, `SELECT `+steamGameCols+` FROM steam_games
-		WHERE user_id = ?1 AND ignored_at IS NOT NULL AND synced_at < (SELECT max(synced_at) FROM steam_games WHERE user_id = ?1)`, userID)
-	if err != nil {
-		return nil, err
-	}
-	for _, g := range past {
-		c := steamCopy(g)
-		c.gone = true
-		out = append(out, c)
-	}
-	return appendGames(out, games), nil
-}
-
-func appendGames(copies []ownedCopy, games []StoreGame) []ownedCopy {
 	for _, g := range games {
-		copies = append(copies, ownedCopy{StoreGame: g})
+		out = append(out, ownedCopy{StoreGame: g})
 	}
-	return copies
+	return out, err
 }
 
 // gameKey is what copies of a game share: its IGDB game or, when IGDB has

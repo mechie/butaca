@@ -196,6 +196,16 @@ func TestStoreAccounts(t *testing.T) {
 	if l := must[[]StoreAccount](t)(s.StoreAccounts(ctx, u)); len(l) != 2 || l[0].Service != "gog" || l[1].Service != "itch" {
 		t.Errorf("accounts %+v", l)
 	}
+	check(t, s.ImportStoreGames(ctx, other, "battlenet", []StoreOwned{{ID: "a", Name: "Saltpan"}}, storeAt))
+	check(t, s.ConnectStore(ctx, other, "epic", "robin", "e"))
+	var order []string
+	for _, a := range must[[]StoreAccount](t)(s.StoreAccounts(ctx, other)) {
+		order = append(order, a.Service)
+	}
+	if want := []string{"gog", "epic", "battlenet"}; !slices.Equal(order, want) {
+		t.Errorf("stores in the order %q, want %q", order, want)
+	}
+	check(t, s.DisconnectStore(ctx, other, "epic"))
 	due := func(want ...UserStore) {
 		t.Helper()
 		if got := must[[]UserStore](t)(shared(s).StoresToSync(ctx, storeAt)); !slices.Equal(got, want) {
@@ -320,7 +330,9 @@ func TestStoreToMatch(t *testing.T) {
 	// name, not what it does.
 	games[0].IGDBUIDs, games[1].IGDBUIDs, games[3].Name = []string{"u1"}, []string{"u2"}, "Dune Post"
 	save()
-	due("new IDs and a name", storeAt, "Dune Post", "Saltpan")
+	if l := due("new IDs and a name", storeAt, "Dune Post", "Saltpan"); len(l[0].IGDBUIDs) != 0 || !slices.Equal(l[1].IGDBUIDs, []string{"u1"}) {
+		t.Errorf("their IDs %+v", l)
+	}
 	matchAs(t, s, u, "epic", map[string]int64{"a": 7001, "d": 0})
 	matchAs(t, s, u, "epic", map[string]int64{"a": 7009, "b": 0}) // found games stay
 	games[2].IGDBID = 7033
@@ -500,6 +512,61 @@ func TestUntrackedGames(t *testing.T) {
 	// Without a Steam ID its games are left out, as in the inbox.
 	check(t, s.SetSteamID(ctx, u, ""))
 	is("without Steam", "", "Fog Lamp GOTY gog 700 played\nLighthouse gog 0 unplayed")
+}
+
+// Which of several copies counts, where IGDB has them all as one game.
+func TestUntrackedCopies(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	day := func(n int) time.Time { return storeAt.AddDate(0, 0, -n) }
+	check(t, s.SetSteamID(ctx, u, "76561190000000001"))
+	steam := func(at time.Time, apps ...SteamOwned) {
+		t.Helper()
+		check(t, s.SaveSteamGames(ctx, u, apps, at))
+		found := map[int64]SteamMatch{}
+		var ids []int64
+		for _, a := range apps {
+			found[a.AppID], ids = SteamMatch{Game: 7001}, append(ids, a.AppID)
+		}
+		check(t, s.SetSteamMatches(ctx, u, ids, found, at))
+	}
+	is := func(what, want string) {
+		t.Helper()
+		if got := libraryText(t, s, u, ""); got != want {
+			t.Errorf("%s:\n%s\nwant\n%s", what, got, want)
+		}
+	}
+	steam(storeAt, SteamOwned{AppID: 1, Name: "Fog Lamp", Minutes: 60, LastPlayed: day(9)}, SteamOwned{AppID: 2, Name: "Fog Lamp Classic", Minutes: 60, LastPlayed: day(3)})
+	check(t, s.ConnectStore(ctx, u, "gog", "", "g"))
+	gog := []StoreOwned{{ID: "g1", Name: "Fog Lamp Gold", Minutes: 100, IGDBID: 7001, LastPlayed: day(20)}, {ID: "g2", Name: "Fog Lamp Demo", Minutes: 20, IGDBID: 7001}}
+	check(t, s.SaveStoreGames(ctx, u, "gog", "g", gog, storeAt))
+	is("of two apps as played, the last played", "Fog Lamp Gold steam+gog 180 played\nFog Lamp steam 60 played")
+	g := must[UntrackedGame](t)(s.UntrackedGame(ctx, u, 0, 2))
+	if g.AppID != 2 || len(g.Copies) != 3 || g.Play() != (StorePlay{Service: "gog", Hours: 2, LastPlayed: day(20)}) {
+		t.Errorf("asked for by the first app: %+v, play %+v", g, g.Play())
+	}
+
+	// An ignored app that left the account takes no copy from one that's
+	// still there, and ignores it when alone.
+	check(t, s.SaveStoreGames(ctx, u, "gog", "g", nil, storeAt))
+	check(t, s.SetSteamIgnored(ctx, u, 1, true))
+	steam(storeAt.Add(time.Hour), SteamOwned{AppID: 3, Name: "Fog Lamp Remake"})
+	is("an app that left", "Fog Lamp Remake steam 0 unplayed")
+	check(t, s.SaveStoreGames(ctx, u, "gog", "g", gog[:1], storeAt))
+	is("beside one still there", "Fog Lamp Gold steam+gog 100 played")
+	check(t, s.SaveSteamGames(ctx, u, []SteamOwned{{AppID: 4, Name: "Kite"}}, storeAt.Add(2*time.Hour)))
+	is("alone", "Fog Lamp Gold gog 100 ignored\nKite steam 0 unplayed")
+	check(t, s.SetSteamID(ctx, u, ""))
+	is("without Steam", "Fog Lamp Gold gog 100 played")
+
+	// Two copies of a tracked game are one game tracked.
+	check(t, s.SaveStoreGames(ctx, u, "gog", "g", gog, storeAt))
+	must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Fog Lamp", ExternalIDs: map[string]any{"igdb": 7001}}))
+	if c := must[map[string]StoreCounts](t)(s.StoreCounts(ctx, u)); c["gog"] != (StoreCounts{Games: 1, Tracked: 1}) {
+		t.Errorf("counts %+v", c)
+	}
 }
 
 // A large library is read by its indexes, without statistics.

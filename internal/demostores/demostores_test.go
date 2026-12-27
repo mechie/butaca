@@ -3,6 +3,7 @@ package demostores
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/internal/storesync"
@@ -39,5 +40,13 @@ func TestConnectors(t *testing.T) {
 		if games, err := f.Read([]byte("[1]")); err != nil || len(games) != owned[f.Service()] {
 			t.Errorf("%s has %d games, %v", f.Service(), len(games), err)
 		}
+	}
+}
+
+func TestOwned(t *testing.T) {
+	now := time.Date(2026, 11, 3, 9, 30, 20, 0, time.UTC)
+	got := Store{Games: []Game{{ID: "a", Played: 2}, {ID: "b"}}}.Owned(now)
+	if len(got) != 2 || !got[0].LastPlayed.Equal(time.Date(2026, 11, 1, 9, 30, 0, 0, time.UTC)) || !got[1].LastPlayed.IsZero() {
+		t.Errorf("played two days ago and never: %+v", got)
 	}
 }

@@ -143,7 +143,7 @@ func oncePerGame(games []StoreOwned) []StoreOwned {
 // storeName is a game's name on one line, no longer than is kept.
 func storeName(name string) string {
 	name = strings.Join(strings.Fields(strings.ToValidUTF8(name, "")), " ")
-	if r := []rune(name); len(r) > maxStoreName {
+	if r := []rune(name); len(r) > maxStoreName { //nomutant:conditionals-boundary cut at its own length, a name is itself
 		name = strings.TrimSpace(string(r[:maxStoreName]))
 	}
 	return name

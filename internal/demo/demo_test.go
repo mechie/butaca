@@ -440,6 +440,7 @@ var features = []struct{ name, query string }{
 	{"a Steam game in the inbox with its IGDB cover", `SELECT count(*) FROM steam_games WHERE minutes > 0 AND igdb_id = 9910010 AND cover_url <> ''`},
 	{"store accounts read, signed out and brought in a file", `SELECT count(*) = 1 AND sum(connected) >= 3 FROM (SELECT user_id, sum(secret IS NOT NULL) AS connected
 		FROM store_accounts GROUP BY user_id HAVING max(signed_out_at IS NOT NULL) AND max(secret IS NULL))`},
+	{"a store account last read days ago", `SELECT count(*) FROM store_accounts WHERE signed_out_at IS NOT NULL AND date(synced_at) < date('now')`},
 	{"a game owned on another store by its account's list", `SELECT count(*) FROM v_owned WHERE via = 'sync' AND service = 'gog'`},
 	{"a game owned on another store by a file", `SELECT count(*) FROM v_owned o WHERE via = 'sync' AND service <> 'steam' AND service NOT IN (SELECT service FROM store_accounts WHERE secret IS NOT NULL)`},
 	{"a game tracked that's only in a bundle", `SELECT count(*) FROM v_store_games v JOIN store_games g USING (user_id, service, game_id) WHERE g.bundled`},
@@ -604,6 +605,9 @@ func TestSeedCovers(t *testing.T) {
 	}
 	if photos != len(demoPhotos) {
 		t.Errorf("%d people have photos, want %d", photos, len(demoPhotos))
+	}
+	if todo, err := s.StoreCoversToFetch(t.Context(), u); err != nil || len(todo) != 0 {
+		t.Errorf("%d store games have no stand-in, %v", len(todo), err)
 	}
 	// Wrapped's people card shows this year's three most frequent
 	// companions; one of them has a photo.

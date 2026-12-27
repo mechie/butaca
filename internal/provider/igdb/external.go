@@ -213,7 +213,7 @@ var marks = strings.NewReplacer("™", "", "®", "", "©", "")
 
 // base is the game or, for an edition, the one it's an edition of.
 func (g game) base() StoreGame {
-	if g.VersionParent != nil && g.VersionParent.ID > 0 {
+	if g.VersionParent != nil {
 		return StoreGame{ID: g.VersionParent.ID, CoverURL: g.VersionParent.coverURL()}
 	}
 	return StoreGame{ID: g.ID, CoverURL: g.coverURL()}
