@@ -100,8 +100,8 @@ func TestOwnedForm(t *testing.T) {
 	contains(t, "on Steam", page, `value="steam" checked disabled>`, "<small>From Steam</small>", `name="was" value="{&#34;platform&#34;:[&#34;&#34;]}"`)
 
 	// Refused, it stays ticked, though a browser doesn't send it.
-	w := r.req(http.MethodPost, "/entries/"+r.id(steam)+"/owned", form("store", "corner shop"))
-	contains(t, "refused", w.Body.String(), `value="steam" checked disabled>`, `value="gog">`)
+	w := r.req(http.MethodPost, "/entries/"+r.id(steam)+"/owned", form("store", "corner shop", "was", `{"store":["epic"]}`))
+	contains(t, "refused", w.Body.String(), `value="steam" checked disabled>`, `value="gog">`, `name="was" value="{&#34;store&#34;:[&#34;epic&#34;]}"`)
 
 	film, err := r.st.AddEntry(ctx, r.u, store.NewEntry{Type: "movie", Title: "Northbound"})
 	r.do(err)
@@ -416,6 +416,10 @@ func TestUndoToastAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := httptest.NewRequestWithContext(context.WithValue(ctx, reqKey{}, &reqContext{user: rig.u, printer: i18n.For("en")}), http.MethodPost, "/", nil)
+	before, err := rig.st.LastChange(ctx, u, id)
+	if err != nil {
+		t.Fatal(err)
+	}
 	other := make(chan error, 1)
 	toast, err := s.undoToast(r, id, "toast.owned", func(ctx context.Context) error {
 		saved := make(chan struct{})
@@ -431,6 +435,9 @@ func TestUndoToastAlone(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if toast.From != before+1 {
+		t.Errorf("Undo starts at change %d, want %d", toast.From, before+1)
 	}
 	if err := <-other; err != nil {
 		t.Fatal(err)
