@@ -198,7 +198,7 @@ func TestParseCode(t *testing.T) {
 		code, "  " + code + "\n", `"` + code + `"`, "“" + code + "”", code + `",`,
 		`{"redirectUrl":"https://localhost/launcher/authorized?code=ffffffffffffffffffffffffffffffff","authorizationCode":"` + code + `","exchangeCode":null,"sid":null}`,
 		"{\n  \"authorizationCode\" : \"" + code + "\"", `authorizationCode: ` + code, `“authorizationCode”:“` + code + `”`,
-		"https://localhost/launcher/authorized?code=" + code,
+		"https://localhost/launcher/authorized?code=" + code, code + strings.Repeat(" ", maxInput-len(code)),
 	} {
 		if got, ok := parseCode(in); !ok || got != code {
 			t.Errorf("parseCode(%q) = %q, %v", in, got, ok)
@@ -322,7 +322,8 @@ func TestRefusalIsForgotten(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.refusal, f.fail[tokenPath] = "", http.StatusBadRequest
-	if _, err := a.Games(t.Context(), refresh, ignore); err == nil || errors.Is(err, storesync.ErrSignedOut) {
+	var named *refusedError
+	if _, err := a.Games(t.Context(), refresh, ignore); err == nil || errors.Is(err, storesync.ErrSignedOut) || errors.As(err, &named) {
 		t.Errorf("a refusal without a name: %v", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -330,6 +331,56 @@ func TestRefusalIsForgotten(t *testing.T) {
 	a.granting <- struct{}{}
 	if _, err := a.grant(ctx, url.Values{}); !errors.Is(err, context.Canceled) {
 		t.Errorf("waiting for another grant: %v", err)
+	}
+}
+
+// Epic's own failure doesn't sign anyone out, whatever it's called.
+func TestFailureIsNoRefusal(t *testing.T) {
+	_, a := fake(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Epic-Error-Name", refreshRefused)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	a.AccountBase = srv.URL
+	if _, err := a.Games(t.Context(), refresh, ignore); err == nil || errors.Is(err, storesync.ErrSignedOut) {
+		t.Errorf("HTTP 500: %v", err)
+	}
+}
+
+func TestOwnedSkips(t *testing.T) {
+	f, a := fake(t)
+	for record, want := range map[string]int{
+		`{"namespace":"n","catalogItemId":"i","appName":"a","sandboxType":"PUBLIC"}`:  1,
+		`{"catalogItemId":"i","appName":"a"}`:                                         0,
+		`{"namespace":"ue","catalogItemId":"i","appName":"a"}`:                        0,
+		`{"namespace":"n","appName":"a"}`:                                             0,
+		`{"namespace":"n","catalogItemId":"i"}`:                                       0,
+		`{"namespace":"n","catalogItemId":"i","appName":"1"}`:                         0,
+		`{"namespace":"n","catalogItemId":"i","appName":"a","sandboxType":"PRIVATE"}`: 0,
+	} {
+		f.answer[libraryPath] = `{"responseMetadata":{},"records":[` + record + `]}`
+		if got, err := a.owned(t.Context(), session{AccessToken: access}); err != nil || len(got) != want {
+			t.Errorf("%s: %+v, %v", record, got, err)
+		}
+	}
+}
+
+func TestMissingItemsLogged(t *testing.T) {
+	for ids, want := range map[string]bool{"item-tide item-moss": false, "item-tide item-gone": true} {
+		_, a := fake(t)
+		var log strings.Builder
+		a.Client.Log = slog.New(slog.NewTextHandler(&log, nil))
+		var owned []ownedItem
+		for _, id := range strings.Fields(ids) {
+			owned = append(owned, ownedItem{item: id})
+		}
+		if _, err := a.items(t.Context(), session{AccessToken: access}, owned); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(log.String(), "missing=1"); got != want || (log.Len() > 0) != want {
+			t.Errorf("%s: logged %q", ids, log.String())
+		}
 	}
 }
 
@@ -541,6 +592,7 @@ func TestUIDs(t *testing.T) {
 		{"Kiln", true, []offer{on("a", "Kiln Gold"), on("b", "KILN™")}, []string{"b"}},
 		{"Kiln", true, []offer{off("a", "Kiln Gold")}, nil},
 		{"Kiln", true, []offer{off("a", "Kiln"), on("b", "Kiln")}, []string{"b", "a"}},
+		{"Kiln", false, []offer{off("a", "Kiln"), on("b", "Kiln")}, []string{"b", "a"}},
 		{"Potter’s Kiln", false, []offer{on("a", "Potter's  Kiln")}, []string{"a"}},
 	} {
 		if got := uids(c.name, c.alone, c.offers); !slices.Equal(got, c.want) {
