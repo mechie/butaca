@@ -162,17 +162,6 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 		if !ok || len(fields) == 0 {
 			return changed
 		}
-		if slices.Contains(fields, "work_id") { // only library_entries has one
-			var work int64
-			if err := tx.QueryRowContext(ctx, `SELECT ? ->> '$.work_id'`, before.String).Scan(&work); err != nil {
-				return err
-			}
-			// Only those that followed the move being undone, which picks
-			// their game: the entry may have found others there.
-			if _, err := tx.ExecContext(ctx, storeGamesFollowSQL(`?1`, `?2`)+` AND igdb_picked`, rowID, work); err != nil {
-				return err
-			}
-		}
 		var sets []string
 		var args []any
 		for _, f := range fields {
@@ -185,6 +174,9 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 		if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 			// Back onto a work the user has another entry on since.
 			return invalid("undo", "error.undo_held_again")
+		}
+		if err == nil && slices.Contains(fields, "work_id") { // only library_entries has one
+			err = storeGamesGoBack(ctx, tx, rowID, c.ID)
 		}
 		return err
 	case soft && (c.Op == "insert" || c.Op == "restore"):

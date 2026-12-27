@@ -44,6 +44,17 @@ CREATE TABLE store_games (
 ) STRICT;
 CREATE INDEX store_games_igdb ON store_games(user_id, igdb_id) WHERE igdb_id IS NOT NULL;
 
+-- The games that followed an entry to another work, for undoing that.
+CREATE TABLE store_game_moves (
+    change_id     INTEGER NOT NULL REFERENCES change_log(id) ON DELETE CASCADE, -- the entry's change of work
+    store_game_id INTEGER NOT NULL REFERENCES store_games(id) ON DELETE CASCADE,
+    was_igdb_id   INTEGER, -- store_games' igdb_id and igdb_picked before
+    was_picked    INTEGER NOT NULL CHECK (was_picked IN (0, 1)),
+    igdb_id       INTEGER, -- and its igdb_id after
+    PRIMARY KEY (change_id, store_game_id)
+) STRICT;
+CREATE INDEX store_game_moves_game ON store_game_moves(store_game_id);
+
 -- The store IDs in game works' external_ids, one row each, which triggers
 -- keep: an index on external_ids would need one per store. Steam's has
 -- its own (works_steam).

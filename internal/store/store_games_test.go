@@ -863,13 +863,13 @@ func TestRematchMovesGoneStoreGame(t *testing.T) {
 					t.Errorf("%s: another user's is IGDB's %d, want %d", what, g.IGDBID, theirs)
 				}
 			}
-			from := must[int64](t)(s.LastChange(ctx, u, e))
+			from, was := must[int64](t)(s.LastChange(ctx, u, e)), asked(t, s, u, "gog", "g1").IGDBID
 			listed(u, false)
 			listed(other, false)
 			must[Rematched](t)(s.RematchEntry(ctx, u, e, game(7002)))
 			is("rematched", 7002)
 			check(t, s.UndoChanges(ctx, u, e, from+1, must[int64](t)(s.LastChange(ctx, u, e))))
-			is("undone", 7001)
+			is("undone", was)
 			listed(u, true)
 			if on := ownedText(t, s, u, e); on != "gog s" {
 				t.Errorf("back, owned on %q", on)
@@ -881,7 +881,7 @@ func TestRematchMovesGoneStoreGame(t *testing.T) {
 			listed(u, false)
 			listed(other, false)
 			check(t, s.UndoChanges(ctx, u, e, from+1, must[int64](t)(s.LastChange(ctx, u, e))))
-			is("left, undone", 7001)
+			is("left, undone", was)
 			listed(u, true)
 			if on := ownedText(t, s, u, e); on != "gog s" {
 				t.Errorf("left and back, owned on %q", on)
@@ -895,7 +895,7 @@ func TestRematchMovesGoneStoreGame(t *testing.T) {
 
 // A copy that left the account and is another entry's by its store ID
 // stays that one's.
-func TestRematchLeavesAnothersGoneStoreGame(t *testing.T) {
+func TestRematchLeavesGoneStoreGameWithItsEntry(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
@@ -942,5 +942,67 @@ func TestUndoneRematchLeavesTheOtherGame(t *testing.T) {
 		if g1, g3 := asked(t, s, u, "gog", "g1").IGDBID, asked(t, s, u, "gog", "g3").IGDBID; g1 != 7001 || g3 != 7002 {
 			t.Errorf("gone %v: the one moved is IGDB's %d, the other %d", gone, g1, g3)
 		}
+	}
+}
+
+// Each correction undone puts back the copies it moved, as they were, and
+// undoing the undo moves them again.
+func TestUndoneRematchesPutStoreGamesBack(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	game := func(ids map[string]any) CatalogWork {
+		return CatalogWork{Type: "game", Title: "Fog Lamp", Source: "igdb", ExternalIDs: ids}
+	}
+	check(t, s.ConnectStore(ctx, u, "gog", "", "k"))
+	check(t, s.SaveStoreGames(ctx, u, "gog", "k", []StoreOwned{{ID: "g1", Name: "Fog Lamp"}, {ID: "g2", Name: "Fog Lamp II"}, {ID: "g3", Name: "Kite"}}, storeAt))
+	matchAs(t, s, u, "gog", map[string]int64{"g1": 7001, "g2": 7002})
+	state := func() string {
+		return strings.Join(must[[]string](t)(queryList(ctx, s.DB, scanOne[string],
+			`SELECT game_id || '=' || coalesce(igdb_id, '-') || iif(igdb_picked, '!', '') FROM store_games ORDER BY 1`)), " ")
+	}
+	last := func(e int64) (id int64) { // the entry's own, not one of its new work's
+		t.Helper()
+		check(t, s.DB.QueryRowContext(ctx, `SELECT max(id) FROM change_log WHERE table_name = 'library_entries' AND row_id = ?`, e).Scan(&id))
+		return id
+	}
+	undo := func(e, change int64) {
+		t.Helper()
+		check(t, s.UndoChanges(ctx, u, e, change, change))
+	}
+	is := func(what, want string) {
+		t.Helper()
+		if got := state(); got != want {
+			t.Errorf("%s: %s, want %s", what, got, want)
+		}
+	}
+	const before = "g1=7001 g2=7002 g3=-"
+	is("at first", before)
+	e := must[Added](t)(s.AddFromCatalog(ctx, u, game(map[string]any{"igdb": 7001}), false)).EntryID
+	must[Rematched](t)(s.RematchEntry(ctx, u, e, game(map[string]any{"igdb": 7002})))
+	first := last(e)
+	is("corrected", "g1=7002! g2=7002 g3=-")
+	must[Rematched](t)(s.RematchEntry(ctx, u, e, game(map[string]any{"igdb": 7003})))
+	is("corrected again", "g1=7003! g2=7003! g3=-")
+	undo(e, last(e))
+	is("undone", "g1=7002! g2=7002 g3=-")
+	undo(e, last(e))
+	is("redone", "g1=7003! g2=7003! g3=-")
+	undo(e, last(e))
+	undo(e, first)
+	is("both undone", before)
+
+	// A work IGDB hasn't, as an import can bring, owns its copy by the
+	// store's ID alone.
+	var kite int64
+	check(t, s.DB.QueryRowContext(ctx, `INSERT INTO works (type, title, external_ids) VALUES ('game', 'Kite', '{"steam":99,"gog":"g3"}') RETURNING id`).Scan(&kite))
+	check(t, s.DB.QueryRowContext(ctx, `INSERT INTO library_entries (user_id, work_id) VALUES (?, ?) RETURNING id`, u, kite).Scan(&kite))
+	must[Rematched](t)(s.RematchEntry(ctx, u, kite, game(map[string]any{"igdb": 7004})))
+	is("the import corrected", "g1=7001 g2=7002 g3=7004!")
+	undo(kite, last(kite))
+	is("the import undone", before)
+	if on := ownedText(t, s, u, kite); on != "gog s" {
+		t.Errorf("the import is owned on %q", on)
 	}
 }

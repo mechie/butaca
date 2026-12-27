@@ -751,8 +751,7 @@ Stats and Wrapped count the time on a year's games the same way
   one of them is listed at that store. A wrong match says the user owns a
   game they don't; an unmatched one can still be added. Fixing one from
   its entry moves the store's copy too, for good (`igdb_picked`). Undoing
-  that moves back every copy the entry then has, for good too, one that
-  was right on the other game included: too rare to record which moved. On
+  that puts back the copies it moved, as they were (`store_game_moves`). On
   itch.io, where anyone publishes, only the ID counts. An edition is its
   base game.
 - **The same game on several stores is one untracked game**: by IGDB game,

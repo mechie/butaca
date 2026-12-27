@@ -140,6 +140,8 @@ var internal = map[string]bool{
 	"steam_years": true,
 	// Sign-ins at stores: secrets.
 	"store_accounts": true,
+	// What undoing a change of work puts back: the change log isn't here.
+	"store_game_moves": true,
 	// The store IDs in works.external_ids, which triggers keep.
 	"work_store_ids": true,
 	// The genre vocabulary, which migrations write.
