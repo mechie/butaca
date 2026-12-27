@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"regexp"
 	"strings"
@@ -33,14 +34,16 @@ func (fakeGames) Fetch(_ context.Context, typ, id string) (*provider.Work, error
 		ExternalIDs: map[string]any{"igdb": int64(7010)}, Raw: []byte(`{"id":7010}`)}, nil
 }
 func (fakeGames) SteamGames(_ context.Context, apps []int64) (map[int64]igdb.SteamGame, error) {
-	return map[int64]igdb.SteamGame{10: {ID: 7010}}, nil
+	return map[int64]igdb.SteamGame{10: {ID: 7010}, 11: {ID: 7010}}, nil
 }
 
 type fakeOwned struct {
 	calls   int
 	undated bool // Steam doesn't say when games were last played
 	none    bool // the account owns nothing
+	more    []steam.Game
 	wishes  []steam.StoreItem
+	err     error // what reading the games ends with
 }
 
 func (f *fakeOwned) Replay(context.Context, string, int) (*steam.Year, error) {
@@ -49,6 +52,9 @@ func (f *fakeOwned) Replay(context.Context, string, int) (*steam.Year, error) {
 
 func (f *fakeOwned) OwnedGames(context.Context, string) ([]steam.Game, error) {
 	f.calls++
+	if f.err != nil {
+		return nil, f.err
+	}
 	if f.none {
 		return nil, nil
 	}
@@ -56,11 +62,11 @@ func (f *fakeOwned) OwnedGames(context.Context, string) ([]steam.Game, error) {
 	if f.undated {
 		return []steam.Game{{AppID: 10, Name: "Lantern Drift", Minutes: 754}, {AppID: 30, Name: "Paper Harbor"}}, nil
 	}
-	return []steam.Game{
+	return append([]steam.Game{
 		{AppID: 10, Name: "Lantern Drift", Minutes: 754, LastPlayed: last},
 		{AppID: 20, Name: "Moss Circuit", Minutes: 95, LastPlayed: last.Add(-48 * time.Hour)},
 		{AppID: 30, Name: "Paper Harbor"},
-	}, nil
+	}, f.more...), nil
 }
 
 // Achievements: all of Lantern Drift's, the first from June; some of
@@ -99,7 +105,8 @@ func (f *fakeOwned) Icon(context.Context, int64, string) ([]byte, error) {
 func newSteamClient(t *testing.T, withSteam bool, opts ...func(*Config)) (*client, *client, *jobs.Runner, *fakeOwned) {
 	owned := &fakeOwned{}
 	var runner *jobs.Runner
-	a := newApp(t, dbtest.Migrated(t), append(opts, withSources(fakeGames{}), func(c *Config) {
+	opts = append([]func(*Config){withSources(fakeGames{})}, opts...)
+	a := newApp(t, dbtest.Migrated(t), append(opts, func(c *Config) {
 		if withSteam {
 			q := &jobs.Queue{DB: c.DB}
 			c.Steam = &steamsync.Syncer{Store: &store.Store{DB: c.DB}, Shared: &store.Shared{DB: c.DB}, Queue: q, Steam: owned, IGDB: fakeGames{}, Log: c.Log, Now: c.Now}
@@ -159,6 +166,69 @@ func TestSteamSettings(t *testing.T) {
 	lacks(t, "settings after clearing", c.get("/settings/stores/steam"), `action="/settings/steam/sync"`)
 }
 
+// Steam's row among the stores in Settings.
+func TestSteamRow(t *testing.T) {
+	t.Parallel()
+	c, _, r, owned := newSteamClient(t, true)
+	contains(t, "not connected", c.storeRow("steam"), ">Connect<")
+	c.post("/settings/steam", form("steam_id", "76561190000000001"))
+	row := c.storeRow("steam")
+	contains(t, "syncing", row, "status-backlog", "Syncing…")
+	lacks(t, "syncing", row, ">Connect<", " games")
+	runJobs(t, r)
+	row = c.storeRow("steam")
+	contains(t, "synced", row, "status-done", "3 games")
+	lacks(t, "synced", row, ">Connect<")
+	for _, tc := range []struct {
+		name        string
+		err         error
+		class, says string
+	}{
+		{"waiting to retry", errors.New("down"), "status-paused", "Last sync failed"},
+		{"private", steam.ErrPrivate, "status-failed", "Private profile"},
+		{"a bad key", &provider.StatusError{Status: http.StatusForbidden}, "status-paused", "Last sync failed"},
+	} {
+		owned.err = tc.err
+		c.post("/settings/steam/sync", nil)
+		runJobs(t, r)
+		row := c.storeRow("steam")
+		contains(t, tc.name, row, tc.class, tc.says)
+		lacks(t, tc.name, row, " games")
+	}
+}
+
+// steamGames is IGDB knowing Lantern Drift's Steam app.
+type steamGames struct{ fakeGames }
+
+func (f steamGames) Fetch(ctx context.Context, typ, id string) (*provider.Work, error) {
+	w, err := f.fakeGames.Fetch(ctx, typ, id)
+	if err == nil {
+		w.ExternalIDs["steam"] = "10"
+	}
+	return w, err
+}
+
+// Two Steam apps of one game: the entry has the hours of both, and links
+// to the one IGDB says, or else to the one it was added from.
+func TestSteamTwoApps(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, app string
+		source    provider.Source
+	}{{"IGDB knows its app", "10", steamGames{}}, {"IGDB doesn't", "11", fakeGames{}}} {
+		c, _, r, owned := newSteamClient(t, true, withSources(tc.source))
+		owned.more = []steam.Game{{AppID: 11, Name: "Lantern Drift Demo", Minutes: 60}}
+		c.post("/settings/steam", form("steam_id", "76561190000000001"))
+		runJobs(t, r)
+		to := c.post("/inbox/steam/11/track", form("then", "start"))
+		if !strings.HasSuffix(to, "/start?hours=13.57&platform=PC&service=steam") {
+			t.Errorf("%s: started, to %q", tc.name, to)
+		}
+		entry, _, _ := strings.Cut(to, "/start")
+		contains(t, tc.name, c.get(entry), "https://store.steampowered.com/app/"+tc.app+"/")
+	}
+}
+
 func TestSteamDisabled(t *testing.T) {
 	t.Parallel()
 	c, _, _, _ := newSteamClient(t, false)
@@ -198,6 +268,9 @@ func TestSteamInbox(t *testing.T) {
 		t.Error("not most recently played first")
 	}
 	contains(t, "others", c.get("/inbox?show=unplayed"), "Paper Harbor")
+	none := c.get("/inbox?show=ignored")
+	contains(t, "nothing ignored", none, "Nothing here.")
+	lacks(t, "nothing ignored", none, `name="q"`)
 	searched := c.get("/inbox?show=played&q=moss")
 	contains(t, "searched", searched, "Moss Circuit")
 	lacks(t, "searched", searched, "Lantern Drift")

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"database/sql"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -16,6 +17,7 @@ import (
 // sync before the last, with the playthroughs given.
 type playedApp struct {
 	*client
+	db     *sql.DB
 	entry  string
 	passes []string // latest first, as the game's page lists them
 }
@@ -48,7 +50,7 @@ func newPlayedApp(t *testing.T, passes ...store.PassInput) playedApp {
 		at := at.Add(time.Duration(i) * time.Hour)
 		fatal(s.SaveSteamGames(ctx, u, []store.SteamOwned{{AppID: 10, Name: "Orbit Gardener", Minutes: m, LastPlayed: at}}, at))
 	}
-	a := playedApp{client: c, entry: "/entries/" + c.id(id)}
+	a := playedApp{client: c, db: d, entry: "/entries/" + c.id(id)}
 	for _, m := range regexp.MustCompile(`id="pass-(\w+)"`).FindAllStringSubmatch(c.get(a.entry), -1) {
 		a.passes = append(a.passes, m[1])
 	}
@@ -99,6 +101,27 @@ func TestPlayOfferPages(t *testing.T) {
 		a.checkCatalan("/inbox")
 		a.checkCatalan(a.entry)
 	}
+}
+
+// Play to place counts beside untracked games, and is Steam's.
+func TestPlayOfferTab(t *testing.T) {
+	t.Parallel()
+	a := newPlayedApp(t, store.PassInput{Status: "paused", Service: "steam", Hours: 5})
+	var u int64
+	if err := a.db.QueryRowContext(t.Context(), `SELECT id FROM users ORDER BY id LIMIT 1`).Scan(&u); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().Add(3 * time.Hour)
+	if err := (&store.Store{DB: a.db}).SaveSteamGames(t.Context(), u, []store.SteamOwned{
+		{AppID: 10, Name: "Orbit Gardener", Minutes: 640, LastPlayed: at.Add(-time.Hour)}, {AppID: 20, Name: "Moss Circuit", Minutes: 95, LastPlayed: at}}, at); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"", "&store=steam"} {
+		contains(t, "played"+q, a.get("/inbox?show=played"+q), "Played again", "Orbit Gardener", "Moss Circuit", `Played <span class="n">2</span>`)
+	}
+	ofGOG := a.get("/inbox?show=played&store=gog")
+	contains(t, "GOG's", ofGOG, `Played <span class="n">0</span>`)
+	lacks(t, "GOG's", ofGOG, "Played again", "Orbit Gardener", "Moss Circuit")
 }
 
 func TestPlayOfUnloggedGame(t *testing.T) {

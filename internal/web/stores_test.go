@@ -61,7 +61,7 @@ func (fakeFile) Read(data []byte) ([]storesync.Game, error) {
 	return out, nil
 }
 
-func newStoresClient(t *testing.T) (c *client, gog, epic *fakeAccount, r *jobs.Runner) {
+func newStoresClient(t *testing.T, opts ...func(*Config)) (c *client, gog, epic *fakeAccount, r *jobs.Runner) {
 	t.Helper()
 	last := time.Date(2026, 10, 20, 21, 0, 0, 0, time.UTC)
 	gog = &fakeAccount{service: "gog", games: []storesync.Game{
@@ -70,11 +70,11 @@ func newStoresClient(t *testing.T) (c *client, gog, epic *fakeAccount, r *jobs.R
 		{ID: "3", Name: "Vesper Rail"},
 	}}
 	epic = &fakeAccount{service: "epic", games: []storesync.Game{{ID: "a", Name: "Vesper Rail"}, {ID: "b", Name: "Copper Canyon"}}}
-	c = newApp(t, dbtest.Migrated(t), withSources(fakeGames{}), func(cfg *Config) {
+	c = newApp(t, dbtest.Migrated(t), append(opts, withSources(fakeGames{}), func(cfg *Config) {
 		cfg.Stores = &storesync.Syncer{Store: &store.Store{DB: cfg.DB}, Shared: &store.Shared{DB: cfg.DB}, Queue: &jobs.Queue{DB: cfg.DB},
 			Accounts: []storesync.Account{gog, epic}, Files: []storesync.File{fakeFile{}}, Log: cfg.Log, Now: cfg.Now}
 		r = &jobs.Runner{Queue: cfg.Stores.Queue, Handlers: cfg.Stores.Handlers(), Log: cfg.Log}
-	})
+	})...)
 	return c, gog, epic, r
 }
 
@@ -301,6 +301,15 @@ func TestStoreFormWords(t *testing.T) {
 	}
 }
 
+func TestStoreInboxGrows(t *testing.T) {
+	t.Parallel()
+	c, _, _, r := newStoresClient(t, func(cfg *Config) { cfg.ListBatch = 1 })
+	c.post("/settings/stores/epic", form("input", "s3cret-key"))
+	runJobs(t, r)
+	contains(t, "Epic's", c.get("/inbox?show=unplayed&store=epic"), `href="/inbox?n=2&amp;show=unplayed&amp;store=epic" data-grow="1"`)
+	contains(t, "all", c.get("/inbox?show=unplayed"), `href="/inbox?n=2&amp;show=unplayed" data-grow="1"`)
+}
+
 var gameForm = regexp.MustCompile(`action="(/inbox/games/[a-z2-7]+)/track"`)
 
 func TestStoreInbox(t *testing.T) {
@@ -330,6 +339,7 @@ func TestStoreInbox(t *testing.T) {
 		`name="store" value="epic"`, `href="/inbox?show=played&amp;store=epic"`, `Played <span class="n">0</span>`, `Games <span class="n">1</span>`)
 	lacks(t, "Epic's", ofEpic, "Lantern Drift")
 	contains(t, "nothing played there", c.get("/inbox?show=played&store=epic"), "Nothing matches.", "chip removable")
+	contains(t, "All has every store's", c.get("/inbox?store=epic"), "Marble Monastery")
 	contains(t, "an unknown store", c.get("/inbox?show=unplayed&store=nonsense"), "3 games")
 
 	row := func(page, name string) string {
@@ -377,6 +387,10 @@ func TestStoreInbox(t *testing.T) {
 	c.post(vesper+"/ignore", form("ignore", "0", "show", "ignored"))
 	if to := c.post(vesper+"/track", form("then", "start")); strings.Contains(to, "?") {
 		t.Errorf("start went to %q", to)
+	}
+	lacks(t, "started", c.get("/backlog"), "Vesper Rail")
+	if to := c.post(row(others, "Copper Canyon")+"/track", form("then", "start")); !strings.HasSuffix(to, "/start?service=epic") {
+		t.Errorf("never played, on one store: start went to %q", to)
 	}
 	// Tracked by now: on to the same entry.
 	if again := c.post(vesper+"/track", form("then", "start")); !strings.HasPrefix(again, "/entries/") {

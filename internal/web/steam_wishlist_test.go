@@ -55,7 +55,7 @@ func TestSteamWishlist(t *testing.T) {
 	runJobs(t, r)
 	contains(t, "settings", c.get("/settings/stores/steam"), setting)
 	lacks(t, "off", c.get("/inbox"), "Saltpan Express", `show=wishlist`)
-	lacks(t, "off", c.get("/inbox?show=wishlist"), "Saltpan Express")
+	lacks(t, "off", c.get("/inbox?show=wishlist"), "Saltpan Express", "show=wishlist")
 
 	if to := c.post("/settings/steam/wishlist", form("wishlist", "1")); to != "/settings/stores/steam" {
 		t.Errorf("turned on, to %q", to)
@@ -95,6 +95,10 @@ func TestSteamWishlist(t *testing.T) {
 	contains(t, "toast", withToast(c, w, "/inbox"), "Skipped Hollow Tram", `action="/inbox/wishlist/206/skip"`, `name="skip" value="0"`)
 	lacks(t, "skipped", c.get("/inbox?show=wishlist"), "Hollow Tram")
 	contains(t, "ignored tab", c.get("/inbox?show=ignored"), "Hollow Tram", "Bring back", `Ignored <span class="n">1</span>`)
+	contains(t, "Steam's ignored", c.get("/inbox?show=ignored&store=steam"), "Hollow Tram", `Ignored <span class="n">1</span>`)
+	ofGOG := c.get("/inbox?show=ignored&store=gog")
+	contains(t, "GOG's ignored", ofGOG, `Ignored <span class="n">0</span>`)
+	lacks(t, "GOG's ignored", ofGOG, "Hollow Tram")
 	c.post("/inbox/steam/20/ignore", form("ignore", "1"))
 	contains(t, "ignored tab, with one ignored", c.get("/inbox?show=ignored"), "Hollow Tram", "Moss Circuit", `Ignored <span class="n">2</span>`)
 	if to := c.post("/inbox/wishlist/206/skip", form("skip", "0", "back", "/inbox?show=wishlist")); to != "/inbox?show=wishlist" {
