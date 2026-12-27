@@ -30,6 +30,7 @@ type storeForm struct {
 	SignedOut string      // storesync.ErrSignedOut; "": the store signed the user out
 	Privacy   string      // where the store's games are made public; "": nowhere
 	Area      bool        // whole pages are pasted
+	Bookmark  bool        // a bookmark brings them too (app.js)
 	// Shown: what's typed is no secret, so a refused form has it again.
 	Shown bool
 }
@@ -76,6 +77,7 @@ type storeFields struct {
 	Sends                bool // a paste is all there is to bring
 	Value                string
 	SignIn               string // where to sign in on the store's site, in place of the fields; "": nowhere
+	Bookmark             string // the key its bookmark sends back; "": it has none
 }
 
 func (f storeForm) fields(p *i18n.Printer, name string, file bool, value string) *storeFields {
@@ -274,6 +276,9 @@ func (s *server) storeData(r *http.Request, service, typed string, refused bool)
 		d.Form = form.fields(p, d.Name, file, typed)
 		if s.signIn(service) != nil {
 			d.Form.SignIn = storeURL(service) + signInPath
+		}
+		if form.Bookmark {
+			d.Form.Bookmark = s.IDs.Token("bookmark "+service, u)
 		}
 	}
 	if d.Status.Untracked > 0 {

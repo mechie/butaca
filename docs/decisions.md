@@ -800,8 +800,13 @@ Stats and Wrapped count the time on a year's games the same way
   consoles' clients, which would mean posing as a second app.
 - **Battle.net's games are brought by hand**: its OAuth has no list of them,
   and its account site's needs the browser's session, which is as good as
-  the account. The user copies the two pages of JSON the site draws its own
-  list from. One has CD keys, which are never read, kept or logged.
+  the account. A bookmark (`bringGames` in app.js) reads the two pages of JSON
+  the site draws its own list from, on the site, and opens Butaca with them in
+  the address's `#` part, which no server sees; it carries a key, so that
+  another site's link can't import by itself. Pasting the pages is the
+  fallback. One has CD keys, which are never read, kept or logged. Rejected: a
+  browser extension, which could sync alone, but is another thing to install,
+  keep and publish; and saving the site's cookies.
 - **Battle.net lists what has been played there, not what was bought**, so
   only what it proves counts. Free games are listed once started, as Steam's
   are; trials and betas never; nor Modern Warfare (2019), which was

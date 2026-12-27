@@ -68,7 +68,9 @@ func TestBattlenetForm(t *testing.T) {
 	links := []string{`href="` + battlenet.GamesURL + `" target="_blank" rel="noreferrer"`, `href="` + battlenet.ClassicURL + `" target="_blank" rel="noreferrer"`, "<textarea"}
 	page := c.get(battlenetPath)
 	contains(t, "form", page, append(links, "Open your games", "Open your classic games", "Paste everything on both pages", "If Battle.net asks you to sign in")...)
-	lacks(t, "form", page, "data-paste-send")
+	lacks(t, "form", page, "data-paste-send", `data-hook="paste" open`)
+	contains(t, "bookmark", page, `hidden data-bookmark="`+c.ids.Token("bookmark battlenet", 1)+`"`, ">Battle.net to Butaca</a>")
+	contains(t, "refused, unfolded", c.bring("hello").Body.String(), `data-hook="paste" open`)
 	contains(t, "refused", c.bring("hello").Body.String(), `role="alert">No games in that. Copy the whole page while signed in to Battle.net.<`)
 
 	ca := *c

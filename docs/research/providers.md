@@ -603,8 +603,10 @@ in the database and so in its backups.
 
 ## Battle.net
 
-Checked 2026-12-26. The server never calls it: the user copies two pages of
-`account.battle.net` while signed in (`internal/provider/battlenet`).
+Checked 2026-12-26. The server never calls it: a bookmark, or the user by
+hand, brings two pages of `account.battle.net` while signed in
+(`internal/provider/battlenet`). Its Content-Security-Policy allows inline
+scripts and requests to itself (seen), which the bookmark needs.
 
 - **No official way**: Blizzard's OAuth has profiles of World of Warcraft,
   StarCraft II and Diablo III, which tell of play, not of what is owned
