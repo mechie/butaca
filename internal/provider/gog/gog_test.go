@@ -28,6 +28,9 @@ func serve(t *testing.T, pages func(n int) (status int, body string)) (*API, *in
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
+		if got := r.Header.Get("Accept"); got != "application/hal+json, application/json" {
+			t.Errorf("Accept = %q", got)
+		}
 		if r.URL.Path != "/u/"+player+"/games/stats" {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -141,6 +144,12 @@ func TestGamesBroken(t *testing.T) {
 		"a page more":                      {[]func() (int, string){ok(listing(1, 2, 4, 1, 2)), ok(listing(2, 3, 4, 3, 4))}, 2},
 		"a game more":                      {[]func() (int, string){ok(listing(1, 2, 4, 1, 2)), ok(listing(2, 2, 5, 3, 4))}, 2},
 		"endless":                          {[]func() (int, string){ok(listing(1, maxPages+1, 4, 1, 2))}, 1},
+		"no count of pages":                {[]func() (int, string){ok(`{"page":1,"total":120,"_embedded":{"items":[{"game":{"id":"1","title":"One"}}]}}`)}, 1},
+		"no total":                         {[]func() (int, string){ok(`{"page":1,"pages":1,"_embedded":{"items":[]}}`)}, 1},
+		"games on no pages":                {[]func() (int, string){ok(listing(1, 0, 0, 1))}, 1},
+		"a total on no pages":              {[]func() (int, string){ok(listing(1, 0, 4))}, 1},
+		"an empty page part way":           {[]func() (int, string){ok(listing(1, 3, 6, 1, 2)), ok(listing(2, 3, 6))}, 2},
+		"a page too long":                  {[]func() (int, string){ok(listing(1, 1, 1, 1) + strings.Repeat(" ", maxPageBytes))}, 1},
 		"none listed":                      {[]func() (int, string){ok(listing(1, 1, 4))}, 1},
 		"only unnamed ones listed":         {[]func() (int, string){ok(`{"page":1,"pages":1,"total":1,"_embedded":{"items":[{"game":null}]}}`)}, 1},
 		"a page missing":                   {[]func() (int, string){ok(listing(1, 2, 4, 1, 2)), fails(http.StatusNotFound)}, 2},
@@ -191,6 +200,34 @@ func TestPrivate(t *testing.T) {
 	}
 	if *calls != 7 {
 		t.Errorf("%d requests, want 7", *calls)
+	}
+}
+
+// The site turning the server away isn't a private profile.
+func TestTurnedAway(t *testing.T) {
+	a, _ := serve(t, func(int) (int, string) {
+		return http.StatusForbidden, "<!DOCTYPE html><title>Access denied</title>"
+	})
+	if _, err := games(t, a); !errors.Is(err, provider.ErrRefused) || errors.Is(err, storesync.ErrPrivate) {
+		t.Errorf("Games: %v", err)
+	}
+	if _, err := a.Connect(t.Context(), player); err == nil || errors.Is(err, storesync.ErrInput) {
+		t.Errorf("Connect: %v", err)
+	}
+}
+
+// The last page may have only games GOG doesn't list, and a time it has no
+// date for isn't worth the list.
+func TestGamesOddButWhole(t *testing.T) {
+	for name, pages := range map[string][]string{
+		"an empty last page": {listing(1, 2, 3, 1), listing(2, 2, 3)},
+		"no such time":       {`{"page":1,"pages":1,"total":1,"_embedded":{"items":[{"game":{"id":"1","title":"Odd"},"stats":{"4":{"playtime":0,"lastSession":"-0001-11-30T00:00:00+00:00"}}}]}}`},
+		"goodies too":        {`{"page":1,"pages":1,"total":3,"_embedded":{"items":[{"game":{"id":"1","title":"Tin"}},{"game":{"id":"2","title":"Tin — Soundtrack"}},{"game":{"id":"3","title":"Tin - OST"}}]}}`},
+	} {
+		a, _ := serve(t, func(n int) (int, string) { return http.StatusOK, pages[n-1] })
+		if got, err := games(t, a); err != nil || len(got) != 1 || got[0].ID != "1" || !got[0].LastPlayed.IsZero() {
+			t.Errorf("%s: %+v, %v", name, got, err)
+		}
 	}
 }
 
@@ -311,16 +348,20 @@ func TestCoverURL(t *testing.T) {
 	}
 }
 
-// The account's name is in every address, and stays out of errors, which
-// are logged.
+// The account's name is in every address and its ID in its playtime; both
+// stay out of errors, which are logged.
 func TestErrorsLackTheName(t *testing.T) {
 	a, _ := serve(t, func(int) (int, string) { return http.StatusOK, "nonsense" })
 	_, garbled := games(t, a)
+	b, _ := serve(t, func(int) (int, string) {
+		return http.StatusOK, `{"page":1,"pages":1,"total":1,"_embedded":{"items":[{"game":{"id":"5","title":"Odd"},"stats":{"48000000000000001":{"playtime":"long"}}}]}}`
+	})
+	_, odd := games(t, b)
 	a.Base = "http://127.0.0.1:1"
 	_, unreachable := games(t, a)
 	_, connecting := a.Connect(t.Context(), player)
-	for _, err := range []error{garbled, unreachable, connecting} {
-		if err == nil || strings.Contains(err.Error(), player) {
+	for _, err := range []error{garbled, odd, unreachable, connecting} {
+		if err == nil || strings.Contains(err.Error(), player) || strings.Contains(err.Error(), "48000000000000001") {
 			t.Errorf("got %v", err)
 		}
 	}

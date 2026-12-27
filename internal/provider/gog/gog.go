@@ -9,10 +9,12 @@ package gog
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mime"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -45,6 +47,7 @@ var _ storesync.Typed = (*API)(nil)
 
 // New returns a client for GOG's public profiles.
 func New(c *provider.Client) *API {
+	c.HTTP.Transport = noBlockPage{cmp.Or(c.HTTP.Transport, http.DefaultTransport)}
 	return &API{Client: c, Base: "https://www.gog.com"}
 }
 
@@ -85,8 +88,8 @@ func (a *API) Games(ctx context.Context, secret string, _ func(string) error) ([
 	if err != nil {
 		return nil, err
 	}
-	if first.Pages > maxPages {
-		return nil, fmt.Errorf("gog: a library of %d pages", first.Pages)
+	if *first.Pages > maxPages {
+		return nil, fmt.Errorf("gog: a library of %d pages", *first.Pages)
 	}
 	var out []storesync.Game
 	pageOf := map[string]int{}
@@ -112,27 +115,30 @@ func (a *API) Games(ctx context.Context, secret string, _ func(string) error) ([
 				return nil, errChanged
 			}
 		}
-		if n >= first.Pages {
+		if n >= *first.Pages {
 			break
+		}
+		if len(p.Embedded.Items) == 0 {
+			return nil, fmt.Errorf("gog: page %d of %d is empty", n, *first.Pages)
 		}
 		n++
 		if p, err = a.page(ctx, name, n); err != nil {
-			return nil, fmt.Errorf("gog: page %d of %d: %w", n, first.Pages, err)
+			return nil, fmt.Errorf("gog: page %d of %d: %w", n, *first.Pages, err)
 		}
-		if p.Pages != first.Pages || p.Total != first.Total {
+		if *p.Pages != *first.Pages || *p.Total != *first.Total {
 			return nil, errChanged
 		}
 	}
-	if len(pageOf) == 0 && first.Total > 0 {
-		return nil, fmt.Errorf("gog: none of the account's %d games were listed", first.Total)
+	if len(pageOf) == 0 && *first.Total > 0 {
+		return nil, fmt.Errorf("gog: none of the account's %d games were listed", *first.Total)
 	}
 	return out, nil
 }
 
 type page struct {
-	Page     int `json:"page"`
-	Pages    int `json:"pages"`
-	Total    int `json:"total"` // more than are listed: it counts what GOG can't show
+	Page     int  `json:"page"`
+	Pages    *int `json:"pages"`
+	Total    *int `json:"total"` // more than are listed: it counts what GOG can't show
 	Embedded struct {
 		Items []item `json:"items"`
 	} `json:"_embedded"`
@@ -149,8 +155,8 @@ type item struct {
 }
 
 type stats struct {
-	Playtime    int64      `json:"playtime"` // minutes
-	LastSession *time.Time `json:"lastSession"`
+	Playtime    int64  `json:"playtime"` // minutes
+	LastSession string `json:"lastSession"`
 }
 
 // page reads one page of the account's games, the first being 1.
@@ -169,6 +175,8 @@ func (a *API) page(ctx context.Context, name string, n int) (page, error) {
 		return page{}, err
 	case p.Embedded.Items == nil:
 		return page{}, errors.New("gog: the answer holds no list of games")
+	case p.Pages == nil || p.Total == nil || *p.Pages < 1 && (*p.Total > 0 || len(p.Embedded.Items) > 0):
+		return page{}, errors.New("gog: the answer doesn't say how long the list is")
 	case p.Page != n:
 		// Past the end, GOG may answer with the last page again.
 		return page{}, fmt.Errorf("gog: asked for page %d, got %d", n, p.Page)
@@ -179,7 +187,7 @@ func (a *API) page(ctx context.Context, name string, n int) (page, error) {
 var (
 	productID = regexp.MustCompile(`^[0-9]{1,19}$`)
 	// extra is what GOG lists as if it were a game: goodies to download.
-	extra = regexp.MustCompile(`(?i)\bgoodies( (collection|pack))?$|[-–:]\s*((digital|official|original)\s+)*(soundtrack|art ?book|wallpapers?)$`)
+	extra = regexp.MustCompile(`(?i)\bgoodies( (collection|pack))?$|[-–—:]\s*((digital|official|original)\s+)*(soundtrack|ost|art ?book|wallpapers?)$`)
 )
 
 // launched is when GOG opened; an earlier session is a placeholder.
@@ -203,12 +211,14 @@ func (it item) game() (storesync.Game, bool, error) {
 	}
 	var byAccount map[string]stats
 	if err := json.Unmarshal(it.Stats, &byAccount); err != nil {
-		return storesync.Game{}, false, fmt.Errorf("gog: playtime of product %s: %w", id, err)
+		// Without err, which can quote the account's ID.
+		return storesync.Game{}, false, fmt.Errorf("gog: playtime of product %s has another shape", id)
 	}
 	for _, s := range byAccount {
 		g.Minutes = max(g.Minutes, s.Playtime)
-		if s.LastSession != nil && s.LastSession.After(launched) && s.LastSession.After(g.LastPlayed) {
-			g.LastPlayed = s.LastSession.UTC()
+		// One that doesn't read as a time is a placeholder too.
+		if at, err := time.Parse(time.RFC3339, s.LastSession); err == nil && at.After(launched) && at.After(g.LastPlayed) {
+			g.LastPlayed = at.UTC()
 		}
 	}
 	return g, true, nil
@@ -248,4 +258,21 @@ func ParseName(s string) (string, bool) {
 		return "", false
 	}
 	return s, true
+}
+
+// noBlockPage refuses a 403 that's a web page: that's the site turning the
+// server away, and says nothing about a profile. GOG's own answers aren't
+// pages.
+type noBlockPage struct{ http.RoundTripper }
+
+func (t noBlockPage) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := t.RoundTripper.RoundTrip(r)
+	if err != nil || resp.StatusCode != http.StatusForbidden {
+		return resp, err
+	}
+	if kind, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type")); kind == "text/html" {
+		_ = resp.Body.Close()
+		return nil, provider.ErrRefused
+	}
+	return resp, nil
 }
