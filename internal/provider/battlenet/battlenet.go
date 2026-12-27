@@ -22,8 +22,10 @@ import (
 	"golang.org/x/text/transform"
 )
 
-// The pages to bring, for a browser signed in to Battle.net.
+// The account's page, and those to bring, for a browser signed in to
+// Battle.net.
 const (
+	AccountURL = "https://account.battle.net/"
 	GamesURL   = "https://account.battle.net/api/games-and-subs"
 	ClassicURL = "https://account.battle.net/api/classic-games"
 )

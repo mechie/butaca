@@ -10,6 +10,6 @@ func init() {
 		Invalid: "stores.battlenet.refused",
 		Area:    true,
 		// Its two lists, read on its site while signed in there.
-		Bookmark: true,
+		Bookmark: battlenet.AccountURL,
 	}
 }

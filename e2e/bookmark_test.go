@@ -11,7 +11,9 @@ import (
 	"testing"
 
 	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/fetch"
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 )
@@ -72,7 +74,7 @@ func battlenetSite(s *session) (status *atomic.Int64, alert *atomic.Value) {
 func TestStoreBookmark(t *testing.T) {
 	s := start(t, seeded)
 	status, alert := battlenetSite(s)
-	const store, link = "/settings/stores/battlenet", "[data-bookmark] a"
+	const store, link = "/settings/stores/battlenet", "[data-bookmark] a[href^='javascript:']"
 	onBattlenet := func() {
 		t.Helper()
 		step(s, "Battle.net", chromedp.Navigate("https://account.battle.net/"))
@@ -92,6 +94,10 @@ func TestStoreBookmark(t *testing.T) {
 	s.tapToLoad(`form[action="` + store + `/disconnect"] button`)
 	s.open(store)
 	step(s, "a clipboard", chromedp.Evaluate[bool](`(navigator.clipboard.writeText = t => { window.copied = t; return Promise.resolve() }, true)`))
+	if got := s.attr("[data-bookmark] a[target=_blank]", "href"); got != "https://account.battle.net/" {
+		t.Errorf("the account's page is at %q", got)
+	}
+	s.shot("bookmark")
 	s.tap(link)
 	s.eventually("copied", func(context.Context) bool { return s.count("[data-hook=toast]") == 1 })
 	bookmark := step(s, "what was copied", chromedp.Evaluate[string](`window.copied`))
@@ -132,16 +138,38 @@ func TestStoreBookmark(t *testing.T) {
 		t.Errorf("the games stay in the address: %.80s", loc)
 	}
 
+	// In a browser new to Butaca, whose first page is drawn again in its
+	// time zone, they're sent once all the same.
+	step(s, "a new browser", chromedp.Evaluate[bool](`(document.cookie = "tz=; Path=/; Max-Age=0", true)`))
+	step(s, "elsewhere in the world", chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+		_, err := cdp.Call(ctx, tg, emulation.SetTimezoneOverride, emulation.SetTimezoneOverrideParams{TimezoneID: "Pacific/Auckland"})
+		return err
+	}))
+	var sent atomic.Int64
+	if err := chromedp.Listen(s.ctx, func(ev any) {
+		if ev, ok := ev.(*network.EventRequestWillBeSent); ok && ev.Request.Method == http.MethodPost {
+			sent.Add(1)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
 	onBattlenet()
 	run(bookmark)
 	s.eventually("imported", func(ctx context.Context) bool {
 		return at(s.base+store)(ctx) && s.count(`form[action="`+store+`/disconnect"]`) == 1
 	})
 
-	// Tapped anywhere else, it goes to Battle.net.
+	if n := sent.Load(); n != 1 {
+		t.Errorf("sent %d times", n)
+	}
+
+	// Tapped anywhere else, it says so and goes to the account's page.
 	step(s, "another site", chromedp.Navigate("https://elsewhere.example/"))
 	run(bookmark)
 	s.eventually("Battle.net", at("https://account.battle.net/"))
+	if said := alert.Load().(string); !strings.Contains(said, "Tap the bookmark again there") {
+		t.Errorf("said %q", said)
+	}
 	s.takeProblems()
 }
 

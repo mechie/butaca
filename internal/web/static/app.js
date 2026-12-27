@@ -90,6 +90,7 @@
       var drawn = document.documentElement.dataset.tz;
       if (drawn !== undefined && drawn !== tz && /(?:^|; )tz=/.test(document.cookie)) {
         location.reload();
+        return; // or this page would send what it was opened with too
       }
     }
   }
@@ -478,7 +479,7 @@
     var here = location.origin + location.pathname;
     var field = document.querySelector("textarea[name=input]");
     link.href = "javascript:" + encodeURIComponent("(" + bringGames + ")(" +
-      [here + "#games=" + key + ".", box.dataset.signedOut, box.dataset.unread].map(function (s) { return JSON.stringify(s); }).join(",") + ")");
+      [here + "#games=" + key + ".", box.dataset.elsewhere, box.dataset.signedOut, box.dataset.unread].map(function (s) { return JSON.stringify(s); }).join(",") + ")");
     link.removeAttribute("target");
     box.hidden = false;
     // Here the address can't run: a tap copies it.
@@ -737,8 +738,9 @@
   // say floats a message of something that went wrong.
   // The bookmark: it runs on Battle.net's own site, alone, so it uses
   // nothing of this script's. CD keys stay there.
-  function bringGames(to, signedOut, unread) {
+  function bringGames(to, elsewhere, signedOut, unread) {
     if (location.host !== "account.battle.net") {
+      alert(elsewhere);
       location.href = "https://account.battle.net/";
       return;
     }
