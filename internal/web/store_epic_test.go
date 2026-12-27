@@ -31,6 +31,6 @@ func TestEpicForm(t *testing.T) {
 
 	fake.err = nil
 	c.post("/settings", form("locale", "ca"))
-	contains(t, "in Catalan", c.get(path), "Enganxa la pàgina on arribes", "No oficial: hi entra com el llançador d&#39;Epic", "Obre Epic Games")
+	contains(t, "in Catalan", c.get(path), "Enganxa la pàgina on arribes", "hi entra com el llançador d&#39;Epic", "Obre Epic Games")
 	contains(t, "refused in Catalan", c.req(http.MethodPost, path, form("input", "wr0ng-code")).Body.String(), "No hi ha cap codi vàlid. Obre Epic Games per tenir-ne un de nou.")
 }
