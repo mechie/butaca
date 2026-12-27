@@ -33,6 +33,7 @@ import (
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
+	"github.com/mechie/butaca/internal/provider/epic"
 	"github.com/mechie/butaca/internal/provider/gog"
 	"github.com/mechie/butaca/internal/provider/igdb"
 	"github.com/mechie/butaca/internal/provider/itch"
@@ -290,6 +291,20 @@ func TestLiveIGDBSteam(t *testing.T) {
 		t.Errorf("mapped %+v", got)
 	}
 	t.Logf("620 is IGDB %d, cover %s", g.ID, g.CoverURL)
+}
+
+// TestLiveEpicRefusals checks, without an account, that Epic still takes
+// the launcher's client and names what it refuses as the sync expects.
+func TestLiveEpicRefusals(t *testing.T) {
+	log := slog.New(slog.DiscardHandler)
+	api := epic.New(provider.NewClient("epic-account", userAgent(), epic.AuthLimits, nil, log),
+		provider.NewClient("epic", userAgent(), epic.Limits, nil, log))
+	if _, err := api.Connect(t.Context(), strings.Repeat("0", 32)); !errors.Is(err, storesync.ErrInput) {
+		t.Errorf("a made-up code: %v", err)
+	}
+	if _, err := api.Games(t.Context(), "made-up", func(string) error { return nil }); !errors.Is(err, storesync.ErrSignedOut) {
+		t.Errorf("a made-up refresh token: %v", err)
+	}
 }
 
 // TestLiveIGDBStores finds other stores' games by their IDs and titles, as

@@ -28,6 +28,7 @@ import (
 	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
+	"github.com/mechie/butaca/internal/provider/epic"
 	"github.com/mechie/butaca/internal/provider/gog"
 	"github.com/mechie/butaca/internal/provider/itch"
 	"github.com/mechie/butaca/internal/provider/registry"
@@ -324,6 +325,10 @@ func storeSyncer(cfg config, d *sql.DB, queue *jobs.Queue, sources []provider.So
 	} else {
 		s.Accounts = append(s.Accounts, itch.New(provider.NewClient("itch", userAgent(), itch.Limits, nil, log)))
 		s.Accounts = append(s.Accounts, gog.New(provider.NewClient("gog", userAgent(), gog.Limits, nil, log)))
+		ua := userAgentWith(cfg.Contact)
+		s.Accounts = append(s.Accounts, epic.New(
+			provider.NewClient("epic-account", ua, epic.AuthLimits, nil, log), // no cache: it answers with tokens
+			provider.NewClient("epic", ua, epic.Limits, &provider.Cache{DB: d}, log)))
 	}
 	return s
 }

@@ -1456,6 +1456,9 @@ var ca = map[string]string{
 	"stores.gog.hint":       "La teva biblioteca de jocs completa ha de ser visible per a tots els visitants",
 	"stores.gog.invalid":    "GOG no té cap perfil així",
 	"stores.gog.gone":       "GOG ja no té aquest perfil",
+	"stores.epic.label":     "La pàgina després d'iniciar sessió",
+	"stores.epic.hint":      "No oficial: hi entra com el llançador d'Epic",
+	"stores.epic.invalid":   "No hi ha cap codi vàlid. Obre Epic Games per tenir-ne un de nou.",
 
 	"steam.disabled":         "Steam no està configurat en aquest servidor.",
 	"steam.id_label":         "El teu identificador de Steam",

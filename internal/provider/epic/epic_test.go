@@ -18,6 +18,7 @@ import (
 
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/registry"
 	"github.com/mechie/butaca/internal/storesync"
 )
 
@@ -240,11 +241,11 @@ func TestGames(t *testing.T) {
 		t.Errorf("saved %q", saved)
 	}
 	want := []storesync.Game{
-		{ID: "item-tide", Name: "Tidebreaker™", Minutes: 61, IGDBUIDs: []string{"offer-tide", "offer-tide-2020"}},
-		{ID: "item-moss", Name: "Moss Circuit", IGDBUIDs: []string{"offer-moss"}},
-		{ID: "item-kart", Name: "Kart Orchard"},
-		{ID: "item-arena", Name: "Arena Nine", IGDBUIDs: []string{"offer-arena"}},
-		{ID: "item-arena-race", Name: "Arena Nine Racing"},
+		{ID: "item-tide", Name: "Tidebreaker™", Minutes: 61, CoverURL: "https://cdn1.epicgames.com/tide/item/tall-1200x1600", IGDBUIDs: []string{"offer-tide", "offer-tide-2020"}},
+		{ID: "item-moss", Name: "Moss Circuit", CoverURL: "https://cdn1.epicgames.com/moss/item/tall-1200x1600", IGDBUIDs: []string{"offer-moss"}},
+		{ID: "item-kart", Name: "Kart Orchard", CoverURL: "https://cdn1.epicgames.com/kart/item/tall-1200x1600"},
+		{ID: "item-arena", Name: "Arena Nine", CoverURL: "https://cdn1.epicgames.com/arena/item/tall-1200x1600", IGDBUIDs: []string{"offer-arena"}},
+		{ID: "item-arena-race", Name: "Arena Nine Racing", CoverURL: "https://cdn1.epicgames.com/arena/item/tall-1200x1600"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
@@ -485,6 +486,10 @@ func TestOffersCached(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(first, second) {
 		t.Errorf("from the cache %+v, %v", second, err)
 	}
+	var secrets int
+	if err := a.Client.Cache.DB.QueryRow(`SELECT count(*) FROM provider_cache WHERE key NOT LIKE 'offers %' OR CAST(body AS TEXT) LIKE '%eg1~%'`).Scan(&secrets); err != nil || secrets != 0 {
+		t.Errorf("%d responses cached besides offers, %v", secrets, err)
+	}
 	if n, library := f.count(offersPath("tide")), f.count(libraryPath); n != 1 || library != 4 {
 		t.Errorf("%d requests for offers, %d for the library", n, library)
 	}
@@ -547,5 +552,127 @@ func TestUIDs(t *testing.T) {
 func TestLimits(t *testing.T) {
 	if AuthLimits.Interval < time.Second || Limits.Interval < 500*time.Millisecond || AuthLimits.MaxInFlight != 1 || Limits.MaxInFlight != 1 {
 		t.Errorf("%+v, %+v", AuthLimits, Limits)
+	}
+}
+
+// A first sync cut short has saved its token, and the next one asks only
+// for the offers it hadn't got to.
+func TestCutShort(t *testing.T) {
+	f, a := fake(t)
+	a.Client.Cache = &provider.Cache{DB: dbtest.Migrated(t)}
+	ctx, cancel := context.WithCancel(t.Context())
+	a.Client.HTTP.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == offersPath("moss") {
+			cancel()
+		}
+		return http.DefaultTransport.RoundTrip(r)
+	})
+	var saved string
+	save := func(s string) error { saved = s; return nil }
+	if got, err := a.Games(ctx, refresh, save); !errors.Is(err, context.Canceled) || got != nil {
+		t.Fatalf("%d games, %v", len(got), err)
+	}
+	if saved != "eg1~refresh-2" {
+		t.Errorf("saved %q", saved)
+	}
+	a.Client.HTTP.Transport, f.requests = nil, nil
+	if got, err := a.Games(t.Context(), saved, save); err != nil || len(got) != 5 {
+		t.Errorf("%d games, %v", len(got), err)
+	}
+	if f.count(offersPath("tide")) != 0 || f.count(offersPath("moss")) != 1 {
+		t.Error("asked again for what it had, or not for the rest")
+	}
+}
+
+// A token Epic has replaced is saved even if the server stops meanwhile.
+func TestRenewSeenThrough(t *testing.T) {
+	f, a := fake(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	a.Auth.HTTP.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		cancel()
+		return http.DefaultTransport.RoundTrip(r)
+	})
+	saved := ""
+	if _, err := a.Games(ctx, refresh, func(s string) error { saved = s; return nil }); !errors.Is(err, context.Canceled) {
+		t.Errorf("went on: %v", err)
+	}
+	if saved != "eg1~refresh-2" {
+		t.Errorf("saved %q", saved)
+	}
+	n := len(f.requests)
+	if _, err := a.Games(ctx, refresh, ignore); !errors.Is(err, context.Canceled) || len(f.requests) != n {
+		t.Errorf("a canceled sync spent the token: %v", err)
+	}
+}
+
+// A first sync of a big library, a namespace a game, fits its 30 minutes.
+func TestBigLibrary(t *testing.T) {
+	const games = 600
+	_, a := fake(t)
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n++
+		switch q := r.URL.Query(); {
+		case r.URL.Path == tokenPath:
+			fmt.Fprint(w, `{"access_token":"a","refresh_token":"b","account_id":"c"}`)
+		case r.URL.Path == libraryPath:
+			var from int
+			fmt.Sscan(q.Get("cursor"), &from)
+			var recs []string
+			for i := from; i < from+100; i++ {
+				recs = append(recs, fmt.Sprintf(`{"namespace":"n%d","catalogItemId":"i%d","appName":"a%d"}`, i, i, i))
+			}
+			next := ""
+			if from+100 < games {
+				next = fmt.Sprint(from + 100)
+			}
+			fmt.Fprintf(w, `{"responseMetadata":{"nextCursor":%q},"records":[%s]}`, next, strings.Join(recs, ","))
+		case r.URL.Path == itemsPath:
+			out := map[string]any{}
+			for _, id := range q["id"] {
+				out[id] = json.RawMessage(`{"title":"Game ` + id + `","categories":[{"path":"games"}]}`)
+			}
+			json.NewEncoder(w).Encode(out)
+		case strings.HasSuffix(r.URL.Path, "/all"):
+			fmt.Fprint(w, `[]`)
+		default:
+			fmt.Fprint(w, `{"elements":[{"id":"o","title":"Game","offerType":"BASE_GAME","status":"ACTIVE"}],"paging":{"total":1}}`)
+		}
+	}))
+	defer srv.Close()
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	start := now
+	paced := provider.NewClient("epic", "", Limits, nil, slog.New(slog.DiscardHandler))
+	paced.Now = func() time.Time { return now }
+	paced.Sleep = func(_ context.Context, d time.Duration) error { now = now.Add(d); return nil }
+	a.Client, a.AccountBase, a.LibraryBase, a.CatalogBase = paced, srv.URL, srv.URL, srv.URL
+	got, err := a.Games(t.Context(), refresh, ignore)
+	if err != nil || len(got) != games || got[games-1].IGDBUIDs == nil {
+		t.Fatalf("%d games, %v", len(got), err)
+	}
+	if n != 620 {
+		t.Errorf("%d requests", n)
+	}
+	if took := now.Sub(start); took > 10*time.Minute {
+		t.Errorf("paced over %s", took)
+	}
+}
+
+func TestCover(t *testing.T) {
+	if !slices.Contains(registry.StoreCoverHosts, CoverHost) {
+		t.Error("covers can't be downloaded: registry.StoreCoverHosts lacks the host")
+	}
+	for in, want := range map[string]string{
+		`[{"type":"DieselGameBox","url":"https://cdn1.epicgames.com/wide"}]`:                                                                        "",
+		`[{"type":"OfferImageTall","url":"https://cdn1.epicgames.com/offer"},{"type":"DieselGameBoxTall","url":"https://cdn1.epicgames.com/tall"}]`: "https://cdn1.epicgames.com/tall",
+		`[{"type":"DieselGameBoxTall","url":"https://cdn.example/tall"},{"type":"OfferImageTall","url":"https://cdn1.epicgames.com/offer"}]`:        "https://cdn1.epicgames.com/offer",
+	} {
+		var it item
+		if err := json.Unmarshal([]byte(`{"keyImages":`+in+`}`), &it); err != nil {
+			t.Fatal(err)
+		}
+		if got := it.cover(); got != want {
+			t.Errorf("%s: %q", in, got)
+		}
 	}
 }

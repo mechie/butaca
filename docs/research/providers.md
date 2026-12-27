@@ -21,6 +21,7 @@ import) takes minutes at these rates, as a background job.
 | Steam Web API | 100,000 calls/day | 1 req/s, 1 in flight; a sync is 1 call per user, 1 per 100 played games, 1 per game with something new unlocked and, with the wishlist on, 1 for it and 1 per 100 games IGDB can't name or date. Icons (a CDN): 10 req/s | `key` query param + SteamID64 |
 | itch.io | none published; its own client keeps to 8 req/s | 1 per 2 s, 1 in flight; a sync is 1 call per 500 keys and per 500 games of a bundle, an empty page for each list and 1 for the bundles, about daily. Covers: `img.itch.zone` | `Authorization: Bearer <token>`, each user's own |
 | GOG (public profiles, unofficial) | none published | 1 per 2 s, 1 in flight; a sync is 1 request per 50 games (500 games: 10, 20 s). Nothing cached | none: a user name, whose games must be public |
+| Epic Games (launcher services, unofficial) | none published | account service 1 per 2 s, library and catalog 2 req/s, 1 in flight each; about 620 requests for a first sync of 600 games (5 min), about 25 a day after | the user's refresh token, replaced on each use |
 | Wikidata query service (SPARQL) | 60 s of query time per 60 s per User-Agent and IP, 5 parallel, 30 errors/min; 429 + `Retry-After`, then a temporary ban | 1 query per 5 s, 1 in flight; a linking run is 1 query per ≤ 200 AniList IDs | none; a User-Agent with a contact (403 without) |
 
 ## Rules every client follows
@@ -44,7 +45,7 @@ What isn't in the code:
   cross-origin requests (checked 2026-12-10).
 - **Covers are a separate budget** per image host (image.tmdb.org,
   images.igdb.com, shared.akamai.steamstatic.com, img.itch.zone, images.gog-statics.com,
-  assets.hardcover.app, covers.openlibrary.org,
+  cdn1.epicgames.com, assets.hardcover.app, covers.openlibrary.org,
   s4.anilist.co, comicvine.gamespot.com, cf.geekdo-images.com):
   2 req/s each, downloaded once, stored on disk. What each one serves
   (formats, sizes, placeholders for missing covers): `covers.md`.
@@ -558,6 +559,47 @@ Butaca asks only for the profile its user named, slowly.
   hasn't (seen). Larger cuts are wide.
 - **Galaxy's sign-in** (`auth.gog.com`, the client every open-source launcher
   uses) would read private libraries, for a token that can do what Galaxy can.
+
+## Epic Games
+
+Not an official API: Epic has none for a library. `internal/provider/epic`
+signs in as Epic's launcher, with the client ID and secret every copy of it
+holds, as Legendary, Heroic and Playnite do. *Seen* is an answer Butaca
+got without an account; *source* is what those projects' code does;
+*reported* is one person's word; *guessed* is untested.
+
+**Terms and risk.** Epic's terms license only the uses they list, and this
+isn't one. They name no rule against other clients
+(<https://legal.epicgames.com/epicgames/tos>, read 2026-12-26), but Epic can
+suspend an account or shut the client out at any time. The saved token can
+do what the launcher can, not only read the library, and is stored as it is
+in the database and so in its backups.
+
+- **Sign-in**: `/id/login?redirectUrl=…/id/api/redirect?clientId=…` ends on
+  a page of JSON with an `authorizationCode` (source). It was refused after
+  8 minutes (reported), and works once (guessed). Epic asks there for new
+  terms or a second factor.
+- **Tokens**: access 8 h, refresh 23 days (source: saved token files). Each
+  sync takes a new refresh token, so a server off for longer than that has
+  to be signed in again (that the 23 days start over is guessed). Signing in
+  here shouldn't sign the launcher out (guessed).
+- **Refusals** are HTTP 400 named in `X-Epic-Error-Name`:
+  `…authorization_code_not_found`, `…invalid_refresh_token` (seen; the body
+  repeats the token, so it's never read), `…corrective_action_required`
+  (source). Only the last two mean signed out.
+- **Library**: `library-service…/library/api/public/items`, pages of 100 by
+  cursor, games never installed included (source). The launcher now asks
+  `distro-gateway-prod.ol.epicgames.com` for a `v2` with titles and
+  categories in it (reported), which would save the catalog's requests.
+- **Catalog**: `/shared/bulk/items` names 50 items of any namespace at once
+  (seen that it exists; the rest reported). Unreal assets (`ue`), private
+  sandboxes, add-ons, `software` and `digitalextras` aren't games. Epic files
+  some soundtracks and demos as games, told by their name.
+- **Playtime** is a total in seconds per app (source), with no dates.
+- **IGDB's `uid`** is the game's `BASE_GAME` offer, listed by namespace, a
+  request each, cached 60 to 119 days. Most games are found so (reported). Of IGDB's 11,454 Epic rows, 1,419 have a dashed ID of
+  another kind, though most of those games have an offer's too (2026-12-26).
+- **Covers**: portraits on `cdn1.epicgames.com`, for games IGDB hasn't.
 
 ## Wikidata
 

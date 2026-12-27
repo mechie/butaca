@@ -35,6 +35,7 @@ var StoreCoverHosts = []string{
 	steam.CoverHost,
 	"img.itch.zone",
 	"images.gog-statics.com",
+	"cdn1.epicgames.com",
 }
 
 // Lookup returns the provider with the ID, or the zero Info.

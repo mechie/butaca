@@ -35,6 +35,9 @@ const CodeURL = "https://www.epicgames.com/id/api/redirect?clientId=" + clientID
 
 var SignInURL = "https://www.epicgames.com/id/login?redirectUrl=" + url.QueryEscape(CodeURL)
 
+// CoverHost serves the catalog's pictures.
+const CoverHost = "cdn1.epicgames.com"
+
 // AuthLimits is Butaca's budget for Epic's account service (one request a
 // sync), and Limits for its library and catalog.
 var (
@@ -176,9 +179,18 @@ func (a *API) grant(ctx context.Context, form url.Values) (session, error) {
 	return s, nil
 }
 
-// renew trades the saved refresh token for a session and its next one.
+const renewLimit = 20 * time.Second
+
+// renew trades the saved refresh token for a session and its next one. Once
+// asked it sees it through, even as the server stops: Epic may have dropped
+// the old token by then.
 func (a *API) renew(ctx context.Context, secret string, renewed func(string) error) (session, error) {
-	s, err := a.grant(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {secret}})
+	if err := ctx.Err(); err != nil {
+		return session{}, err
+	}
+	granting, cancel := context.WithTimeout(context.WithoutCancel(ctx), renewLimit)
+	defer cancel()
+	s, err := a.grant(granting, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {secret}})
 	var r *refusedError
 	if errors.As(err, &r) && (r.name == refreshRefused || r.name == actionRequired) {
 		return session{}, fmt.Errorf("%w: %w", err, storesync.ErrSignedOut)

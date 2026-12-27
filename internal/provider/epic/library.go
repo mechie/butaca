@@ -55,7 +55,7 @@ func (a *API) Games(ctx context.Context, secret string, renewed func(secret stri
 		for _, app := range o.apps {
 			seconds += played[app]
 		}
-		out = append(out, storesync.Game{ID: o.item, Name: it.name(), Minutes: seconds / 60})
+		out = append(out, storesync.Game{ID: o.item, Name: it.name(), Minutes: seconds / 60, CoverURL: it.cover()})
 		namespaces = append(namespaces, o.namespace)
 	}
 	if err := a.addOffers(ctx, s, out, namespaces); err != nil {
@@ -142,12 +142,28 @@ type item struct {
 	Categories []struct {
 		Path string `json:"path"`
 	} `json:"categories"`
+	Images []struct {
+		Type string `json:"type"`
+		URL  string `json:"url"`
+	} `json:"keyImages"`
 	// The game an add-on is for.
 	Main  *struct{}  `json:"mainGameItem"`
 	Mains []struct{} `json:"mainGameItemList"`
 }
 
 func (it item) name() string { return strings.TrimSpace(it.Title) }
+
+// cover is the item's portrait; "": none.
+func (it item) cover() string {
+	for _, kind := range []string{"DieselGameBoxTall", "OfferImageTall"} {
+		for _, img := range it.Images {
+			if img.Type == kind && strings.HasPrefix(img.URL, "https://"+CoverHost+"/") {
+				return img.URL
+			}
+		}
+	}
+	return ""
+}
 
 func (it item) in(paths ...string) bool {
 	for _, c := range it.Categories {
