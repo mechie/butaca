@@ -1,0 +1,43 @@
+package demostores
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/storesync"
+)
+
+func TestConnectors(t *testing.T) {
+	accounts, files := Connectors()
+	if len(accounts)+len(files) != len(All) || len(files) == 0 {
+		t.Fatalf("%d accounts and %d files for %d stores", len(accounts), len(files), len(All))
+	}
+	owned := map[string]int{}
+	for _, s := range All {
+		owned[s.Service] = len(s.Games)
+		if store.ServiceSteam == s.Service {
+			t.Error("Steam has its own sync")
+		}
+	}
+	for _, a := range accounts {
+		if _, err := a.Connect(t.Context(), " ? "); !errors.Is(err, storesync.ErrInput) {
+			t.Errorf("%s took nothing at all: %v", a.Service(), err)
+		}
+		c, err := a.Connect(t.Context(), "what a visitor typed")
+		if err != nil || c.Secret != Secret || c.Name == "" {
+			t.Errorf("%s: %+v, %v", a.Service(), c, err)
+		}
+		if games, err := a.Games(t.Context(), c.Secret, nil); err != nil || len(games) != owned[a.Service()] {
+			t.Errorf("%s has %d games, %v", a.Service(), len(games), err)
+		}
+	}
+	for _, f := range files {
+		if _, err := f.Read([]byte("--")); !errors.Is(err, storesync.ErrInput) {
+			t.Errorf("%s read nothing at all: %v", f.Service(), err)
+		}
+		if games, err := f.Read([]byte("[1]")); err != nil || len(games) != owned[f.Service()] {
+			t.Errorf("%s has %d games, %v", f.Service(), len(games), err)
+		}
+	}
+}
