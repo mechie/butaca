@@ -818,3 +818,64 @@ func TestMergeKeepsStoreOwned(t *testing.T) {
 		})
 	}
 }
+
+// A copy that left the account follows its entry too, there and back.
+func TestRematchMovesGoneStoreGame(t *testing.T) {
+	t.Parallel()
+	game := func(id int) CatalogWork {
+		return CatalogWork{Type: "game", Title: "Fog Lamp", Source: "igdb", ExternalIDs: map[string]any{"igdb": id}}
+	}
+	for name, custom := range map[string]bool{"by its IGDB game": false, "by the work's store ID": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newStore(t)
+			ctx := t.Context()
+			u, other := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
+			listed := func(u int64, there bool) {
+				t.Helper()
+				list := []StoreOwned{{ID: "g2", Name: "Kite Season"}}
+				if there {
+					list = append(list, StoreOwned{ID: "g1", Name: "Fog Lamp GOTY"})
+				}
+				check(t, s.SaveStoreGames(ctx, u, "gog", "k", list, storeAt))
+			}
+			for _, id := range []int64{u, other} {
+				check(t, s.ConnectStore(ctx, id, "gog", "", "k"))
+				listed(id, true)
+				if !custom {
+					matchAs(t, s, id, "gog", map[string]int64{"g1": 7001})
+				}
+			}
+			var e int64
+			if custom {
+				e = must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Fog Lamp GOTY", ExternalIDs: map[string]any{"gog": "g1"}}))
+				must[Rematched](t)(s.RematchEntry(ctx, u, e, game(7001)))
+			} else {
+				e = must[Added](t)(s.AddFromCatalog(ctx, u, game(7001), false)).EntryID
+			}
+			is := func(what string, igdb int64) {
+				t.Helper()
+				if g := asked(t, s, u, "gog", "g1"); g.IGDBID != igdb {
+					t.Errorf("%s: IGDB's %d, want %d", what, g.IGDBID, igdb)
+				}
+			}
+			from := must[int64](t)(s.LastChange(ctx, u, e))
+			listed(u, false)
+			listed(other, false)
+			must[Rematched](t)(s.RematchEntry(ctx, u, e, game(7002)))
+			is("rematched", 7002)
+			check(t, s.UndoChanges(ctx, u, e, from+1, must[int64](t)(s.LastChange(ctx, u, e))))
+			is("undone", 7001)
+			listed(u, true)
+			if on := ownedText(t, s, u, e); on != "gog s" {
+				t.Errorf("back, owned on %q", on)
+			}
+			if g := asked(t, s, u, "gog", "g2"); g.IGDBID != 0 {
+				t.Errorf("another game is IGDB's %d", g.IGDBID)
+			}
+			if g := asked(t, s, other, "gog", "g1"); g.IGDBID == 7002 {
+				t.Error("another user's moved")
+			}
+		})
+	}
+}
