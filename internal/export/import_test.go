@@ -258,7 +258,7 @@ func TestImportRoundTrip(t *testing.T) {
 				t.Errorf("%d stretches of play on their playthrough, want 1", on)
 			}
 			var game string
-			if err := dst.QueryRowContext(t.Context(), `SELECT name || igdb_uids || igdb_id || ignored_at || coalesce(matched_at || igdb_cover || cover_path || cover_from, '') FROM store_games WHERE user_id = ?`, user).Scan(&game); err != nil ||
+			if err := dst.QueryRowContext(t.Context(), `SELECT name || igdb_uids || igdb_id || ignored_at || coalesce(matched_at, igdb_cover, cover_path, cover_from, '') FROM store_games WHERE user_id = ?`, user).Scan(&game); err != nil ||
 				game != `Portal Two["a","b"]722026-10-02T00:00:00Z` {
 				t.Errorf("store game %q, %v", game, err)
 			}

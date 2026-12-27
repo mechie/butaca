@@ -179,9 +179,11 @@ func (s *Store) StoreToMatch(ctx context.Context, userID int64, recheck time.Tim
 // StoreMatch is IGDB's answer for a store's game: the game it is (0:
 // none) and its cover's URL ("": none).
 type StoreMatch struct {
-	ID       int64 // the store game's row
 	Game     int64
 	CoverURL string
+	// Asked is the game as IGDB was asked about it: if a sync changed it
+	// since, the answer is to another question and isn't kept.
+	Asked StoreUnmatched
 }
 
 // SetStoreMatches records IGDB's answers. A game once found stays, and so
@@ -191,13 +193,17 @@ func (s *Store) SetStoreMatches(ctx context.Context, userID int64, matches []Sto
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		stmt, err := tx.PrepareContext(ctx, `UPDATE store_games SET matched_at = ?1, igdb_id = coalesce(igdb_id, ?2),
 				igdb_cover = iif(coalesce(igdb_id, ?2) IS ?2, coalesce(?3, igdb_cover), igdb_cover), cover_from = iif(cover_path IS NULL, NULL, cover_from)
-			WHERE user_id = ?4 AND id = ?5`)
+			WHERE user_id = ?4 AND id = ?5 AND name = ?6 AND json(igdb_uids) = json(?7) AND coalesce(igdb_id, 0) = ?8`)
 		if err != nil {
 			return err
 		}
 		defer stmt.Close()
 		for _, m := range matches {
-			if _, err := stmt.ExecContext(ctx, ts(at), nullID(m.Game), nullString(m.CoverURL), userID, m.ID); err != nil {
+			uids, err := json.Marshal(append([]string{}, m.Asked.IGDBUIDs...))
+			if err != nil {
+				return err
+			}
+			if _, err := stmt.ExecContext(ctx, ts(at), nullID(m.Game), nullString(m.CoverURL), userID, m.Asked.ID, m.Asked.Name, string(uids), m.Asked.IGDBID); err != nil {
 				return err
 			}
 		}

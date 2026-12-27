@@ -43,7 +43,7 @@ func (sd *seeder) stores() {
 			if pending[g.Name] {
 				continue
 			}
-			m := store.StoreMatch{ID: g.ID, Game: g.IGDBID}
+			m := store.StoreMatch{Asked: g, Game: g.IGDBID}
 			if g.IGDBID != 0 {
 				m.CoverURL = igdbCoverURL(g.IGDBID)
 			}

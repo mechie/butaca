@@ -311,7 +311,7 @@ func TestSchedule(t *testing.T) {
 	for _, u := range []int64{w.u, other} {
 		games, err := w.Store.StoreToMatch(ctx, u, w.clock, 10)
 		w.ok(err)
-		w.ok(w.Store.SetStoreMatches(ctx, u, []store.StoreMatch{{ID: games[0].ID}}, w.clock))
+		w.ok(w.Store.SetStoreMatches(ctx, u, []store.StoreMatch{{Asked: games[0]}}, w.clock))
 	}
 	w.clock = w.clock.Add(29 * 24 * time.Hour)
 	queued("asked a month ago but a day", "")
@@ -682,7 +682,7 @@ func TestCover(t *testing.T) {
 	// Another cover takes the place of the file, unless it's another yet
 	// by the time it's here.
 	again := func(url string) {
-		w.ok(w.Store.SetStoreMatches(ctx, w.u, []store.StoreMatch{{ID: todo[0].ID, CoverURL: url}}, w.clock))
+		w.ok(w.Store.SetStoreMatches(ctx, w.u, []store.StoreMatch{{Asked: store.StoreUnmatched{ID: todo[0].ID, Name: "Game 0"}, CoverURL: url}}, w.clock))
 	}
 	again(imageBase + "b/good.jpg")
 	w.ok(fetch(0))
@@ -714,6 +714,15 @@ func TestWithoutIGDB(t *testing.T) {
 		t.Errorf("games %+v, %v", games, err)
 	}
 	w.ok(w.Schedule(ctx))
+	// A job left from when there was IGDB still sees to the covers.
+	other := w.user("robin@example.com")
+	w.ok(w.Store.ImportStoreGames(ctx, other, "battlenet", []store.StoreOwned{{ID: "a", Name: "Kite", CoverURL: imageBase + "good.jpg"}}, w.clock))
+	w.ok(w.match(ctx, fmt.Appendf(nil, `{"user_id":%d}`, other)))
+	var queued int
+	w.ok(w.Queue.DB.QueryRowContext(ctx, `SELECT count(*) FROM jobs WHERE kind = ? AND done_at IS NULL`, KindCover).Scan(&queued))
+	if queued != 1 {
+		t.Errorf("%d covers queued", queued)
+	}
 	w.Syncer.Covers = nil
 	w.ok(w.SyncNow(ctx, w.u, "gog"))
 	w.run()

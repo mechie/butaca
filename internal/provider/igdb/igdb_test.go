@@ -162,7 +162,7 @@ func TestSteamGames(t *testing.T) {
 		t.Fatalf("%d queries", len(f.queries))
 	}
 	if q := f.queries[0]; !strings.HasPrefix(q, `fields uid,game.id,game.name,game.first_release_date,game.release_dates.date,game.release_dates.date_format,game.release_dates.platform,game.release_dates.status,game.cover.image_id; where external_game_source = 1 & uid = ("999001","999002",`) ||
-		strings.Count(q, `,"`) != 499 || !strings.HasSuffix(q, "); limit 500;") {
+		strings.Count(q, `,"`) != 499 || !strings.HasSuffix(q, "); sort id asc; limit 500;") {
 		t.Errorf("first query %.120q…", q)
 	}
 	if q := f.queries[1]; !strings.Contains(q, `uid = ("999501")`) {

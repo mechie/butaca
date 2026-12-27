@@ -58,11 +58,27 @@ func TestStoreGames(t *testing.T) {
 		t.Errorf("found %v, %v", got, err)
 	}
 	if len(*queries) != 2 || !strings.HasPrefix((*queries)[0], `fields uid,game.id,game.cover.image_id,game.version_parent.id,game.version_parent.cover.image_id; where external_game_source = 5 & uid = ("a\"b","x1",`) ||
-		!strings.HasSuffix((*queries)[1], `uid = ("x250"); limit 500;`) {
+		!strings.HasSuffix((*queries)[1], `uid = ("x250"); sort id asc; limit 500;`) {
 		t.Errorf("asked %.200q", *queries)
 	}
 	if got, err := s.StoreGames(t.Context(), 5, nil); err != nil || len(got) != 0 || len(*queries) != 2 {
 		t.Errorf("nothing to ask: %v, %v", got, err)
+	}
+}
+
+// An ID's rows may be on two pages, and one page alone would make it one
+// game's.
+func TestStoreGamesPages(t *testing.T) {
+	t.Parallel()
+	s, queries := answering(t, func(_, q string) string {
+		if strings.HasSuffix(q, " offset 500;") {
+			return `[{"uid":"u1","game":{"id":7002}},{"uid":"u2","game":{"id":7003}}]`
+		}
+		return `[{"uid":"u1","game":{"id":7001}}` + strings.Repeat(`,{"uid":"u3","game":{"id":7004}}`, 499) + `]`
+	})
+	got, err := s.StoreGames(t.Context(), 5, []string{"u1", "u2", "u3"})
+	if err != nil || !maps.Equal(got, map[string]StoreGame{"u2": {ID: 7003}, "u3": {ID: 7004}}) || len(*queries) != 2 {
+		t.Errorf("found %v, %v in %d queries", got, err, len(*queries))
 	}
 }
 

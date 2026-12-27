@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -32,12 +33,23 @@ func rowOf(t *testing.T, s *Store, u int64, service, id string) int64 {
 	return row
 }
 
+// asked is a store's game as IGDB would be asked about it now.
+func asked(t *testing.T, s *Store, u int64, service, id string) StoreUnmatched {
+	t.Helper()
+	g := StoreUnmatched{Service: service}
+	var uids string
+	check(t, s.DB.QueryRowContext(t.Context(), `SELECT id, name, igdb_uids, coalesce(igdb_id, 0) FROM store_games WHERE user_id = ? AND service = ? AND game_id = ?`, u, service, id).
+		Scan(&g.ID, &g.Name, &uids, &g.IGDBID))
+	check(t, json.Unmarshal([]byte(uids), &g.IGDBUIDs))
+	return g
+}
+
 // matchAs says which IGDB games a store's are.
 func matchAs(t *testing.T, s *Store, u int64, service string, games map[string]int64) {
 	t.Helper()
 	var list []StoreMatch
 	for id, game := range games {
-		list = append(list, StoreMatch{ID: rowOf(t, s, u, service, id), Game: game})
+		list = append(list, StoreMatch{Asked: asked(t, s, u, service, id), Game: game})
 	}
 	check(t, s.SetStoreMatches(t.Context(), u, list, storeAt))
 }
@@ -320,7 +332,7 @@ func TestStoreToMatch(t *testing.T) {
 		t.Errorf("%d of at most 2", n)
 	}
 	matchAs(t, s, u, "epic", map[string]int64{"a": 0, "b": 7002, "c": 7003, "d": 0})
-	check(t, s.SetStoreMatches(ctx, u, []StoreMatch{{ID: rowOf(t, s, u, "epic", "c"), Game: 7003, CoverURL: "https://example.com/c.jpg"}}, storeAt))
+	check(t, s.SetStoreMatches(ctx, u, []StoreMatch{{Asked: asked(t, s, u, "epic", "c"), Game: 7003, CoverURL: "https://example.com/c.jpg"}}, storeAt))
 	due("asked", storeAt)
 	due("a month later", storeAt.Add(time.Second), "Moth Hotel", "d", "Saltpan")
 	save()
@@ -347,6 +359,30 @@ func TestStoreToMatch(t *testing.T) {
 	}
 }
 
+// An answer about what a sync changed meanwhile isn't kept, and the game is
+// still to be asked about.
+func TestStoreMatchOutdated(t *testing.T) {
+	t.Parallel()
+	was := StoreOwned{ID: "a", Name: "Saltpan", IGDBUIDs: []string{"u1"}}
+	for what, now := range map[string]StoreOwned{
+		"another ID":   {ID: "a", Name: "Saltpan", IGDBUIDs: []string{"u2"}},
+		"another name": {ID: "a", Name: "Salt Flats", IGDBUIDs: []string{"u1"}},
+		"known":        {ID: "a", Name: "Saltpan", IGDBUIDs: []string{"u1"}, IGDBID: 7002},
+	} {
+		s := newStore(t)
+		ctx := t.Context()
+		u := user(t, s, "alex@example.com")
+		check(t, s.ConnectStore(ctx, u, "epic", "", "k"))
+		check(t, s.SaveStoreGames(ctx, u, "epic", "k", []StoreOwned{was}, storeAt))
+		old := asked(t, s, u, "epic", "a")
+		check(t, s.SaveStoreGames(ctx, u, "epic", "k", []StoreOwned{now}, storeAt))
+		check(t, s.SetStoreMatches(ctx, u, []StoreMatch{{Asked: old, Game: 7001, CoverURL: "igdb-a"}}, storeAt))
+		if got := must[[]StoreUnmatched](t)(s.StoreToMatch(ctx, u, storeAt, 10)); len(got) != 1 || got[0].IGDBID != now.IGDBID {
+			t.Errorf("%s: %+v", what, got)
+		}
+	}
+}
+
 func TestStoreCovers(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
@@ -356,7 +392,7 @@ func TestStoreCovers(t *testing.T) {
 	games := []StoreOwned{{ID: "a", Name: "Saltpan", CoverURL: "store-a"}, {ID: "b", Name: "Moth Hotel", CoverURL: "store-b"}, {ID: "c", Name: "Kite", CoverURL: "store-c", Bundled: true}, {ID: "d", Name: "Dune"}}
 	check(t, s.SaveStoreGames(ctx, u, "itch", "k", games, storeAt))
 	a, b := rowOf(t, s, u, "itch", "a"), rowOf(t, s, u, "itch", "b")
-	check(t, s.SetStoreMatches(ctx, u, []StoreMatch{{ID: a, Game: 7001, CoverURL: "igdb-a"}, {ID: b}}, storeAt))
+	check(t, s.SetStoreMatches(ctx, u, []StoreMatch{{Asked: asked(t, s, u, "itch", "a"), Game: 7001, CoverURL: "igdb-a"}, {Asked: asked(t, s, u, "itch", "b")}}, storeAt))
 	todo := func(want ...StoreCover) {
 		t.Helper()
 		if got := must[[]StoreCover](t)(s.StoreCoversToFetch(ctx, u)); !slices.Equal(got, want) {
@@ -382,9 +418,9 @@ func TestStoreCovers(t *testing.T) {
 	}
 	// Asking IGDB again tries again what couldn't be had; a new cover
 	// replaces the old, and no answer leaves it.
-	check(t, s.SetStoreMatches(ctx, u, []StoreMatch{{ID: a, Game: 7001}, {ID: b}}, storeAt))
+	check(t, s.SetStoreMatches(ctx, u, []StoreMatch{{Asked: asked(t, s, u, "itch", "a"), Game: 7001}, {Asked: asked(t, s, u, "itch", "b")}}, storeAt))
 	todo(StoreCover{b, "store-b"})
-	check(t, s.SetStoreMatches(ctx, u, []StoreMatch{{ID: a, Game: 7001, CoverURL: "igdb-a2"}}, storeAt))
+	check(t, s.SetStoreMatches(ctx, u, []StoreMatch{{Asked: asked(t, s, u, "itch", "a"), Game: 7001, CoverURL: "igdb-a2"}}, storeAt))
 	todo(StoreCover{a, "igdb-a2"}, StoreCover{b, "store-b"})
 	if old := set(StoreCover{a, "igdb-a2"}, "a2.jpg"); old != "a1.jpg" {
 		t.Errorf("replaced %q", old)
@@ -629,4 +665,12 @@ func storeLibrary(b *testing.B, n int) (*Store, int64) {
 		}
 	}
 	return s, u.ID
+}
+
+func TestPlayAddsUpAStoresCopies(t *testing.T) {
+	g := UntrackedGame{Minutes: 220, Services: []string{"gog", "steam"}, Copies: []StoreGame{
+		{Service: "gog", Minutes: 100}, {Service: "steam", Minutes: 60}, {Service: "steam", Minutes: 60, LastPlayed: storeAt}}}
+	if p := g.Play(); p != (StorePlay{Service: "steam", Hours: 2, LastPlayed: storeAt}) {
+		t.Errorf("play %+v", p)
+	}
 }

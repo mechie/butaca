@@ -77,20 +77,29 @@ func (s *Source) StoreGames(ctx context.Context, source int, uids []string) (map
 }
 
 // external calls each with the rows of external_games of the uids at a
-// store, batch of them per request, with the game's fields.
+// store, batch of them at a time, with the game's fields.
 func (s *Source) external(ctx context.Context, source int, uids []string, batch int, fields string, each func(uid string, g game)) error {
 	for chunk := range slices.Chunk(uids, batch) {
-		q := fmt.Sprintf("fields uid,%s; where external_game_source = %d & uid = (%s); limit %d;", fields, source, quoted(chunk), pageSize)
-		var rows []struct {
-			Game game   `json:"game"`
-			UID  string `json:"uid"`
-		}
-		if _, err := s.query(ctx, "external_games", q, fetchTTL, &rows); err != nil {
-			return err
-		}
-		for _, r := range rows {
-			if r.Game.ID > 0 {
-				each(r.UID, r.Game)
+		q := fmt.Sprintf("fields uid,%s; where external_game_source = %d & uid = (%s); sort id asc; limit %d;", fields, source, quoted(chunk), pageSize)
+		for offset := 0; ; offset += pageSize {
+			page := q
+			if offset > 0 {
+				page += fmt.Sprintf(" offset %d;", offset)
+			}
+			var rows []struct {
+				Game game   `json:"game"`
+				UID  string `json:"uid"`
+			}
+			if _, err := s.query(ctx, "external_games", page, fetchTTL, &rows); err != nil {
+				return err
+			}
+			for _, r := range rows {
+				if r.Game.ID > 0 {
+					each(r.UID, r.Game)
+				}
+			}
+			if len(rows) < pageSize {
+				break
 			}
 		}
 	}

@@ -53,18 +53,25 @@ func (g UntrackedGame) Play() StorePlay {
 	if g.Minutes == 0 && len(g.Services) != 1 {
 		return StorePlay{}
 	}
+	minutes := map[string]int64{}
+	for _, c := range g.Copies {
+		minutes[c.Service] += c.Minutes
+	}
 	p := StorePlay{Service: g.Copies[0].Service}
-	var minutes int64
+	for _, c := range g.Copies {
+		if minutes[c.Service] > minutes[p.Service] {
+			p.Service = c.Service
+		}
+	}
 	for _, c := range g.Copies {
 		if c.Service != p.Service {
 			continue
 		}
-		minutes += c.Minutes
 		if c.LastPlayed.After(p.LastPlayed) {
 			p.LastPlayed = c.LastPlayed
 		}
 	}
-	p.Hours = exactHours(minutes)
+	p.Hours = exactHours(minutes[p.Service])
 	return p
 }
 

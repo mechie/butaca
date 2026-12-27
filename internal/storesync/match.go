@@ -25,7 +25,7 @@ func (s *Syncer) match(ctx context.Context, payload json.RawMessage) error {
 		return jobs.Permanent(err)
 	}
 	if s.IGDB == nil {
-		return nil
+		return s.queueCovers(ctx, j.UserID)
 	}
 	now := s.now()
 	games, err := s.Store.StoreToMatch(ctx, j.UserID, now.Add(-recheck), matchBatch)
@@ -41,7 +41,7 @@ func (s *Syncer) match(ctx context.Context, payload json.RawMessage) error {
 		n := 0
 		for i, g := range games {
 			m := found[g.ID]
-			matches[i] = store.StoreMatch{ID: g.ID, Game: m.ID, CoverURL: m.CoverURL}
+			matches[i] = store.StoreMatch{Asked: g, Game: m.ID, CoverURL: m.CoverURL}
 			if m.ID != 0 {
 				n++
 			}
