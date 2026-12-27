@@ -593,7 +593,7 @@ in the database and so in its backups.
 - **Catalog**: `/shared/bulk/items` names 50 items of any namespace at once
   (seen). Unreal assets (`ue`), private
   sandboxes, add-ons, `software` and `digitalextras` aren't games. Epic files
-  some soundtracks, demos and test builds as games, told by their name.
+  some soundtracks, demos, test builds and tools as games, told by their name.
 - **Playtime** is a total in seconds per app (seen), with no dates.
 - **IGDB's `uid`** is the game's `BASE_GAME` offer, listed by namespace, a
   request each, cached 60 to 119 days. Most games are found so (reported). Of IGDB's 11,454 Epic rows, 1,419 have a dashed ID of

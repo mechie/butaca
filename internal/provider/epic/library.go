@@ -175,7 +175,7 @@ func (it item) in(paths ...string) bool {
 }
 
 // notGame are names of what Epic files under games all the same.
-var notGame = regexp.MustCompile(`(?i)(\b(demo|play ?test|public test|soundtrack|art ?book)|beta|\(test branch\))$`)
+var notGame = regexp.MustCompile(`(?i)(\b(demo|play ?test|public test|soundtrack|art ?book|(pre-game|level|map) editor|resource archiver)|beta|\(test branch\))$`)
 
 // game reports whether the item is a game, those the EA app or Ubisoft
 // Connect runs included. An add-on that launches on its own counts.
