@@ -310,7 +310,7 @@ func (s *server) storeSave(w http.ResponseWriter, r *http.Request) {
 		if data, err = broughtFiles(r, input); err == nil {
 			_, err = s.Stores.Import(ctx, u, service, data)
 		}
-		if err != nil && !errors.Is(err, storesync.ErrInput) {
+		if err != nil && !errors.Is(err, storesync.ErrInput) && !errors.Is(err, storesync.ErrNothing) {
 			s.fail(w, r, err)
 			return
 		}
@@ -326,6 +326,8 @@ func (s *server) storeSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case errors.Is(err, storesync.ErrNothing):
+		s.renderStore(w, r, http.StatusUnprocessableEntity, service, p.T("stores.nothing", name), "input", input)
 	case errors.Is(err, storesync.ErrInput):
 		problem := p.T("stores.refused", name)
 		if form.Invalid != "" {

@@ -21,10 +21,11 @@ import (
 // battlenetSite stands in for account.battle.net in the tab, under the
 // real one's Content-Security-Policy, and for any other site, and answers
 // alerts. It returns the
-// status its lists answer with, and the last alert.
-func battlenetSite(s *session) (status *atomic.Int64, alert *atomic.Value) {
+// status its lists answer with, whether its games lack a field, and the last
+// alert.
+func battlenetSite(s *session) (status *atomic.Int64, changed *atomic.Bool, alert *atomic.Value) {
 	s.t.Helper()
-	status, alert = &atomic.Int64{}, &atomic.Value{}
+	status, changed, alert = &atomic.Int64{}, &atomic.Bool{}, &atomic.Value{}
 	status.Store(http.StatusOK)
 	alert.Store("")
 	bodies := map[string]string{
@@ -48,8 +49,12 @@ func battlenetSite(s *session) (status *atomic.Int64, alert *atomic.Value) {
 			if strings.HasPrefix(u.Path, "/api/") {
 				code, kind = status.Load(), "application/json"
 			}
+			body := bodies[u.Path]
+			if changed.Load() {
+				body = strings.ReplaceAll(body, "gameAccountStatus", "status")
+			}
 			answer(func(ctx context.Context, tg *chromedp.Target) error {
-				_, err := cdp.Call(ctx, tg, fetch.FulfillRequest, fetch.FulfillRequestParams{RequestID: ev.RequestID, ResponseCode: code, Body: []byte(bodies[u.Path]), ResponseHeaders: []*fetch.HeaderEntry{
+				_, err := cdp.Call(ctx, tg, fetch.FulfillRequest, fetch.FulfillRequestParams{RequestID: ev.RequestID, ResponseCode: code, Body: []byte(body), ResponseHeaders: []*fetch.HeaderEntry{
 					{Name: "Content-Type", Value: kind},
 					{Name: "Content-Security-Policy", Value: "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: *.battle.net"},
 					{Name: "Cross-Origin-Opener-Policy", Value: "same-origin"},
@@ -66,14 +71,14 @@ func battlenetSite(s *session) (status *atomic.Int64, alert *atomic.Value) {
 	}); err != nil {
 		s.t.Fatal(err)
 	}
-	return status, alert
+	return status, changed, alert
 }
 
 // The bookmark, dragged or copied from Battle.net's page here, reads the
 // games on Battle.net's site and brings them back in one tap.
 func TestStoreBookmark(t *testing.T) {
 	s := start(t, seeded)
-	status, alert := battlenetSite(s)
+	status, changed, alert := battlenetSite(s)
 	const store, link = "/settings/stores/battlenet", "[data-bookmark] a[href^='javascript:']"
 	onBattlenet := func() {
 		t.Helper()
@@ -115,8 +120,15 @@ func TestStoreBookmark(t *testing.T) {
 	s.eventually("told it failed", func(context.Context) bool { return strings.Contains(alert.Load().(string), "didn't give its games") })
 	s.takeProblems() // those answers, logged as errors
 
-	// With another key, as from a link on any site, nothing is sent.
+	// Nor does it bring games without all it needs to tell them apart.
 	status.Store(http.StatusOK)
+	changed.Store(true)
+	alert.Store("")
+	run(bookmark)
+	s.eventually("told they've changed", func(context.Context) bool { return strings.Contains(alert.Load().(string), "didn't give its games") })
+	changed.Store(false)
+
+	// With another key, as from a link on any site, nothing is sent.
 	run(strings.Replace(bookmark, key, strings.Repeat("a", len(key)), 1))
 	s.eventually("back in Butaca", at(s.base+store))
 	s.settle()
@@ -163,12 +175,14 @@ func TestStoreBookmark(t *testing.T) {
 		t.Errorf("sent %d times", n)
 	}
 
-	// Tapped anywhere else, it says so and goes to the account's page.
+	// Tapped anywhere else, it goes to the account's page and calls nothing
+	// there, or that site could read the key.
 	step(s, "another site", chromedp.Navigate("https://elsewhere.example/"))
+	alert.Store("")
 	run(bookmark)
 	s.eventually("Battle.net", at("https://account.battle.net/"))
-	if said := alert.Load().(string); !strings.Contains(said, "Tap the bookmark again there") {
-		t.Errorf("said %q", said)
+	if said := alert.Load().(string); said != "" {
+		t.Errorf("said %q on another site", said)
 	}
 	s.takeProblems()
 }

@@ -22,7 +22,7 @@
 {{define "store_form"}}{{with .Data.Form}}{{if .SignIn}}
 <div class="card group"><a class="button primary step" href="{{.SignIn}}">{{t "stores.connect"}}</a></div>
 {{else if .Bookmark}}
-<div class="card group" hidden data-bookmark="{{.Bookmark}}" data-copied="{{t "stores.bookmark.copied"}}" data-copy-failed="{{t "action.copy_failed"}}" data-elsewhere="{{t "stores.bookmark.elsewhere" $.Data.Name}}" data-signed-out="{{t "stores.bookmark.signed_out" $.Data.Name}}" data-unread="{{t "stores.bookmark.unread" $.Data.Name}}">
+<div class="card group" hidden data-bookmark="{{.Bookmark}}" data-copied="{{t "stores.bookmark.copied"}}" data-copy-failed="{{t "action.copy_failed"}}" data-signed-out="{{t "stores.bookmark.signed_out" $.Data.Name}}" data-unread="{{t "stores.bookmark.unread" $.Data.Name}}">
   <a class="button primary step" href="{{(index .Open 0).URL}}" target="_blank" rel="noreferrer">{{t "stores.bookmark.name" $.Data.Name}}</a>
   <p class="hint"><span>{{t "stores.bookmark.drag"}}</span><span>{{t "stores.bookmark.copy"}}</span></p>
   <a class="button step" href="{{.BookmarkAt}}" target="_blank" rel="noreferrer">{{t "stores.bookmark.open" $.Data.Name}}</a>

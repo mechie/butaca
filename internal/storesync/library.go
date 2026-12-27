@@ -12,6 +12,8 @@ import (
 var (
 	// ErrInput: what the user typed or brought isn't what the store needs.
 	ErrInput = errors.New("not what the store needs")
+	// ErrNothing: it's what the store gives, with no games to add.
+	ErrNothing = errors.New("no games to add")
 	// ErrSignedOut: the store no longer takes the saved credentials, and
 	// only the user can give new ones.
 	ErrSignedOut = errors.New("signed out of the store")

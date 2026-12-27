@@ -479,7 +479,7 @@
     var here = location.origin + location.pathname;
     var field = document.querySelector("textarea[name=input]");
     link.href = "javascript:" + encodeURIComponent("(" + bringGames + ")(" +
-      [here + "#games=" + key + ".", box.dataset.elsewhere, box.dataset.signedOut, box.dataset.unread].map(function (s) { return JSON.stringify(s); }).join(",") + ")");
+      [here + "#games=" + key + ".", box.dataset.signedOut, box.dataset.unread].map(function (s) { return JSON.stringify(s); }).join(",") + ")");
     link.removeAttribute("target");
     box.hidden = false;
     // Here the address can't run: a tap copies it.
@@ -494,7 +494,9 @@
     history.replaceState(history.state, "", here);
     try {
       field.value = decodeURIComponent(brought[2]);
-    } catch (e) {
+    } catch (e) { // cut short on the way
+      say(box.dataset.unread);
+      field.closest("details").open = true;
       return;
     }
     // Any site can link here with a list of its own: without the key, the
@@ -735,12 +737,13 @@
     return new URLSearchParams(new FormData(form)).toString();
   }
 
-  // say floats a message of something that went wrong.
   // The bookmark: it runs on Battle.net's own site, alone, so it uses
-  // nothing of this script's. CD keys stay there.
-  function bringGames(to, elsewhere, signedOut, unread) {
+  // nothing of this script's. CD keys stay there. Tapped on any other site
+  // it only goes to Battle.net, and calls nothing: that site could have put
+  // its own alert there, and read Butaca's address and the key through it.
+  function bringGames(to, signedOut, unread) {
+    "use strict";
     if (location.host !== "account.battle.net") {
-      alert(elsewhere);
       location.href = "https://account.battle.net/";
       return;
     }
@@ -752,7 +755,11 @@
       }).then(function (page) {
         return page[name].map(function (game) {
           var kept = {};
-          fields.forEach(function (f) { kept[f] = game[f]; });
+          fields.forEach(function (f) {
+            // No classic game was seen, to know whether each has an icon.
+            if (!(f in game) && f !== "regionalGameFranchiseIconFilename") throw unread;
+            kept[f] = game[f];
+          });
           return kept;
         });
       });
@@ -767,6 +774,7 @@
     });
   }
 
+  // say floats a message of something that went wrong.
   function say(text) {
     var t = el("div", { "class": "toast", "data-hook": "toast", role: "alert" }, [text]);
     document.querySelector("main").prepend(t);

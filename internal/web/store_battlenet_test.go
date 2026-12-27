@@ -73,6 +73,9 @@ func TestBattlenetForm(t *testing.T) {
 	contains(t, "refused, unfolded", c.bring("hello").Body.String(), `data-hook="paste" open`)
 	contains(t, "refused", c.bring("hello").Body.String(), `role="alert">No games in that. Copy the whole page while signed in to Battle.net.<`)
 
+	const trial = `{"gameAccounts":[{"titleId":17459,"localizedGameName":"Diablo III","gameAccountStatus":"Trial","gameAccountRegion":"EU","lastPlayedDateMillis":null}],"classicGames":[]}`
+	contains(t, "nothing to add", c.bring(trial).Body.String(), `role="alert">Battle.net lists no games to add<`)
+
 	ca := *c
 	ca.lang = "ca"
 	contains(t, "in Catalan", ca.get(battlenetPath), ">Obre els jocs<", "Obre els jocs clàssics", "Enganxa-hi tot el text de les dues pàgines", "Si Battle.net et demana iniciar la sessió")
@@ -81,7 +84,7 @@ func TestBattlenetForm(t *testing.T) {
 
 const (
 	cdKey         = "XXXX-XXXX-XXXX"
-	battleGames   = `{"gameAccounts":[{"titleId":17459,"localizedGameName":"Diablo III","gameAccountName":"` + cdKey + `","gameAccountStatus":"Good"}]}`
+	battleGames   = `{"gameAccounts":[{"titleId":17459,"localizedGameName":"Diablo III","gameAccountName":"` + cdKey + `","gameAccountStatus":"Good","gameAccountRegion":"EU","lastPlayedDateMillis":null}]}`
 	battleClassic = `{"classicGames":[{"localizedGameName":"Diablo II","regionalGameFranchiseIconFilename":"diablo-ii.svg","cdKeys":["` + cdKey + `"]}]}`
 )
 

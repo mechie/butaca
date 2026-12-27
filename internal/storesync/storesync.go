@@ -229,7 +229,7 @@ func (s *Syncer) Disconnect(ctx context.Context, userID int64, service string) e
 }
 
 // Import adds the games of a file the user brought, and says how many it
-// had. ErrInput: it isn't the store's, or has none.
+// had. ErrInput: it isn't the store's; ErrNothing: it is, but has none.
 func (s *Syncer) Import(ctx context.Context, userID int64, service string, data []byte) (int, error) {
 	f := s.file(service)
 	if f == nil {
@@ -240,7 +240,7 @@ func (s *Syncer) Import(ctx context.Context, userID int64, service string, data 
 		return 0, plain(err, ErrInput)
 	}
 	if len(games) == 0 {
-		return 0, ErrInput
+		return 0, ErrNothing
 	}
 	if err := s.Store.ImportStoreGames(ctx, userID, service, owned(games), s.now()); err != nil {
 		return 0, err
