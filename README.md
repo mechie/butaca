@@ -41,6 +41,8 @@ See the [quickstart](docs/quickstart.md) to get up and going.
 - **Importing**: podcast history can be pulled via AntennaPod backups,
   game activity and achievements are synced several times daily from your Steam library,
   and supports migrating from one butaca library to a new one.
+- **Owned games**: remembers which stores you own each game on, so you can tell at a glance where to play it.
+  Steam is read for you, and the others are filled in from your playthroughs or by hand.
 - **Stats**: crawls your history for neat insights (hours watched and played, scoring curve, companions, etc),
   both by year and all-time, and generates the obligatory (and shareable) Wrapped slideshow (below).
 - **Mobile**: meant primarily for mobile use (desktop fully supported),

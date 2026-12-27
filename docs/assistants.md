@@ -85,6 +85,7 @@ This will give your assistant several additional tools:
 | `find_work` | searches providers for works | may exhaust provider quotas |
 | `add_work` | adds a work to the backlog or library | may add the wrong work, or more works than intended |
 | `import_works` | bulk import of works (up to 50 at once) for background matching, great for migrating from other systems | as `find_work` and `add_work` above |
+| `set_owned` | marks games as owned on a store, or a physical copy (up to 200 at once), great for pasting in a list from a store Butaca can't read | may mark the wrong game |
 | `start_pass`, `finish_pass`, `edit_pass`, `delete_pass` | adds, updates, or deletes passes (including optional fields such as companions, score, ...) | may update the wrong work or mangle the info |
 | `take_off_backlog` | takes an entry off the backlog | may take the wrong entry out of the backlog |
 | `undo_action` | undoes one of the connection's own actions | may undo the wrong action |

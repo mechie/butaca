@@ -51,7 +51,7 @@ type FieldChange struct {
 // entryTables are the tables of an entry's own changes (change_log.entry_id)
 // that its history shows; HistoryTables adds its work's.
 var (
-	entryTables   = []string{"library_entries", "pass_people", "passes", "activity", "recommendations", "entry_tags", "plays"}
+	entryTables   = []string{"library_entries", "pass_people", "passes", "activity", "recommendations", "entry_tags", "entry_owned", "plays"}
 	HistoryTables = append([]string{"works"}, entryTables...)
 )
 
@@ -99,6 +99,7 @@ func (s *Store) history(ctx context.Context, userID, entryID, from, to int64, li
 			coalesce(CASE c.table_name
 				WHEN 'pass_people' THEN (SELECT name FROM people WHERE id = coalesce(c.after ->> 'person_id', c.before ->> 'person_id'))
 				WHEN 'entry_tags' THEN (SELECT name FROM tags WHERE id = coalesce(c.after ->> 'tag_id', c.before ->> 'tag_id'))
+				WHEN 'entry_owned' THEN coalesce(c.after ->> 'service', c.before ->> 'service')
 				WHEN 'recommendations' THEN (SELECT name FROM people WHERE id = coalesce(c.after ->> 'person_id', c.before ->> 'person_id'))
 			END, '')
 		FROM change_log c
@@ -160,12 +161,16 @@ func superseded(now map[string]map[string]json.RawMessage, table, op string, row
 	json.Unmarshal([]byte(after), &a)
 	key := fmt.Sprint(table, " ", row)
 	if !soft {
-		// A link is its columns, and comes and goes.
+		// A link is the columns that tell it apart, and comes and goes.
 		state := a
 		if state == nil {
 			state = b
 		}
-		link, _ := json.Marshal(state)
+		id := map[string]json.RawMessage{}
+		for _, k := range linkID(table, slices.Collect(maps.Keys(state))) {
+			id[k] = state[k]
+		}
+		link, _ := json.Marshal(id)
 		key = table + " " + string(link)
 	}
 	cur, seen := now[key]
@@ -175,8 +180,12 @@ func superseded(now map[string]map[string]json.RawMessage, table, op string, row
 	}
 	switch {
 	case !soft:
-		// Added and since removed, or removed and since added again.
-		return (op == "insert") != (cur != nil)
+		// Added and since removed or replaced, or removed and since added
+		// again.
+		if op == "delete" {
+			return cur != nil
+		}
+		return !maps.EqualFunc(cur, a, func(x, y json.RawMessage) bool { return string(x) == string(y) })
 	case op == "update":
 		fields := changedFields(before, after, slices.Collect(maps.Keys(a)))
 		if len(fields) == 0 {

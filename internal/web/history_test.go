@@ -86,6 +86,11 @@ func TestHistoryInWords(t *testing.T) {
 				}
 				continue
 			}
+			if table == "entry_owned" {
+				need("history.entry_owned." + op + ".owned")
+				need("history.entry_owned." + op + ".not_owned")
+				continue
+			}
 			need("history." + table + "." + op)
 		}
 	}

@@ -329,7 +329,7 @@ func (s *Store) UpdateEntry(ctx context.Context, userID, id int64, ed EntryEdit)
 
 // changeWorkType makes a custom work another type. Backlog order and year
 // rankings are kept per type, so the entry goes to the bottom of the
-// backlog and off its rankings. A show's seasons, empty by now, go to the
+// backlog and off its rankings; only a game says where it's owned. A show's seasons, empty by now, go to the
 // Trash. A match the user kept custom stays that way.
 func changeWorkType(ctx context.Context, tx *sql.Tx, userID, entryID, workID int64, from, to string) (*QueuedMatch, error) {
 	if err := checkTypeHolds(ctx, tx, entryID, workID, from, to); err != nil {
@@ -344,6 +344,11 @@ func changeWorkType(ctx context.Context, tx *sql.Tx, userID, entryID, workID int
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM year_ranks WHERE user_id = ? AND entry_id = ?`, userID, entryID); err != nil {
 		return nil, err
+	}
+	if to != "game" {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM entry_owned WHERE entry_id = ?`, entryID); err != nil {
+			return nil, err
+		}
 	}
 	key, err := backlogKeyAtEnd(ctx, tx, userID)
 	if err != nil {

@@ -89,6 +89,7 @@ var tables = []table{
 	{"activity", "t.entry_id IN my_entries"},
 	{"recommendations", "t.entry_id IN my_entries"},
 	{"entry_tags", "t.entry_id IN my_entries"},
+	{"entry_owned", "t.entry_id IN my_entries"},
 	{"plays", "t.entry_id IN my_entries"},
 	{"play_players", "t.play_id IN my_plays"},
 	{"collections", "t.id IN my_collections"},

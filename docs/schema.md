@@ -45,7 +45,8 @@ task-shaped tools to MCP clients (see [assistants.md](assistants.md)).
 | `collections`, `collection_works` | series, franchise, creator, custom group | `kind`: `series`, `franchise`, `creator`, `custom`. `user_id` NULL = shared, filled from a provider and keyed by `external_ids`: an anime show with its films (`anilist`), a Hardcover series (`hardcover_series`, with `hardcover_slug`), a TMDB collection (`tmdb_collection`). `synced_at`: when a series was last read from its provider (not audited). `collection_works.number`: the provider's number for an entry ("2", "2.5": a novella between books), NULL in a user's own. |
 | `saved_views` | saved library view | `query` is the library page's query string (known parameters only, default sort left out). |
 | `series_follows` | user × shared series | The user's say in a series' news in the inbox (`store.NewInSeries`): `news_seen_at`, when they last skipped them; `muted_at`, when they stopped following it (cleared to follow again). No row: followed once they've finished one of its works. Never deleted. |
-| `health_dismissals` | problem the user said isn't one | A row the health page (`store.OddPasses` and friends) stops listing. `problem`: `dates` (`pass_id`), `people` (`person_id`, `other_person_id`), `twice` (`entry_id`, `other_entry_id`, either order), `covers` (`entry_id`), `unmarked` (`entry_id`: every Steam achievement unlocked, and passes, none at 100%), `unlogged` (`entry_id`: played on Steam, and no pass), `playtime` (`entry_id`: its hours aren't Steam's), `steam_dates` (`entry_id`: a pass lacks a month Steam knows) or `split` (`entry_id`: a pass with a long break). `fingerprint`: the values that made it a problem; when they change, the row is listed again (`covers`, `playtime`, `steam_dates` and `split` keep none: only Show again brings one back; `unmarked` keeps how many achievements the game had, `unlogged` whether all were unlocked). Restoring sets `deleted_at`. Not in an entry's history. |
+| `health_dismissals` | problem the user said isn't one | A row the health page (`store.OddPasses` and friends) stops listing. `problem`: `dates` (`pass_id`), `people` (`person_id`, `other_person_id`), `twice` (`entry_id`, `other_entry_id`, either order), `covers` (`entry_id`), `unmarked` (`entry_id`: every Steam achievement unlocked, and passes, none at 100%), `unlogged` (`entry_id`: played on Steam, and no pass), `playtime` (`entry_id`: its hours aren't Steam's), `steam_dates` (`entry_id`: a pass lacks a month Steam knows), `split` (`entry_id`: a pass with a long break) or `no_store` (`pass_id`: no `service`, of a game owned on one). `fingerprint`: the values that made it a problem; when they change, the row is listed again (`covers`, `playtime`, `steam_dates` and `split` keep none: only Show again brings one back; `unmarked` keeps how many achievements the game had, `unlogged` whether all were unlocked). Restoring sets `deleted_at`. Not in an entry's history. |
+| `entry_owned` | game entry × store | What the user says of where they own a game, besides what `v_owned` works out: `service` (a key of `store.Services`), `state`: `owned`, or `not_owned` (a playthrough is on it, but it isn't theirs: sold, borrowed), `platform`: a physical copy's console. A link table: a change deletes the row and adds another. |
 | `year_ranks` | entry in a year's ranking ("my #1 book of 2024") | Per `user_id`, `year` and the entry's work type: sort by `rank` as text (ascending = #1). A row counts only while its entry is live and in that year (`v_entry_years`); others stay, hidden. A link table: removing an entry from a ranking deletes the row. |
 | `change_log` | change | See above. `user_id`: the changed row's owner (NULL for a provider work). `entry_id`: the library entry the row belonged to when it was logged (the entry itself; a pass's for its companions, a play's for its players), NULL for rows of no entry; an entry's history reads it (`SELECT * FROM change_log WHERE user_id = 1 AND entry_id = 5 ORDER BY id DESC`). |
 | `genre_names` | provider's genre × Butaca genre | `vocabulary` (`tmdb`, `anilist`, `igdb`, `books` for Hardcover and Open Library, `bgg`, `podcastindex`); `key`: TMDB's genre ID (`'18'`), IGDB's `genres/N` or `themes/N`, else the provider's name in lower case; `genre` (one of `store.GenreIDs`); `name`: the provider's name for an ID, to read by and for the live test to check, else NULL. A key may map to several genres or none. Written by migrations only: one that changes them reruns 0035's first fill (its last three `UPDATE works SET genres`), since the triggers only run when a work changes (`genre_counts` then follows). Not audited, not exported. |
@@ -116,6 +117,12 @@ rows and plays name the list line they came from, and a recommendation is
   one, two for someone who owns two editions.
 - `v_steam_progress(user_id, entry_id, app_id, unlocked, achievements,
   complete)`: those with achievements.
+- `v_owned(user_id, entry_id, service, via, platform)`: **where a game is
+  owned**, one row per reason to say so (`via`): `sync` (in the store's
+  own list as last synced: Steam's), `pass` (a playthrough on it, unless
+  `entry_owned` says `not_owned`) or `hand` (`entry_owned` says `owned`).
+  Several rows can give the same store: use `DISTINCT entry_id, service`.
+  `platform`: a physical copy's console, else NULL.
 - `v_library`: one row per live entry with `entry_id`, `user_id`,
   `work_id`, `type`, `title`,
   `original_title`, `titles` (the work's other languages), `release_year`,
@@ -383,6 +390,16 @@ JOIN works w ON w.id = p.work_id, json_each(w.genres) g
 WHERE p.user_id = 1 AND p.status = 'done' AND p.finished_year = 2024
 GROUP BY genre
 ORDER BY entries DESC, genre
+```
+
+### 20. Backlog games owned on GOG or Epic, in priority order
+
+```sql
+SELECT l.title, group_concat(DISTINCT o.service) AS stores
+FROM v_library l JOIN v_owned o ON o.entry_id = l.entry_id
+WHERE l.user_id = 1 AND l.in_backlog = 1 AND o.service IN ('gog', 'epic')
+GROUP BY l.entry_id
+ORDER BY l.backlog_rank
 ```
 
 ## Export

@@ -13,6 +13,7 @@
   <label{{if eq .Field "recommender"}} class="invalid"{{end}}>{{t "recommendations.free_text"}}
     <input name="free_text" value="{{$f.Get "free_text"}}" autocomplete="off" placeholder="{{t "recommendations.free_text_hint"}}"></label>
   <label>{{t "form.note"}} <input name="note" value="{{$f.Get "note"}}" autocomplete="off"></label>
+  {{else if eq $d.Kind "owned"}}{{with $d.Owned}}{{template "owned_fields" dict "Pick" . "Invalid" (eq $.Field "store")}}{{end}}
   {{else if eq $d.Kind "collections"}}
   <label{{if eq .Field "name"}} class="invalid"{{end}}>{{t "collections.add"}}
     <input name="name" value="{{$f.Get "name"}}" list="my-collections" placeholder="{{t "collections.placeholder"}}" required pattern=".*\S.*" title="{{t "error.required"}}" autocomplete="off"></label>
@@ -26,7 +27,7 @@
   <label>{{t "form.note"}} <input name="note" value="{{$f.Get "note"}}" autocomplete="off"></label>
   {{end}}
   <div class="actions">
-    <button class="primary" data-hook="save">{{if eq $d.Kind "plays"}}{{t "plays.save"}}{{else}}{{t "action.add"}}{{end}}</button>
+    <button class="primary" data-hook="save">{{if eq $d.Kind "plays"}}{{t "plays.save"}}{{else if eq $d.Kind "owned"}}{{t "action.save"}}{{else}}{{t "action.add"}}{{end}}</button>
     <a class="button" href="{{$here}}" data-leave>{{t "action.cancel"}}</a>
   </div>
 </form>

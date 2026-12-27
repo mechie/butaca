@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -99,8 +100,8 @@ func (s *server) split(w http.ResponseWriter, r *http.Request) {
 			seasons = append(seasons, id)
 		}
 	}
-	err := s.withUndo(w, r, e.ID, "toast.split", func() error {
-		_, err := s.store.SplitPass(r.Context(), userID(r), ps.ID, seasons)
+	err := s.withUndo(w, r, e.ID, "toast.split", func(ctx context.Context) error {
+		_, err := s.store.SplitPass(ctx, userID(r), ps.ID, seasons)
 		return err
 	})
 	if err != nil {

@@ -20,6 +20,7 @@ var filterTypes = map[string][]string{
 	"finished":     {"movie", "show", "book", "comic", "game", "podcast", "live_event", "other"},
 	"no_finish":    {"movie", "show", "book", "comic", "game", "podcast", "live_event", "other"},
 	"format":       {"movie", "show", "book", "comic", "podcast", "live_event", "other"},
+	"owned":        {"game"},
 	"service":      {"game"},
 	"platform":     {"game"},
 	"hours_min":    {"game"},
@@ -73,6 +74,7 @@ func (s *server) libraryFilter(q url.Values) store.Filter {
 		ScoreMax:     formIntIn(q, "score_max", 1, 10),
 		Scores:       scoreFilters[q.Get("unscored")],
 		Format:       typedText(q.Get("format")),
+		Owned:        slices.DeleteFunc(slices.Clone(q["owned"]), func(v string) bool { return v != store.None && !slices.Contains(store.Services, v) }),
 		Service:      q.Get("service"),
 		Platform:     typedText(q.Get("platform")),
 		City:         typedText(q.Get("city")),
@@ -99,6 +101,9 @@ func (s *server) libraryFilter(q url.Values) store.Filter {
 	}
 	if !fits("format") {
 		f.Format = ""
+	}
+	if !fits("owned") {
+		f.Owned = nil
 	}
 	if !fits("service") || f.Service != store.None && !slices.Contains(store.Services, f.Service) {
 		f.Service = ""
@@ -145,7 +150,7 @@ var scoreFilters = map[string]store.ScoreFilter{"1": store.Unscored, "pending": 
 
 // viewParams are the library's query parameters a saved view keeps.
 var viewParams = []string{"q", "type", "status", "year_from", "year_to", "finished_from", "finished_to", "no_finish",
-	"score_min", "score_max", "unscored", "format", "service", "platform", "city", "hours_min", "no_hours", "completion",
+	"score_min", "score_max", "unscored", "format", "owned", "service", "platform", "city", "hours_min", "no_hours", "completion",
 	"tag", "recommender", "companion", "genre", "notes", "repeated", "open_seasons", "sort", "dir"}
 
 // viewQuery is the canonical form of a library query: known parameters
@@ -245,6 +250,12 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 	if f.Service != "" && f.Service != store.None && !slices.Contains(services, f.Service) {
 		services = append(services, f.Service)
 	}
+	owned, err := s.store.OwnedServices(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	owned = slices.DeleteFunc(slices.Clone(store.Services), func(v string) bool { return !slices.Contains(owned, v) && !slices.Contains(f.Owned, v) })
 	platforms, err := s.store.Platforms(ctx, u)
 	if err != nil {
 		s.fail(w, r, err)
@@ -276,7 +287,7 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 	s.renderPage(w, r, http.StatusOK, "library", &page{Nav: "library", Title: "library.title", Form: q, Data: libraryData{
 		Groups: groupRows(rows, f.Sort == "type", counts, g.From), Count: total, Grow: g, Ranked: f.Sort == "score" && f.Desc,
 		Fixed: fixed, Filter: f, Types: store.WorkTypes, Statuses: append(slices.Clone(store.Statuses), "backlog"), People: people,
-		Tags: tags, Genres: genreChoice(reqCtx(ctx).printer, genresByUse(reqCtx(ctx).printer, genres, f.Genres, peekGenres), f.Genres, peekGenres, "genre.more"), Formats: typed(formats), Services: services, Platforms: typed(platforms), Cities: typed(cities), Completions: store.Completions,
+		Tags: tags, Genres: genreChoice(reqCtx(ctx).printer, genresByUse(reqCtx(ctx).printer, genres, f.Genres, peekGenres), f.Genres, peekGenres, "genre.more"), Formats: typed(formats), Owned: owned, Services: services, Platforms: typed(platforms), Cities: typed(cities), Completions: store.Completions,
 		Sorts: sortLinks(q, f), Active: active, Views: views, Current: current, Query: query,
 	}})
 }
@@ -299,6 +310,7 @@ type libraryData struct {
 	Tags                                              []store.Tag
 	Genres                                            genrePicker // in the library, the most common first
 	Formats, Services, Platforms, Cities, Completions []string
+	Owned                                             []string // the services games are owned on
 	Sorts                                             []sortLink
 	Active                                            []activeFilter
 	Views                                             []savedView
@@ -314,6 +326,7 @@ type backlogData struct {
 	Counts []store.TypeCount
 	Total  int
 	Grow   growth
+	Owned  map[int64][]string // the services its games are owned on, by entry
 }
 
 // libraryParams keeps the library's own parameters of q.
@@ -466,6 +479,9 @@ func (s *server) activeFilters(r *http.Request, q url.Values, people []store.Per
 			out = append(out, activeFilter{p.T("genre." + g), withoutValue("genre", g)})
 		}
 	}
+	if len(f.Owned) > 0 {
+		out = append(out, activeFilter{ownedLabel(p, f.Owned), without("owned")})
+	}
 	flag(f.Service == store.None, "library.no_service", "service")
 	if f.Service != "" && f.Service != store.None {
 		out = append(out, activeFilter{serviceName(p, f.Service), without("service")})
@@ -589,7 +605,23 @@ func (s *server) backlog(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	var games []int64
+	for _, row := range rows {
+		if row.Type == "game" {
+			games = append(games, row.EntryID)
+		}
+	}
+	on, err := s.store.OwnedOf(r.Context(), userID(r), games)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	owned := map[int64][]string{}
+	for id, o := range on {
+		owned[id] = store.Stores(o)
+	}
 	s.render(w, r, http.StatusOK, "backlog", "backlog", "backlog.title", backlogData{
-		Rows: rows, Type: typ, Counts: counts, Total: total, Grow: s.grown(g, shown, "/backlog", params),
+		Owned: owned,
+		Rows:  rows, Type: typ, Counts: counts, Total: total, Grow: s.grown(g, shown, "/backlog", params),
 	})
 }

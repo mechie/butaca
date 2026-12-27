@@ -417,6 +417,20 @@ func TestChangeWorkType(t *testing.T) {
 		}
 	})
 
+	t.Run("only a game is owned on stores", func(t *testing.T) {
+		game := must[int64](t)(s.AddEntry(ctx, alex, store.NewEntry{Type: "game", Title: "Owned"}))
+		check(t, s.SetOwned(ctx, alex, game, store.OwnedEdit{Add: []string{"gog"}}))
+		must[*store.QueuedMatch](t)(retype(game, "game"))
+		if got := must[[]store.Owned](t)(s.OwnedOn(ctx, alex, game)); len(got) != 1 {
+			t.Errorf("still a game, owned %+v", got)
+		}
+		must[*store.QueuedMatch](t)(retype(game, "book"))
+		if got := must[[]store.Owned](t)(s.OwnedOn(ctx, alex, game)); len(got) != 0 {
+			t.Errorf("a book, owned %+v", got)
+		}
+		must[*store.QueuedMatch](t)(retype(game, "game"))
+	})
+
 	t.Run("refused when the new type would hide data", func(t *testing.T) {
 		show := must[int64](t)(s.AddEntry(ctx, alex, store.NewEntry{Type: "show", Title: "Seasons", Seasons: 2}))
 		seasons := must[store.Entry](t)(s.Entry(ctx, alex, show)).Seasons

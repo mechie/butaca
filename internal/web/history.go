@@ -108,6 +108,7 @@ var historyFields = map[string]map[string]fieldKind{
 		"source_ref": fieldHidden, "deleted_at": fieldHidden,
 	},
 	"entry_tags":  {"entry_id": fieldHidden, "tag_id": fieldHidden},
+	"entry_owned": {"entry_id": fieldHidden, "service": fieldHidden, "state": fieldHidden, "platform": fieldText},
 	"pass_people": {"pass_id": fieldHidden, "person_id": fieldHidden},
 }
 
@@ -170,6 +171,11 @@ func describeChange(p *i18n.Printer, c store.Change) historyLine {
 		id += "." + field(c, "status").After
 	}
 	who := c.Label
+	if c.Table == "entry_owned" {
+		state := field(c, "state")
+		id += "." + state.After + state.Before
+		who = serviceName(p, who)
+	}
 	if who == "" && c.Table == "recommendations" {
 		who = field(c, "free_text").After + field(c, "free_text").Before
 	}

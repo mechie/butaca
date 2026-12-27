@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -16,9 +17,7 @@ func (s *server) healthFill(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if done.Entries > 0 {
-		s.setToast(w, toast{Msg: "toast.hours_filled", Title: reqCtx(r.Context()).printer.N("health.playthroughs", done.Entries), From: done.From, To: done.To})
-	}
+	s.filledToast(w, r, "toast.hours_filled", done)
 	s.healthBack(w, r)
 }
 
@@ -43,8 +42,8 @@ func (s *server) healthDates(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	err := s.withUndo(w, r, id, "toast.steam_dates", func() error {
-		return s.store.FillSteamDates(r.Context(), userID(r), id, store.SteamDates{Started: fuzzy.Date(r.PostForm.Get("started")), Finished: fuzzy.Date(r.PostForm.Get("finished"))})
+	err := s.withUndo(w, r, id, "toast.steam_dates", func(ctx context.Context) error {
+		return s.store.FillSteamDates(ctx, userID(r), id, store.SteamDates{Started: fuzzy.Date(r.PostForm.Get("started")), Finished: fuzzy.Date(r.PostForm.Get("finished"))})
 	})
 	if errors.Is(err, store.ErrStale) {
 		s.steamChanged(w, r, id, func() { s.healthBack(w, r) })
@@ -145,8 +144,8 @@ func (s *server) playSplitDo(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	err := s.withUndo(w, r, id, "toast.play_split", func() error {
-		return s.store.SplitPlaythrough(r.Context(), userID(r), id, r.PostForm.Get("shown"))
+	err := s.withUndo(w, r, id, "toast.play_split", func(ctx context.Context) error {
+		return s.store.SplitPlaythrough(ctx, userID(r), id, r.PostForm.Get("shown"))
 	})
 	if errors.Is(err, store.ErrStale) {
 		s.steamChanged(w, r, id, func() { seeOther(w, r, s.entryURL(id)+"/split") })

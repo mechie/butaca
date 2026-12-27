@@ -158,6 +158,13 @@ func actionText(p *i18n.Printer, a store.Action) string {
 	if a.Tool == "import_works" {
 		return p.N("assist.action.import_works", a.Count)
 	}
+	if a.Tool == "set_owned" {
+		id := "assist.action.set_owned"
+		if serviceLogos[a.Subject].name == "" {
+			id = "assist.action.set_owned_as" // a physical copy, or another store
+		}
+		return p.N(id, a.Count, serviceName(p, a.Subject))
+	}
 	return p.T("assist.action."+a.Tool, a.Subject)
 }
 

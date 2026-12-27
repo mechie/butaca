@@ -219,19 +219,61 @@ Name, Value */}}
 
 {{/* The store or launcher a game was played on: a dropdown with logos,
 which a <select> can't show. dict: Services, Cur, None (the first
-choice's label), Invalid */}}
+choice's label), Owned (where the user owns the game, listed first), Invalid,
+Missing (offers None, on none), Label (its legend, unless Service) */}}
 {{define "service_field"}}{{$c := .Cur}}
 <fieldset class="logo-pick{{if .Invalid}} invalid{{end}}">
-  <legend>{{t "pass.service"}}</legend>
+  <legend>{{t (or .Label "pass.service")}}</legend>
   <details data-pick>
     <summary data-hook="service"><span>{{if and .Missing (eq $c "none")}}{{t "format.none"}}{{else if $c}}{{serviceLogo $c}}{{serviceName $c}}{{else}}{{t .None}}{{end}}</span>{{icon "down"}}</summary>
     <div class="options">
-      <label><input type="radio" name="service" value=""{{if not $c}} checked{{end}}><span>{{t .None}}</span></label>
+      {{if .Owned}}<p class="group">{{t "owned.title"}}</p>
+      {{range .Owned}}{{template "service_option" dict "Service" . "Cur" $c}}{{end}}
+      <p class="group">{{t "owned.other_stores"}}</p>
+      {{else}}{{template "service_option" dict "None" .None "Cur" $c}}{{end}}
       {{if .Missing}}<label><input type="radio" name="service" value="none"{{if eq $c "none"}} checked{{end}}><span>{{t "format.none"}}</span></label>{{end}}
-      {{range .Services}}<label><input type="radio" name="service" value="{{.}}"{{if eq . $c}} checked{{end}}><span>{{serviceLogo .}}{{serviceName .}}</span></label>{{end}}
+      {{range .Services}}{{template "service_option" dict "Service" . "Cur" $c}}{{end}}
+      {{if .Owned}}{{template "service_option" dict "None" .None "Cur" $c}}{{end}}
     </div>
   </details>
 </fieldset>
+{{end}}
+
+{{/* One of service_field's choices. dict: Service, or None (its label), Cur */}}
+{{define "service_option"}}<label><input type="radio" name="service" value="{{.Service}}"{{if eq (or .Service "") .Cur}} checked{{end}}><span>{{with .Service}}{{serviceLogo .}}{{serviceName .}}{{else}}{{t .None}}{{end}}</span></label>{{end}}
+
+{{/* The logos of services, each named for screen readers. */}}
+{{define "service_logos"}}<span class="logos">{{range .}}{{service .}}{{end}}</span>{{end}}
+
+{{/* Where a game is owned: every store to tick, and a physical copy's
+console (shown once it's ticked: app.css, :has). dict: Pick (an
+ownedPicker), Invalid */}}
+{{define "owned_fields"}}{{$d := .Pick}}
+<input type="hidden" name="was" value="{{$d.Was}}">
+<fieldset class="owned-pick{{if .Invalid}} invalid{{end}}">
+  <legend class="sr">{{t "owned.stores"}}</legend>
+  {{range $d.Choices}}<label><input type="checkbox" name="store" value="{{.Service}}"{{if .On}} checked{{end}}{{if .Locked}} disabled{{end}}>{{serviceLogo .Service}}
+    <span>{{serviceName .Service}}{{if .Locked}}<small>{{t "owned.from_store" (serviceName .Service)}}</small>{{end}}</span>{{if .Locked}}{{icon "lock"}}{{else}}{{icon "check"}}{{end}}</label>
+  {{- if eq .Service "physical"}}<div class="which"><input name="platform" value="{{$d.Platform}}" list="owned-platforms" aria-label="{{t "owned.platform"}}" placeholder="{{t "owned.platform_hint"}}" autocomplete="off"></div>{{end}}
+  {{end}}
+</fieldset>
+<datalist id="owned-platforms">{{range $d.Platforms}}<option value="{{.}}">{{end}}</datalist>
+{{end}}
+
+{{/* The sheet of owned_fields, opened by its summary. dict: Here
+(the entry's URL), Pick */}}
+{{define "owned_panel"}}
+<div class="panel">
+  <span class="grab" aria-hidden="true"></span>
+  <h2 class="panel-title">{{t "owned.title"}}</h2>
+  <form method="post" action="{{.Here}}/owned">
+    <div class="panel-body stack">{{template "owned_fields" dict "Pick" .Pick}}</div>
+    <div class="panel-foot">
+      <a class="button link" href="{{.Here}}">{{t "action.cancel"}}</a>
+      <button class="primary" data-hook="save-owned">{{t "action.save"}}</button>
+    </div>
+  </form>
+</div>
 {{end}}
 
 {{/* A pass's completion, with None to clear one it has; without one, the

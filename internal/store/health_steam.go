@@ -485,8 +485,15 @@ func (s *Store) FillSteamHours(ctx context.Context, userID int64) (Changed, erro
 			return err
 		}
 		for _, g := range fill {
+			p := g.fillable()
 			if _, err := tx.ExecContext(ctx, `UPDATE passes SET hours = ?, hours_typed_at = NULL, service = '`+ServiceSteam+`', platform = coalesce(nullif(platform, ''), '`+SteamPlatform+`'),
-				updated_at = `+nowSQL+` WHERE id = ?`, exactHours(g.minutes), g.fillable().id); err != nil {
+				updated_at = `+nowSQL+` WHERE id = ?`, exactHours(g.minutes), p.id); err != nil {
+				return err
+			}
+			if p.onSteam() {
+				continue
+			}
+			if err := playedOn(ctx, tx, g.id, ServiceSteam); err != nil {
 				return err
 			}
 		}

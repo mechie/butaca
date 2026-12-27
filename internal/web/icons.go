@@ -24,6 +24,7 @@ var icons = map[string]string{
 	"pause":       "M7.5 6.5h2v11h-2zM14.5 6.5h2v11h-2z", // filled (app.css)
 	"down":        "M6 9l6 6 6-6",
 	"check":       "M5 12.5l4.5 4.5L19 7",
+	"lock":        "M7 11V8a5 5 0 0 1 10 0v3M5.5 11h13v9h-13z",
 	"close":       "M6 6l12 12M18 6 6 18",
 	"calendar":    "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
 	"trophy":      "M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8M10 17h4",

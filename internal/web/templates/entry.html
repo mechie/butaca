@@ -41,6 +41,10 @@
         {{- if eq $type "show"}}{{with .Data.SeasonsOut}} · {{tn "length.seasons" .}}{{end}}{{with $e.Work.Length.Aired}} · {{tn "length.episodes" .}}{{end}}{{end}}
         {{- with runtime $e.Work.Length.Minutes}} · {{.}}{{end}}</p>
       {{with .Data.Genres}}<p class="genres"><span class="sr">{{t "genre.list"}}: </span>{{range $i, $g := .}}{{if $i}} · {{end}}<a href="/library?genre={{$g.ID}}&amp;type={{$e.Work.Type}}">{{$g.Name}}</a>{{end}}</p>{{end}}
+      {{with .Data.Owned}}{{if .Stores}}<details class="sheet-menu owned-line" data-hook="owned">
+        <summary>{{t "owned.title"}} {{template "service_logos" .Stores}}</summary>
+        {{template "owned_panel" dict "Here" $here "Pick" .}}
+      </details>{{end}}{{end}}
       <div class="tags-row" data-hook="badges">
         {{with $row.Status}}<span class="pill"><span class="status status-{{.}}" data-hook="status">{{status .}}</span></span>{{end}}
         {{if $row.Ongoing}}<span class="pill">{{t "badge.ongoing"}}</span>{{end}}
@@ -360,9 +364,14 @@
 </section>
 {{end}}
 
-{{if not (and $recs $cols $tags $act)}}
+{{$unowned := and .Data.Owned (not .Data.Owned.Stores)}}
+{{if or $unowned (not (and $recs $cols $tags $act))}}
 <section class="item-section add-tray">
   <h2 class="sr">{{t "entry.add_more"}}</h2>
+  {{if $unowned}}<details class="sheet-menu" data-hook="owned">
+    <summary class="chip add">{{t "owned.add_chip"}}</summary>
+    {{template "owned_panel" dict "Here" $here "Pick" .Data.Owned}}
+  </details>{{end}}
   {{if not $recs}}{{template "add_recommendation" (dict "Label" (t "recommendations.add_chip") "F" $f)}}{{end}}
   {{if not $cols}}{{template "add_collection" $f}}{{end}}
   {{if not $tags}}{{template "add_tag" $f}}{{end}}

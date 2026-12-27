@@ -138,7 +138,8 @@ type Filter struct {
 	ScoreMax     int
 	Scores       ScoreFilter
 	Format       string
-	Service      string // of Services
+	Service      string   // of Services
+	Owned        []string // on any of these services; None: on none
 	Platform     string
 	City         string // live events
 	HoursMin     float64
@@ -293,6 +294,9 @@ func libraryWhere(userID int64, f Filter) (string, []any) {
 	} else if f.Service != "" {
 		add(hasPass("p.service = ?"), f.Service)
 	}
+	if cond, a := ownedWhere(userID, f.Owned); cond != "" {
+		add(cond, a...)
+	}
 	if f.Platform == None {
 		add("l.type = 'game' AND " + hasPass(noText("p.platform")))
 	} else if f.Platform != "" {
@@ -357,6 +361,28 @@ func libraryWhere(userID int64, f Filter) (string, []any) {
 			OR EXISTS (SELECT 1 FROM json_each(l.titles) WHERE value LIKE ? ESCAPE '\'))`, like, like, like)
 	}
 	return strings.Join(where, " AND "), args
+}
+
+// ownedWhere is the condition on v_library l for owning a game on any of
+// these services, or, with None, on none; "" for no services.
+func ownedWhere(userID int64, on []string) (string, []any) {
+	var conds []string
+	var args []any
+	if services := slices.DeleteFunc(slices.Clone(on), func(v string) bool { return !slices.Contains(Services, v) }); len(services) > 0 {
+		args = append(args, userID)
+		for _, v := range services {
+			args = append(args, v)
+		}
+		conds = append(conds, "l.entry_id IN (SELECT entry_id FROM v_owned WHERE user_id = ? AND service IN ("+placeholders(len(services))+"))")
+	}
+	if slices.Contains(on, None) {
+		conds = append(conds, "l.type = 'game' AND l.entry_id NOT IN (SELECT entry_id FROM v_owned WHERE user_id = ?)")
+		args = append(args, userID)
+	}
+	if len(conds) == 0 {
+		return "", nil
+	}
+	return "(" + strings.Join(conds, " OR ") + ")", args
 }
 
 // typeOrder is an ORDER BY term putting col's work types in WorkTypes order.
