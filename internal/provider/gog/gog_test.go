@@ -9,11 +9,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/registry"
 	"github.com/mechie/butaca/internal/storesync"
 )
 
@@ -68,6 +70,11 @@ func listing(n, pages, total int, ids ...int) string {
 	return fmt.Sprintf(`{"page":%d,"pages":%d,"total":%d,"_embedded":{"items":[%s]}}`, n, pages, total, strings.Join(items, ","))
 }
 
+// cover is a fixture image's cover, by the eight digits its name repeats.
+func cover(part string) string {
+	return "https://" + CoverHost + "/" + strings.Repeat(part, 8) + "_glx_vertical_cover.jpg"
+}
+
 func games(t *testing.T, a *API) ([]storesync.Game, error) {
 	t.Helper()
 	return a.Games(t.Context(), player, func(string) error {
@@ -83,9 +90,9 @@ func TestGames(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []storesync.Game{
-		{ID: "1000000001", Name: "Lantern Hollow", IGDBUIDs: []string{"1000000001"}},
-		{ID: "1", Name: "Old Harbour Classic", IGDBUIDs: []string{"1"}},
-		{ID: "1000000005", Name: "Tin Orchard", Minutes: 1720, LastPlayed: time.Date(2025, time.December, 17, 15, 19, 11, 0, time.UTC), IGDBUIDs: []string{"1000000005"}},
+		{ID: "1000000001", Name: "Lantern Hollow", IGDBUIDs: []string{"1000000001"}, CoverURL: cover("00000001")},
+		{ID: "1", Name: "Old Harbour Classic", IGDBUIDs: []string{"1"}, CoverURL: cover("00000002")},
+		{ID: "1000000005", Name: "Tin Orchard", Minutes: 1720, LastPlayed: time.Date(2025, time.December, 17, 15, 19, 11, 0, time.UTC), IGDBUIDs: []string{"1000000005"}, CoverURL: cover("00000005")},
 		{ID: "1000000006", Name: "GOG Product 1000000006", IGDBUIDs: []string{"1000000006"}},
 		{ID: "1000000007", Name: "Soundtrack Shop Simulator", Minutes: 3, IGDBUIDs: []string{"1000000007"}},
 	}
@@ -179,8 +186,8 @@ func TestPrivate(t *testing.T) {
 			t.Fatalf("Games: %v", err)
 		}
 	}
-	if _, err := a.Connect(t.Context(), player); !errors.Is(err, storesync.ErrPrivate) {
-		t.Errorf("Connect: %v", err)
+	if got, err := a.Connect(t.Context(), player); err != nil || got.Secret != player {
+		t.Errorf("Connect: %+v, %v", got, err)
 	}
 	if *calls != 7 {
 		t.Errorf("%d requests, want 7", *calls)
@@ -277,5 +284,50 @@ func TestParseName(t *testing.T) {
 		if got, ok := ParseName(in); got != want || ok != (want != "") {
 			t.Errorf("ParseName(%q) = %q, %v, want %q", in, got, ok, want)
 		}
+	}
+}
+
+func TestCoverHost(t *testing.T) {
+	if !slices.Contains(registry.StoreCoverHosts, CoverHost) {
+		t.Errorf("covers from %s are refused", CoverHost)
+	}
+}
+
+func TestCoverURL(t *testing.T) {
+	hash := strings.Repeat("0a", 32)
+	want := "https://" + CoverHost + "/" + hash + "_glx_vertical_cover.jpg"
+	for in, want := range map[string]string{
+		"https://images.gog-statics.com/" + hash + ".png":      want,
+		"//images.gog-statics.com/" + hash + "_392.jpg":        want,
+		"https://images.gog-statics.com/" + hash:               "",
+		"https://images.gog-statics.com/" + hash + "0.png":     "",
+		"https://images.gog-statics.com.example/" + hash + ".": "",
+		"https://example.com/" + hash + ".png":                 "",
+		"":                                                     "",
+	} {
+		if got := coverURL(in); got != want {
+			t.Errorf("coverURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// The account's name is in every address, and stays out of errors, which
+// are logged.
+func TestErrorsLackTheName(t *testing.T) {
+	a, _ := serve(t, func(int) (int, string) { return http.StatusOK, "nonsense" })
+	_, garbled := games(t, a)
+	a.Base = "http://127.0.0.1:1"
+	_, unreachable := games(t, a)
+	_, connecting := a.Connect(t.Context(), player)
+	for _, err := range []error{garbled, unreachable, connecting} {
+		if err == nil || strings.Contains(err.Error(), player) {
+			t.Errorf("got %v", err)
+		}
+	}
+}
+
+func TestLimits(t *testing.T) {
+	if Limits.Interval != 2*time.Second || Limits.MaxInFlight != 1 {
+		t.Errorf("%+v", Limits)
 	}
 }

@@ -34,6 +34,7 @@ var All = append(Sources[:len(Sources):len(Sources)], wikidata.Info)
 var StoreCoverHosts = []string{
 	steam.CoverHost,
 	"img.itch.zone",
+	"images.gog-statics.com",
 }
 
 // Lookup returns the provider with the ID, or the zero Info.

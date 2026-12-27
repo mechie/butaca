@@ -27,6 +27,9 @@ import (
 // a page per 50 games.
 var Limits = provider.Limits{Interval: 2 * time.Second, MaxInFlight: 1}
 
+// CoverHost is where covers come from.
+const CoverHost = "images.gog-statics.com"
+
 const (
 	// maxPages bounds a library at 10,000 games.
 	maxPages     = 200
@@ -48,13 +51,15 @@ func New(c *provider.Client) *API {
 // Service is GOG's key in store.Services.
 func (a *API) Service() string { return "gog" }
 
-// Connect takes a GOG user name or the address of a profile.
+// Connect takes a GOG user name or the address of a profile. One whose
+// games are private connects too: GOG knows the name, and syncs say what's
+// wrong until its owner opens them.
 func (a *API) Connect(ctx context.Context, input string) (storesync.Credentials, error) {
 	name, ok := ParseName(input)
 	if !ok {
 		return storesync.Credentials{}, storesync.ErrInput
 	}
-	if _, err := a.page(ctx, name, 1); err != nil {
+	if _, err := a.page(ctx, name, 1); err != nil && !errors.Is(err, storesync.ErrPrivate) {
 		if errors.Is(err, provider.ErrNotFound) {
 			err = fmt.Errorf("%w: GOG has no such profile", storesync.ErrInput)
 		}
@@ -137,6 +142,7 @@ type item struct {
 	Game *struct { // null for some games GOG no longer sells
 		ID    json.RawMessage `json:"id"`
 		Title string          `json:"title"`
+		Image string          `json:"image"` // a wide one, at its full size
 	} `json:"game"`
 	// Stats are keyed by the account's Galaxy ID; [] for a game never played.
 	Stats json.RawMessage `json:"stats"`
@@ -188,7 +194,7 @@ func (it item) game() (storesync.Game, bool, error) {
 	if !productID.MatchString(id) {
 		return storesync.Game{}, false, errors.New("gog: a game without a product ID")
 	}
-	g := storesync.Game{ID: id, Name: strings.TrimSpace(it.Game.Title), IGDBUIDs: []string{id}}
+	g := storesync.Game{ID: id, Name: strings.TrimSpace(it.Game.Title), IGDBUIDs: []string{id}, CoverURL: coverURL(it.Game.Image)}
 	if g.Name == "" {
 		g.Name = "GOG Product " + id // as GOG itself calls one it has no title for
 	}
@@ -206,6 +212,18 @@ func (it item) game() (storesync.Game, bool, error) {
 		}
 	}
 	return g, true, nil
+}
+
+var imageRE = regexp.MustCompile(`^(?:https?:)?//images\.gog-statics\.com/([0-9a-f]{64})[._]`)
+
+// coverURL is the upright cut of a game's image that GOG Galaxy shows,
+// 342×482; "" for an address that isn't a game's image.
+func coverURL(image string) string {
+	m := imageRE.FindStringSubmatch(image)
+	if m == nil {
+		return ""
+	}
+	return "https://" + CoverHost + "/" + m[1] + "_glx_vertical_cover.jpg"
 }
 
 var (

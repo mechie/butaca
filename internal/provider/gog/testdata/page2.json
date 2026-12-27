@@ -2,7 +2,7 @@
   "page": 2, "limit": 50, "pages": 2, "total": 9,
   "_links": {"self": {"href": "http://www.gog.com/u/example-player/games/stats?sort=recent_playtime&order=asc&page=2"}},
   "_embedded": {"items": [
-    {"game": {"id": "1000000005", "title": "Tin Orchard", "url": "/en/game/tin_orchard", "achievementSupport": true, "image": "https://images.gog-statics.com/00000005.png"}, "stats": {"40000000000000001": {"achievementsPercentage": 5, "playtime": 1720, "lastSession": "2025-12-17T16:19:11+01:00"}}},
+    {"game": {"id": "1000000005", "title": "Tin Orchard", "url": "/en/game/tin_orchard", "achievementSupport": true, "image": "https://images.gog-statics.com/0000000500000005000000050000000500000005000000050000000500000005.png"}, "stats": {"40000000000000001": {"achievementsPercentage": 5, "playtime": 1720, "lastSession": "2025-12-17T16:19:11+01:00"}}},
     {"game": {"id": 1000000006, "title": "", "url": "", "achievementSupport": false, "image": ""}, "stats": {"40000000000000001": {"playtime": 0, "lastSession": null}}},
     {"game": {"id": "1000000007", "title": "Soundtrack Shop Simulator", "url": "/en/game/soundtrack_shop_simulator", "achievementSupport": false, "image": ""}, "stats": {"40000000000000001": {"playtime": 3, "lastSession": "1970-01-01T00:00:00+00:00"}}}
   ]}
