@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -109,7 +110,7 @@ func (s *server) storeStatuses(ctx context.Context, userID int64) ([]storesync.S
 	return s.Stores.Statuses(ctx, userID)
 }
 
-// storeLines are the stores as Settings lists them, Steam first.
+// storeLines are the stores as Settings lists them, by name.
 func (s *server) storeLines(r *http.Request) ([]storeLine, error) {
 	ctx, u := r.Context(), userID(r)
 	steam, err := s.steamLine(ctx, reqCtx(ctx).printer, u)
@@ -124,6 +125,8 @@ func (s *server) storeLines(r *http.Request) ([]storeLine, error) {
 	for _, st := range list {
 		lines = append(lines, s.storeLine(r, st))
 	}
+	name := func(l storeLine) string { return strings.ToLower(serviceName(reqCtx(ctx).printer, l.Service)) }
+	slices.SortFunc(lines, func(a, b storeLine) int { return strings.Compare(name(a), name(b)) })
 	return lines, nil
 }
 

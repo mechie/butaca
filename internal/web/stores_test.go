@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -452,5 +453,20 @@ func TestStoreInbox(t *testing.T) {
 	// Tracked by now: on to the same entry.
 	if again := c.post(vesper+"/track", form("then", "start")); !strings.HasPrefix(again, "/entries/") {
 		t.Errorf("tracking again went to %q", again)
+	}
+}
+
+func TestStoresListedByName(t *testing.T) {
+	t.Parallel()
+	c := newApp(t, dbtest.Migrated(t), func(cfg *Config) {
+		cfg.Stores = &storesync.Syncer{Store: &store.Store{DB: cfg.DB}, Shared: &store.Shared{DB: cfg.DB}, Queue: &jobs.Queue{DB: cfg.DB}, Log: cfg.Log,
+			Accounts: []storesync.Account{&fakeAccount{service: "gog"}, &fakeAccount{service: "epic"}, &fakeAccount{service: "itch"}}, Files: []storesync.File{fakeFile{}}}
+	})
+	var got []string
+	for _, m := range regexp.MustCompile(`class="title" href="/settings/stores/(\w+)"`).FindAllStringSubmatch(c.get("/settings"), -1) {
+		got = append(got, m[1])
+	}
+	if want := []string{"battlenet", "epic", "gog", "itch", "steam"}; !slices.Equal(got, want) {
+		t.Errorf("listed %q, want %q", got, want)
 	}
 }
