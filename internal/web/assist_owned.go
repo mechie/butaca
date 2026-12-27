@@ -62,9 +62,9 @@ func (t *toolset) setOwned(ctx context.Context, raw json.RawMessage) (string, er
 	})
 	if args.DryRun || len(games) == 0 {
 		for _, e := range games {
-			i := slices.IndexFunc(have[e.ID], func(o store.Owned) bool { return o.Service == args.Store && o.Platform != "" })
-			if i >= 0 && have[e.ID][i].Platform == *edit.Platform {
-				fmt.Fprintf(&b, "would keep the console of %s (entry %s) as %s\n", e.Work.Shown(), t.a.s.IDs.Encode(e.ID), *edit.Platform)
+			i := slices.IndexFunc(have[e.ID], func(o store.Owned) bool { return o.Service == args.Store })
+			if i >= 0 && slices.Contains([]string{"", *edit.Platform}, have[e.ID][i].Platform) {
+				fmt.Fprintf(&b, "would set the console of %s (entry %s) to %s\n", e.Work.Shown(), t.a.s.IDs.Encode(e.ID), *edit.Platform)
 				continue
 			}
 			if i >= 0 {

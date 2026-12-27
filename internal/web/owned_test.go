@@ -370,7 +370,7 @@ func TestAssistantSetOwned(t *testing.T) {
 	}
 	play("PS5")
 	said := `{"store":"physical","platform":"PS5","entry_ids":["` + key(played) + `"]`
-	rig.ok("set_owned", said+`,"dry_run":true}`, "would keep the console of Fog Lamp (entry "+key(played)+") as PS5")
+	rig.ok("set_owned", said+`,"dry_run":true}`, "would set the console of Fog Lamp (entry "+key(played)+") to PS5")
 	rig.ok("set_owned", said+`}`, "Marked 1 game", "Platform: PS5")
 	rig.ok("set_owned", said+`}`, "already owned")
 	play("A PS4")
@@ -385,7 +385,7 @@ func TestAssistantSetOwned(t *testing.T) {
 
 	// One with no console known gets it: nothing is replaced.
 	rig.ok("set_owned", `{"store":"physical","entry_ids":["`+key(tide)+`"]}`, "Marked 1 game")
-	rig.ok("set_owned", `{"store":"physical","platform":"PS5","dry_run":true,"entry_ids":["`+key(tide)+`"]}`, "would mark Tidebound (entry "+key(tide)+")")
+	rig.ok("set_owned", `{"store":"physical","platform":"PS5","dry_run":true,"entry_ids":["`+key(tide)+`"]}`, "would set the console of Tidebound (entry "+key(tide)+") to PS5")
 
 	film, err := rig.st.AddEntry(ctx, rig.u.ID, store.NewEntry{Type: "movie", Title: "Northbound"})
 	if err != nil {

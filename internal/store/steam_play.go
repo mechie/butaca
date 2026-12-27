@@ -291,6 +291,9 @@ func (s *Store) takeStretches(ctx context.Context, tx *sql.Tx, userID, entryID i
 			return err
 		}
 	}
+	if len(all) == 0 { // only its hours were filled in
+		return nil
+	}
 	return playedOn(ctx, tx, entryID, ServiceSteam)
 }
 

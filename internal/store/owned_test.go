@@ -437,6 +437,34 @@ func TestFillsTakeBackNotOwned(t *testing.T) {
 	}
 }
 
+// Steam's hours for a playthrough already there aren't playing it again:
+// it stays not owned.
+func TestHoursKeepNotOwned(t *testing.T) {
+	t.Parallel()
+	for name, x := range map[string]struct {
+		status string
+		fill   func(c *playClock) error
+	}{
+		"a sync": {"in_progress", func(c *playClock) error { _, err := c.s.SettleSteamPlay(c.ctx, c.u); return err }},
+		"health": {"done", func(c *playClock) error { _, err := c.s.FillSteamHours(c.ctx, c.u); return err }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := newPlayClock(t, 6000)
+			p := c.log(PassInput{Status: x.status, Service: ServiceSteam})
+			if _, err := c.s.DB.ExecContext(c.ctx, `INSERT INTO entry_owned (entry_id, service, state) VALUES (?, 'steam', 'not_owned')`, c.entry); err != nil {
+				t.Fatal(err)
+			}
+			check(t, x.fill(c))
+			var left int
+			check(t, c.s.DB.QueryRowContext(c.ctx, `SELECT count(*) FROM entry_owned`).Scan(&left))
+			if ps := must[Pass](t)(c.s.Pass(c.ctx, c.u, p)); left != 1 || ps.Hours != 100 {
+				t.Errorf("%v hours, and %d rows say it isn't owned", ps.Hours, left)
+			}
+		})
+	}
+}
+
 func TestStoreKinds(t *testing.T) {
 	t.Parallel()
 	for v, kinds := range storeKinds {
