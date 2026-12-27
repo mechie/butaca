@@ -846,6 +846,7 @@ func TestRematchMovesGoneStoreGame(t *testing.T) {
 					matchAs(t, s, id, "gog", map[string]int64{"g1": 7001})
 				}
 			}
+			theirs := asked(t, s, other, "gog", "g1").IGDBID
 			var e int64
 			if custom {
 				e = must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Fog Lamp GOTY", ExternalIDs: map[string]any{"gog": "g1"}}))
@@ -857,6 +858,9 @@ func TestRematchMovesGoneStoreGame(t *testing.T) {
 				t.Helper()
 				if g := asked(t, s, u, "gog", "g1"); g.IGDBID != igdb {
 					t.Errorf("%s: IGDB's %d, want %d", what, g.IGDBID, igdb)
+				}
+				if g := asked(t, s, other, "gog", "g1"); g.IGDBID != theirs {
+					t.Errorf("%s: another user's is IGDB's %d, want %d", what, g.IGDBID, theirs)
 				}
 			}
 			from := must[int64](t)(s.LastChange(ctx, u, e))
@@ -872,9 +876,6 @@ func TestRematchMovesGoneStoreGame(t *testing.T) {
 			}
 			if g := asked(t, s, u, "gog", "g2"); g.IGDBID != 0 {
 				t.Errorf("another game is IGDB's %d", g.IGDBID)
-			}
-			if g := asked(t, s, other, "gog", "g1"); g.IGDBID == 7002 {
-				t.Error("another user's moved")
 			}
 		})
 	}
