@@ -577,25 +577,24 @@ in the database and so in its backups.
 
 - **Sign-in**: `/id/login?redirectUrl=…/id/api/redirect?clientId=…` ends on
   a page of JSON with an `authorizationCode` (source). It was refused after
-  8 minutes (reported), and works once (guessed). Epic asks there for new
+  8 minutes (seen), and works once (seen). Epic asks there for new
   terms or a second factor.
-- **Tokens**: access 8 h, refresh 23 days (source: saved token files). Each
-  sync takes a new refresh token, so a server off for longer than that has
-  to be signed in again (that the 23 days start over is guessed). Signing in
+- **Tokens**: access 36 h, refresh a year (seen). Each sync takes a new
+  refresh token, and the old one goes on working (seen). Signing in
   here shouldn't sign the launcher out (guessed).
 - **Refusals** are HTTP 400 named in `X-Epic-Error-Name`:
   `…authorization_code_not_found`, `…invalid_refresh_token` (seen; the body
   repeats the token, so it's never read), `…corrective_action_required`
   (source). Only the last two mean signed out.
 - **Library**: `library-service…/library/api/public/items`, pages of 100 by
-  cursor, games never installed included (source). The launcher now asks
+  cursor, games never installed included (seen). The launcher now asks
   `distro-gateway-prod.ol.epicgames.com` for a `v2` with titles and
-  categories in it (reported), which would save the catalog's requests.
+  categories in it (seen), which would save the catalog's requests.
 - **Catalog**: `/shared/bulk/items` names 50 items of any namespace at once
-  (seen that it exists; the rest reported). Unreal assets (`ue`), private
+  (seen). Unreal assets (`ue`), private
   sandboxes, add-ons, `software` and `digitalextras` aren't games. Epic files
-  some soundtracks and demos as games, told by their name.
-- **Playtime** is a total in seconds per app (source), with no dates.
+  some soundtracks, demos and test builds as games, told by their name.
+- **Playtime** is a total in seconds per app (seen), with no dates.
 - **IGDB's `uid`** is the game's `BASE_GAME` offer, listed by namespace, a
   request each, cached 60 to 119 days. Most games are found so (reported). Of IGDB's 11,454 Epic rows, 1,419 have a dashed ID of
   another kind, though most of those games have an offer's too (2026-12-26).

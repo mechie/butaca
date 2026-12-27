@@ -3,8 +3,8 @@
 // documented by Epic (docs/research/providers.md). It's what Legendary,
 // Heroic and Playnite call, plus two of the launcher's own requests.
 //
-// The secret is a refresh token. It lasts about 23 days and each sync
-// replaces it, so an account synced daily stays signed in.
+// The secret is a refresh token. It lasts a year and each sync replaces
+// it, so an account synced daily stays signed in.
 package epic
 
 import (

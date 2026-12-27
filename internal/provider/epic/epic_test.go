@@ -488,6 +488,9 @@ func TestIsGame(t *testing.T) {
 		`{"title":"Kiln","categories":[{"path":"games"}],"mainGameItemList":[{"id":"x"}]}`:                        false,
 		`{"title":"Kiln","categories":[{"path":"games"},{"path":"addons/launchable"}],"mainGameItem":{"id":"x"}}`: true,
 		`{"title":"Kiln Playtest","categories":[{"path":"games"}]}`:                                               false,
+		`{"title":"Kiln (Test branch)","categories":[{"path":"games"}]}`:                                          false,
+		`{"title":"Kiln2Beta","categories":[{"path":"games"}]}`:                                                   false,
+		`{"title":"Kiln Betas","categories":[{"path":"games"}]}`:                                                  true,
 		`{"title":"Kiln Digital Artbook","categories":[{"path":"games"}]}`:                                        false,
 	} {
 		var it item
