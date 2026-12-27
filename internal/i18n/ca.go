@@ -1452,6 +1452,10 @@ var ca = map[string]string{
 	"stores.import_again":   "Torna a importar",
 	"stores.file":           "O els fitxers desats",
 	"stores.sign_in_failed": "No s'ha pogut iniciar la sessió. Torna-ho a provar.",
+	"stores.gog.label":      "Nom d'usuari o enllaç del perfil",
+	"stores.gog.hint":       "Els teus jocs han de ser visibles per a tothom",
+	"stores.gog.invalid":    "GOG no té cap perfil així",
+	"stores.gog.gone":       "GOG ja no té aquest perfil",
 
 	"steam.disabled":         "Steam no està configurat en aquest servidor.",
 	"steam.id_label":         "El teu identificador de Steam",
