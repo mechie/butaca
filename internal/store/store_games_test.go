@@ -715,7 +715,7 @@ func TestRematchKeepsStoreGame(t *testing.T) {
 }
 
 // Moving an entry off a wrong match takes the store's game along, and
-// undoing that takes it back.
+// undoing that takes it back; syncs leave it there.
 func TestRematchMovesStoreGame(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
@@ -732,6 +732,7 @@ func TestRematchMovesStoreGame(t *testing.T) {
 	e := must[Added](t)(s.AddFromCatalog(ctx, u, game(7001, "Fog Lamp"), false)).EntryID
 	is := func(what string, entry, igdb int64) {
 		t.Helper()
+		check(t, s.SaveStoreGames(ctx, u, "gog", "k", []StoreOwned{{ID: "g1", Name: "Fog Lamp GOTY"}}, storeAt))
 		if g := asked(t, s, u, "gog", "g1"); g.IGDBID != igdb {
 			t.Errorf("%s: GOG's game is IGDB's %d, want %d", what, g.IGDBID, igdb)
 		}
