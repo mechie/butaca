@@ -131,20 +131,25 @@ var whole = []int{0, 3, 4, 8, 9, 10, 11}
 // Mac, web browsers and Android (itch.io).
 var computers = []int{3, windows, 13, 14, 82, 34}
 
+// port is the game_type of ports.
+const port = 11
+
 // GamesByTitle maps titles to the IGDB games called exactly that, but for
 // case, accents, punctuation and roman numerals: whole games, for
-// computers, and only when there's one. An edition is the game it's an
-// edition of. listedAt, unless 0, is the store (one of StoreSources)
-// IGDB must have the game on, for one where anyone publishes and titles
-// say little. 50 per request.
-func (s *Source) GamesByTitle(ctx context.Context, names []string, listedAt int) (map[string]StoreGame, error) {
-	found := map[string][]StoreGame{}
-	fields := "name,game_type,platforms,cover.image_id,version_parent.id,version_parent.cover.image_id"
-	if listedAt != 0 {
-		fields += ",external_games.external_game_source"
+// computers, and only when there's one. Of several, those IGDB lists at
+// the store count, if source is one of StoreSources (0: none), and a port
+// doesn't beside its game. An edition is the game it's an edition of. 50
+// per request.
+func (s *Source) GamesByTitle(ctx context.Context, names []string, source int) (map[string]StoreGame, error) {
+	type row struct {
+		game
+		Type      int   `json:"game_type"`
+		Parent    int64 `json:"parent_game"`
+		Platforms []int `json:"platforms"`
 	}
+	found := map[string][]StoreGame{}
 	for chunk := range slices.Chunk(names, titleBatch) {
-		var exact, slugs []string
+		var where, slugs []string
 		wanted := map[string][]string{} // by title as compared
 		for _, name := range chunk {
 			k := titles.Numbered(name)
@@ -152,38 +157,52 @@ func (s *Source) GamesByTitle(ctx context.Context, names []string, listedAt int)
 				continue
 			}
 			wanted[k] = append(wanted[k], name)
-			exact = append(exact, strings.Join(strings.Fields(marks.Replace(name)), " "))
-			// A slug is the title folded; another game's of the same title
-			// ends in a number.
-			for _, slug := range slices.Compact([]string{strings.ReplaceAll(titles.Plain(name), " ", "-"), strings.ReplaceAll(k, " ", "-")}) {
+			// "~" is "=" whatever the case, and the one that finds names
+			// with quotes in them.
+			where = append(where, "name ~ "+quote(strings.Join(strings.Fields(marks.Replace(name)), " ")))
+			// A slug is the title folded, its numerals as they're written;
+			// another game's of the same title ends in a number.
+			forms := []string{titles.Plain(name), k, titles.Roman(k)}
+			slices.Sort(forms)
+			for _, form := range slices.Compact(forms) {
+				slug := strings.ReplaceAll(form, " ", "-")
 				slugs = append(slugs, slug, slug+"--1", slug+"--2", slug+"--3")
 			}
 		}
-		if len(exact) == 0 {
+		if len(where) == 0 {
 			continue
 		}
-		var rows []struct {
-			game
-			Type      int   `json:"game_type"`
-			Platforms []int `json:"platforms"`
-		}
-		q := fmt.Sprintf("fields %s; where slug = (%s) | name = (%s); limit %d;", fields, quoted(slugs), quoted(exact), pageSize)
+		var rows []row
+		q := fmt.Sprintf("fields name,game_type,platforms,parent_game,cover.image_id,version_parent.id,version_parent.cover.image_id,external_games.external_game_source; where slug = (%s) | %s; limit %d;",
+			quoted(slugs), strings.Join(where, " | "), pageSize)
 		if _, err := s.query(ctx, "games", q, fetchTTL, &rows); err != nil {
 			return nil, err
 		}
 		if len(rows) >= pageSize {
 			continue // there may be more of any title
 		}
+		called := map[string][]row{}
 		for _, r := range rows {
 			on := func(p int) bool { return slices.Contains(r.Platforms, p) }
-			if r.ID <= 0 || !slices.Contains(whole, r.Type) || len(r.Platforms) > 0 && !slices.ContainsFunc(computers, on) {
-				continue
+			if r.ID > 0 && slices.Contains(whole, r.Type) && (len(r.Platforms) == 0 || slices.ContainsFunc(computers, on)) {
+				k := titles.Numbered(r.Name)
+				called[k] = append(called[k], r)
 			}
-			if listedAt != 0 && !slices.ContainsFunc(r.ExternalGames, func(e externalID) bool { return e.Source == listedAt }) {
-				continue
+		}
+		for k, list := range called {
+			games := slices.DeleteFunc(slices.Clone(list), func(r row) bool {
+				return r.Type == port && slices.ContainsFunc(list, func(g row) bool { return g.ID == r.Parent })
+			})
+			elsewhere := func(r row) bool {
+				return !slices.ContainsFunc(r.ExternalGames, func(e externalID) bool { return e.Source == source })
 			}
-			for _, name := range wanted[titles.Numbered(r.Name)] {
-				found[name] = append(found[name], r.base())
+			if source != 0 && slices.ContainsFunc(games, func(r row) bool { return !elsewhere(r) }) {
+				games = slices.DeleteFunc(games, elsewhere)
+			}
+			for _, name := range wanted[k] {
+				for _, g := range games {
+					found[name] = append(found[name], g.base())
+				}
 			}
 		}
 	}

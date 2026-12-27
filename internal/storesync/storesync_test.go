@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
-	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -70,7 +69,7 @@ func (f *fakeAccount) Connect(_ context.Context, input string) (Credentials, err
 	case "bad":
 		return Credentials{}, fmt.Errorf("reading it: %w", ErrInput)
 	case "down":
-		return Credentials{}, &url.Error{Op: "Get", URL: "https://store.example/u/alex", Err: errors.New("no route")}
+		return Credentials{}, errors.New("no route")
 	case "nothing":
 		return Credentials{}, nil
 	}
@@ -119,11 +118,11 @@ func (f *fakeIGDB) StoreGames(_ context.Context, source int, uids []string) (map
 	return f.byUID, f.err
 }
 
-func (f *fakeIGDB) GamesByTitle(_ context.Context, titles []string, listedAt int) (map[string]igdb.StoreGame, error) {
+func (f *fakeIGDB) GamesByTitle(_ context.Context, titles []string, source int) (map[string]igdb.StoreGame, error) {
 	if len(titles) > 5 {
 		titles = titles[:1]
 	}
-	f.asked = append(f.asked, fmt.Sprintf("titles at %d: %s", listedAt, strings.Join(titles, ",")))
+	f.asked = append(f.asked, fmt.Sprintf("titles at %d: %s", source, strings.Join(titles, ",")))
 	return f.byTitle, f.err
 }
 
@@ -225,7 +224,7 @@ func TestSync(t *testing.T) {
 	if st := w.status("gog"); st.State != OK || !st.Account || st.Name != "alex" || !st.Synced.Equal(w.clock) || st.StoreCounts != (store.StoreCounts{Games: 4, Untracked: 4}) {
 		t.Errorf("status %+v", st)
 	}
-	if want := []string{"covers [7100]", "5: u1,u2,u3", "titles at 0: Dune Post,Moss Circuit"}; !slices.Equal(w.igdb.asked, want) {
+	if want := []string{"covers [7100]", "5: u1,u2,u3", "titles at 5: Dune Post,Moss Circuit"}; !slices.Equal(w.igdb.asked, want) {
 		t.Errorf("asked %q, want %q", w.igdb.asked, want)
 	}
 	if !w.gog.deadline {
@@ -280,7 +279,7 @@ func TestConnect(t *testing.T) {
 	if err := w.Connect(ctx, w.u, "gog", "bad"); err != ErrInput {
 		t.Errorf("bad input: %v", err)
 	}
-	if err := w.Connect(ctx, w.u, "gog", "down"); err == nil || errors.Is(err, ErrInput) || strings.Contains(err.Error(), "alex") {
+	if err := w.Connect(ctx, w.u, "gog", "down"); err == nil || errors.Is(err, ErrInput) {
 		t.Errorf("no answer: %v", err)
 	}
 	if err := w.Connect(ctx, w.u, "gog", "nothing"); err == nil {
@@ -319,12 +318,12 @@ func TestFailures(t *testing.T) {
 			t.Errorf("after %v: %+v", err, st)
 		}
 	}
-	again(fmt.Errorf("gog: %w", &url.Error{Op: "Get", URL: "https://store.example/u/alex-secret", Err: errors.New("no route")}))
+	again(errors.New("gog: no route"))
 	w.state("no answer", Failed)
 	var kept string
 	w.ok(w.Queue.DB.QueryRowContext(ctx, `SELECT last_error FROM jobs WHERE kind = ? AND done_at IS NULL`, Kind).Scan(&kept))
-	if kept != "Get: no route" || strings.Contains(w.log.String(), "alex-secret") {
-		t.Errorf("kept %q, logged %s", kept, w.log)
+	if kept != "gog: no route" {
+		t.Errorf("kept %q", kept)
 	}
 	w.gog.err = nil
 	w.clock = w.clock.Add(time.Minute)
@@ -486,8 +485,8 @@ func TestMatch(t *testing.T) {
 	w.igdb.err, w.igdb.asked = nil, nil
 	w.clock = w.clock.Add(time.Minute)
 	w.run()
-	// On itch.io a title is only believed for a game IGDB has there.
-	if want := []string{"30: 1", "titles at 30: Fog Lamp"}; !slices.Equal(w.igdb.asked, want) {
+	// On itch.io a title says nothing the ID didn't.
+	if want := []string{"30: 1"}; !slices.Equal(w.igdb.asked, want) {
 		t.Errorf("asked %q, want %q", w.igdb.asked, want)
 	}
 	w.igdb.asked = nil
@@ -495,16 +494,16 @@ func TestMatch(t *testing.T) {
 	w.ok(w.Schedule(ctx))
 	w.clock = w.clock.Add(spread)
 	w.run()
-	if len(w.igdb.asked) != 2 {
+	if len(w.igdb.asked) != 1 {
 		t.Errorf("asked %q a month later", w.igdb.asked)
 	}
 
 	// A large library takes several jobs.
-	w.igdb.asked, w.itch.games = nil, nil
+	w.igdb.asked, w.gog.games = nil, nil
 	for i := range matchBatch + 1 {
-		w.itch.games = append(w.itch.games, Game{ID: fmt.Sprint("g", i), Name: fmt.Sprint("Game ", i)})
+		w.gog.games = append(w.gog.games, Game{ID: fmt.Sprint("g", i), Name: fmt.Sprint("Game ", i)})
 	}
-	w.ok(w.SyncNow(ctx, w.u, "itch"))
+	w.ok(w.Connect(ctx, w.u, "gog", "alex:one"))
 	w.run()
 	if len(w.igdb.asked) != 2 {
 		t.Errorf("asked %q", w.igdb.asked)

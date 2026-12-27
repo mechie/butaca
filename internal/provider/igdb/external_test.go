@@ -83,7 +83,7 @@ func TestGamesByTitle(t *testing.T) {
 	const pc = `"platforms":[6]`
 	for _, c := range []struct {
 		name, title, rows string
-		listedAt          int
+		source            int
 		want              int64
 	}{
 		{"the same title", "Clockwork Kelp", `{"id":1,"name":"Clockwork Kelp",` + pc + `}`, 0, 1},
@@ -98,15 +98,20 @@ func TestGamesByTitle(t *testing.T) {
 		{"DLC beside its game", "Clockwork Kelp", `{"id":1,"name":"Clockwork Kelp","game_type":1,` + pc + `},{"id":2,"name":"Clockwork Kelp","game_type":9,` + pc + `}`, 0, 2},
 		{"an edition", "Clockwork Kelp Deluxe", `{"id":1,"name":"Clockwork Kelp Deluxe",` + pc + `,"version_parent":{"id":2}}`, 0, 2},
 		{"an edition by its game's title", "Clockwork Kelp", `{"id":1,"name":"Clockwork Kelp",` + pc + `,"version_parent":{"id":2}},{"id":2,"name":"Clockwork Kelp",` + pc + `}`, 0, 2},
-		{"not listed at the store", "Clockwork Kelp", `{"id":1,"name":"Clockwork Kelp",` + pc + `,"external_games":[{"external_game_source":1}]}`, 30, 0},
-		{"one of two listed there", "Clockwork Kelp", `{"id":1,"name":"Clockwork Kelp"},{"id":2,"name":"Clockwork Kelp","external_games":[{"external_game_source":1},{"external_game_source":30}]}`, 30, 2},
+		{"a port beside its game", "Clockwork Kelp", `{"id":1,"name":"Clockwork Kelp",` + pc + `},{"id":2,"name":"Clockwork Kelp","game_type":11,"parent_game":1,` + pc + `}`, 0, 1},
+		{"a port of another game", "Clockwork Kelp", `{"id":1,"name":"Clockwork Kelp",` + pc + `},{"id":2,"name":"Clockwork Kelp","game_type":11,"parent_game":3,` + pc + `}`, 0, 0},
+		{"a port alone", "Clockwork Kelp", `{"id":2,"name":"Clockwork Kelp","game_type":11,"parent_game":1,` + pc + `}`, 0, 2},
+		{"two listed there", "Clockwork Kelp", `{"id":1,"name":"Clockwork Kelp","external_games":[{"external_game_source":26}]},{"id":2,"name":"Clockwork Kelp","external_games":[{"external_game_source":26}]}`, 26, 0},
+		{"two, none listed there", "Clockwork Kelp", `{"id":1,"name":"Clockwork Kelp"},{"id":2,"name":"Clockwork Kelp","external_games":[{"external_game_source":1}]}`, 26, 0},
+		{"not listed at the store", "Clockwork Kelp", `{"id":1,"name":"Clockwork Kelp",` + pc + `,"external_games":[{"external_game_source":1}]}`, 26, 1},
+		{"one of two listed there", "Clockwork Kelp", `{"id":1,"name":"Clockwork Kelp"},{"id":2,"name":"Clockwork Kelp","external_games":[{"external_game_source":1},{"external_game_source":26}]}`, 26, 2},
 		{"no ID", "Clockwork Kelp", `{"name":"Clockwork Kelp"}`, 0, 0},
 		{"as many as fit", "Clockwork Kelp", `{"id":1,"name":"Clockwork Kelp"}` + strings.Repeat(`,{"id":2,"name":"Other"}`, 499), 0, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			s, _ := answering(t, func(_, _ string) string { return "[" + c.rows + "]" })
-			got, err := s.GamesByTitle(t.Context(), []string{c.title}, c.listedAt)
+			got, err := s.GamesByTitle(t.Context(), []string{c.title}, c.source)
 			if err != nil || got[c.title].ID != c.want || c.want == 0 && len(got) != 0 {
 				t.Errorf("found %v, %v; want %d", got, err, c.want)
 			}
@@ -127,19 +132,19 @@ func TestGamesByTitleQuery(t *testing.T) {
 	if err != nil || len(got) != 2 || got["Kite 3"] != got["Kite®  III"] || got["Kite 3"].CoverURL != imageBase+"co1.jpg" {
 		t.Errorf("found %v, %v", got, err)
 	}
-	if want := `fields name,game_type,platforms,cover.image_id,version_parent.id,version_parent.cover.image_id; where slug = (` +
-		`"kite-iii","kite-iii--1","kite-iii--2","kite-iii--3","kite-3","kite-3--1","kite-3--2","kite-3--3","kite-3","kite-3--1","kite-3--2","kite-3--3") | name = ("Kite III","Kite 3"); limit 500;`; len(*queries) != 1 || (*queries)[0] != want {
+	if want := `fields name,game_type,platforms,parent_game,cover.image_id,version_parent.id,version_parent.cover.image_id,external_games.external_game_source; where slug = (` +
+		`"kite-3","kite-3--1","kite-3--2","kite-3--3","kite-iii","kite-iii--1","kite-iii--2","kite-iii--3","kite-3","kite-3--1","kite-3--2","kite-3--3","kite-iii","kite-iii--1","kite-iii--2","kite-iii--3")` +
+		` | name ~ "Kite III" | name ~ "Kite 3"; limit 500;`; len(*queries) != 1 || (*queries)[0] != want {
 		t.Errorf("asked %q\nwant %q", *queries, want)
 	}
-	if got, err := s.GamesByTitle(t.Context(), []string{"!!"}, 30); err != nil || len(got) != 0 || len(*queries) != 1 {
+	if got, err := s.GamesByTitle(t.Context(), []string{"!!"}, 26); err != nil || len(got) != 0 || len(*queries) != 1 {
 		t.Errorf("a title of nothing: %v, %v", got, err)
 	}
 	names := make([]string, 51)
 	for i := range names {
-		names[i] = fmt.Sprintf("Kite %d", i+10)
+		names[i] = fmt.Sprintf("Kite %d", i+30)
 	}
-	if _, err := s.GamesByTitle(t.Context(), names, 30); err != nil || len(*queries) != 3 || !strings.Contains((*queries)[2], ",external_games.external_game_source; where slug") ||
-		!strings.HasSuffix((*queries)[2], `name = ("Kite 60"); limit 500;`) {
+	if _, err := s.GamesByTitle(t.Context(), names, 0); err != nil || len(*queries) != 3 || !strings.HasSuffix((*queries)[2], `"kite-80--3") | name ~ "Kite 80"; limit 500;`) {
 		t.Errorf("asked %d, %v", len(*queries), err)
 	}
 	bad = true

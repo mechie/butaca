@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -31,10 +32,12 @@ import (
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
+	"github.com/mechie/butaca/internal/provider/igdb"
 	"github.com/mechie/butaca/internal/provider/registry"
 	"github.com/mechie/butaca/internal/provider/steam"
 	"github.com/mechie/butaca/internal/provider/tmdb"
 	"github.com/mechie/butaca/internal/steamsync"
+	"github.com/mechie/butaca/internal/storesync"
 )
 
 // liveQueries are well-known works to search for, by "source/type" or
@@ -284,6 +287,48 @@ func TestLiveIGDBSteam(t *testing.T) {
 		t.Errorf("mapped %+v", got)
 	}
 	t.Logf("620 is IGDB %d, cover %s", g.ID, g.CoverURL)
+}
+
+// TestLiveIGDBStores finds other stores' games by their IDs and titles, as
+// their syncs do.
+func TestLiveIGDBStores(t *testing.T) {
+	_, sources := liveSetup(t)
+	var m storesync.Matcher
+	for _, src := range sources {
+		if mm, ok := src.(storesync.Matcher); ok {
+			m = mm
+		}
+	}
+	if m == nil {
+		t.Skip("needs IGDB")
+	}
+	ctx := t.Context()
+	// The Witcher 3, its Game of the Year Edition, and an ID no game has.
+	byID, err := m.StoreGames(ctx, igdb.StoreSources["gog"], []string{"1207664643", "1640424747", "9999999999999"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := byID["1640424747"]; g.ID != 1942 || !strings.HasPrefix(g.CoverURL, "https://images.igdb.com/") || len(byID) > 2 {
+		t.Errorf("by ID %+v", byID)
+	}
+	// Other numerals, another case, an edition, two games of which one is on
+	// Epic, two that both are, a DLC and a soundtrack.
+	byTitle, err := m.GamesByTitle(ctx, []string{"Baldur's Gate 3", "OUTER WILDS", "Dishonored® - Definitive Edition", "Hades", "Doom",
+		"Cyberpunk 2077: Phantom Liberty", "Celeste Original Soundtrack"}, igdb.StoreSources["epic"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int64{}
+	for name, g := range byTitle {
+		got[name] = g.ID
+	}
+	if want := map[string]int64{"Baldur's Gate 3": 119171, "OUTER WILDS": 11737, "Dishonored® - Definitive Edition": 533, "Hades": 113112}; !maps.Equal(got, want) {
+		t.Errorf("by title %v, want %v", got, want)
+	}
+	covers, err := m.Covers(ctx, []int64{1942})
+	if err != nil || !strings.HasPrefix(covers[1942].CoverURL, "https://images.igdb.com/") {
+		t.Errorf("covers %v, %v", covers, err)
+	}
 }
 
 // TestLiveSteam reads a public profile's library, as the sync does.

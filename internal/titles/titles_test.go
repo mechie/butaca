@@ -200,3 +200,10 @@ func TestNumbered(t *testing.T) {
 		}
 	}
 }
+
+func TestRoman(t *testing.T) {
+	t.Parallel()
+	if got := Roman("orbit 2 part 14 of 21 in 5"); got != "orbit ii part xiv of 21 in 5" {
+		t.Errorf("Roman = %q", got)
+	}
+}

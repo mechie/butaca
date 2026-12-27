@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
-	"net/url"
 	"slices"
 	"strconv"
 	"time"
@@ -57,12 +56,13 @@ const coverEvery = 2 * time.Second
 // Matcher finds the IGDB games of a store's (igdb.Source).
 type Matcher interface {
 	StoreGames(ctx context.Context, source int, uids []string) (map[string]igdb.StoreGame, error)
-	GamesByTitle(ctx context.Context, titles []string, listedAt int) (map[string]igdb.StoreGame, error)
+	GamesByTitle(ctx context.Context, titles []string, source int) (map[string]igdb.StoreGame, error)
 	Covers(ctx context.Context, ids []int64) (map[int64]igdb.StoreGame, error)
 }
 
-// crowded are the stores where anyone publishes, so that a title alone
-// says little: IGDB must have the game there.
+// crowded are the stores where anyone publishes, so that a title says
+// little: IGDB has the ID of every game it lists there, so one it doesn't
+// know by its ID is another game.
 var crowded = map[string]bool{"itch": true}
 
 // Syncer reads the accounts users connect, and the files they bring. Syncs
@@ -168,7 +168,7 @@ func (s *Syncer) Connect(ctx context.Context, userID int64, service, input strin
 	}
 	c, err := a.Connect(ctx, input)
 	if err != nil {
-		return clean(err, ErrInput)
+		return plain(err, ErrInput)
 	}
 	if c.Secret == "" {
 		return fmt.Errorf("%s: connected without a secret", service)
@@ -204,7 +204,7 @@ func (s *Syncer) Import(ctx context.Context, userID int64, service string, data 
 	}
 	games, err := f.Read(data)
 	if err != nil {
-		return 0, clean(err, ErrInput)
+		return 0, plain(err, ErrInput)
 	}
 	if len(games) == 0 {
 		return 0, ErrInput
@@ -289,17 +289,13 @@ func (s *Syncer) state(ctx context.Context, userID int64, a store.StoreAccount) 
 	return OK, nil
 }
 
-// clean is a connector's error, to log and keep: one of the sentinels as
-// it is, or its text without the address asked for, which can name the
-// account.
-func clean(err error, sentinels ...error) error {
+// plain is a connector's error to keep: a sentinel it wraps as itself,
+// which the pages compare with, else the error.
+func plain(err error, sentinels ...error) error {
 	for _, sentinel := range sentinels {
 		if errors.Is(err, sentinel) {
 			return sentinel
 		}
-	}
-	if ue, ok := errors.AsType[*url.Error](err); ok {
-		return fmt.Errorf("%s: %w", ue.Op, clean(ue.Err))
 	}
 	return err
 }
@@ -361,7 +357,7 @@ func (s *Syncer) failed(ctx context.Context, j job, secret string, err error) er
 	case serr != nil:
 		return serr
 	}
-	err = clean(err, ErrSignedOut, ErrPrivate)
+	err = plain(err, ErrSignedOut, ErrPrivate)
 	switch {
 	case errors.Is(err, ErrSignedOut):
 		if serr := s.Store.SetStoreSignedOut(ctx, j.UserID, j.Service, secret); serr != nil && !errors.Is(serr, store.ErrNotFound) {

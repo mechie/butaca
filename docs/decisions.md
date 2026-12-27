@@ -743,10 +743,10 @@ Stats and Wrapped count the time on a year's games the same way
   in again. Secrets that stores replace on use are saved before anything
   else happens, even as the server stops.
 - **A game is matched by the store's ID at IGDB, else by title**, and by
-  title only when one whole game for computers is called exactly that. A
-  wrong match says the user owns a game they don't; an unmatched one can
-  still be added. On itch.io, where anyone publishes, IGDB must list the
-  game there too. An edition is its base game.
+  title only when one whole game for computers is called exactly that, or
+  one of them is listed at that store. A wrong match says the user owns a
+  game they don't; an unmatched one can still be added. On itch.io, where
+  anyone publishes, only the ID counts. An edition is its base game.
 - **The same game on several stores is one untracked game**: by IGDB game,
   or by title when IGDB has none. Ignoring it ignores it everywhere, on
   stores connected later too. Two Steam apps stay two, as before.

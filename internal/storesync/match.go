@@ -104,14 +104,10 @@ func (s *Syncer) lookup(ctx context.Context, games []store.StoreUnmatched) (map[
 				names = append(names, g.Name)
 			}
 		}
-		if len(names) == 0 {
+		if len(names) == 0 || crowded[service] {
 			continue
 		}
-		listedAt := 0
-		if crowded[service] {
-			listedAt = source
-		}
-		found, err := s.IGDB.GamesByTitle(ctx, unique(names), listedAt)
+		found, err := s.IGDB.GamesByTitle(ctx, unique(names), source)
 		if err != nil {
 			return nil, err
 		}
@@ -174,11 +170,11 @@ func (s *Syncer) cover(ctx context.Context, payload json.RawMessage) error {
 	}
 	file, err := s.Covers.Download(ctx, todo[i].URL, "igdb")
 	if errors.Is(err, covers.ErrHost) || errors.Is(err, covers.ErrImage) || errors.Is(err, provider.ErrNotFound) {
-		s.Log.Warn("store sync: cover unavailable", "user", j.UserID, "game", j.Game, "err", clean(err))
+		s.Log.Warn("store sync: cover unavailable", "user", j.UserID, "game", j.Game, "err", err)
 		file, err = "", nil
 	}
 	if err != nil {
-		return clean(err)
+		return err
 	}
 	old, err := s.Store.SetStoreCover(ctx, j.UserID, todo[i], file)
 	if err != nil {
