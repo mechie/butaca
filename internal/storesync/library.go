@@ -46,17 +46,36 @@ type Credentials struct {
 	Secret string
 }
 
-// Account is a store whose library can be read again without the user.
+// Account is a store whose library can be read again without the user, who
+// connects it as Typed or SignIn say.
 type Account interface {
 	Service() string // a key of store.Services
-	// Connect turns what the user typed or pasted into credentials,
-	// checking them with the store. ErrInput: they aren't, or the store
-	// refused them. Any other error: the store isn't answering.
-	Connect(ctx context.Context, input string) (Credentials, error)
 	// Games lists everything the account owns: the whole list, or an
 	// error. A store that replaces its secret on use calls renewed with the
 	// new one before going on, and stops if that fails.
 	Games(ctx context.Context, secret string, renewed func(secret string) error) ([]Game, error)
+}
+
+// Typed is an Account connected with what the user types or pastes here.
+type Typed interface {
+	Account
+	// Connect turns that into credentials, checking them with the store.
+	// ErrInput: they aren't, or the store refused them. Any other error:
+	// the store isn't answering.
+	Connect(ctx context.Context, input string) (Credentials, error)
+}
+
+// SignIn is an Account the user signs in to on the store's own site
+// (OAuth's authorization code with PKCE), typing nothing here.
+type SignIn interface {
+	Account
+	// SignInURL is where the user's browser goes to sign in. It comes back
+	// to origin, this Butaca's address, at
+	// /settings/stores/<service>/callback, with state and a code.
+	SignInURL(origin, state, challenge string) string
+	// SignedIn turns the code into credentials, with the verifier the
+	// challenge was made from. ErrInput: the store refused it.
+	SignedIn(ctx context.Context, code, verifier string) (Credentials, error)
 }
 
 // File is a store whose library the user brings, as text pasted or a file.

@@ -1451,6 +1451,7 @@ var ca = map[string]string{
 	"stores.remove":         "Treu-los",
 	"stores.import_again":   "Torna a importar",
 	"stores.file":           "O els fitxers desats",
+	"stores.expired":        "Aquest inici de sessió ha caducat. Torna-ho a provar.",
 
 	"steam.disabled":         "Steam no està configurat en aquest servidor.",
 	"steam.id_label":         "El teu identificador de Steam",

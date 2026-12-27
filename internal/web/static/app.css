@@ -773,7 +773,7 @@ section.settings > h2.label { margin: 0 0 var(--s-2) var(--s-1); }
 .store-list .row > svg.icon { width: 18px; height: 18px; color: var(--muted); }
 .store-list .status { color: inherit; }
 .button.step { align-self: flex-start; }
-.store-form + .card { margin-top: var(--s-4); }
+#store-status > .card + .card { margin-top: var(--s-4); }
 .links-list a, a.setting-link { display: flex; align-items: center; min-height: 52px; color: var(--fg); text-decoration: none; font-weight: 600; }
 .links-list a { border-bottom: 1px solid var(--line); }
 a.setting-link { border-top: 1px solid var(--line); }

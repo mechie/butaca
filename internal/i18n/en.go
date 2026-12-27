@@ -1316,6 +1316,7 @@ var en = map[string]string{
 	"stores.remove":         "Remove",
 	"stores.import_again":   "Import again",
 	"stores.file":           "Or the saved files",
+	"stores.expired":        "This sign-in has expired. Try again.",
 
 	"steam.disabled":         "Steam isn't set up on this server.",
 	"steam.id_label":         "Your Steam ID",

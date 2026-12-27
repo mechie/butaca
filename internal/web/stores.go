@@ -73,6 +73,7 @@ type storeFields struct {
 	Area, File           bool
 	Sends                bool // a paste is all there is to bring
 	Value                string
+	SignIn               string // where to sign in on the store's site, in place of the fields; "": nowhere
 }
 
 func (f storeForm) fields(p *i18n.Printer, name string, file bool, value string) *storeFields {
@@ -264,6 +265,9 @@ func (s *server) storeData(r *http.Request, service, typed string, refused bool)
 	d.Again = file && state != storesync.None
 	if file || refused || !d.Status.Account || state == storesync.SignedOut {
 		d.Form = form.fields(p, d.Name, file, typed)
+		if s.signIn(service) != nil {
+			d.Form.SignIn = storeURL(service) + "/sign-in"
+		}
 	}
 	if d.Status.Untracked > 0 {
 		games, err := s.store.UntrackedGames(ctx, u, service)
@@ -297,7 +301,7 @@ func (s *server) storeSave(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
-	case s.Stores != nil && s.Stores.CanConnect(service):
+	case s.Stores != nil && s.Stores.CanType(service):
 		err = storesync.ErrInput
 		if input != "" {
 			limited, cancel := context.WithTimeout(ctx, connectTimeout)
