@@ -682,6 +682,11 @@ func TestPlayAddsUpAStoresCopies(t *testing.T) {
 	if p := g.Play(); p != (StorePlay{Service: "steam", Hours: 2, LastPlayed: storeAt}) {
 		t.Errorf("play %+v", p)
 	}
+	g.Copies = g.Copies[:2]
+	g.Copies[1].Minutes = 100
+	if p := g.Play(); p.Service != "gog" {
+		t.Errorf("as much on both: %+v", p)
+	}
 }
 
 // A custom game made of a store's stays owned there once it's matched to a

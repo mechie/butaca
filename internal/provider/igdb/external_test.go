@@ -71,13 +71,21 @@ func TestStoreGames(t *testing.T) {
 func TestStoreGamesPages(t *testing.T) {
 	t.Parallel()
 	s, queries := answering(t, func(_, q string) string {
-		if strings.HasSuffix(q, " offset 500;") {
-			return `[{"uid":"u1","game":{"id":7002}},{"uid":"u2","game":{"id":7003}}]`
+		full := strings.Repeat(`,{"uid":"u3","game":{"id":7004}}`, 499) + `]`
+		_, page, _ := strings.Cut(q, " sort id asc; limit 500;")
+		switch {
+		case !strings.HasPrefix(q, "fields "):
+		case page == "":
+			return `[{"uid":"u1","game":{"id":7001}}` + full
+		case page == " offset 500;":
+			return `[{"uid":"u1","game":{"id":7002}}` + full
+		case page == " offset 1000;":
+			return `[{"uid":"u2","game":{"id":7003}}]`
 		}
-		return `[{"uid":"u1","game":{"id":7001}}` + strings.Repeat(`,{"uid":"u3","game":{"id":7004}}`, 499) + `]`
+		return `[]`
 	})
 	got, err := s.StoreGames(t.Context(), 5, []string{"u1", "u2", "u3"})
-	if err != nil || !maps.Equal(got, map[string]StoreGame{"u2": {ID: 7003}, "u3": {ID: 7004}}) || len(*queries) != 2 {
+	if err != nil || !maps.Equal(got, map[string]StoreGame{"u2": {ID: 7003}, "u3": {ID: 7004}}) || len(*queries) != 3 {
 		t.Errorf("found %v, %v in %d queries", got, err, len(*queries))
 	}
 }

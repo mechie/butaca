@@ -162,7 +162,7 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 		if !ok || len(fields) == 0 {
 			return changed
 		}
-		if c.Table == "library_entries" && slices.Contains(fields, "work_id") {
+		if slices.Contains(fields, "work_id") { // only library_entries has one
 			var work int64
 			if err := tx.QueryRowContext(ctx, `SELECT ? ->> '$.work_id'`, before.String).Scan(&work); err != nil {
 				return err
