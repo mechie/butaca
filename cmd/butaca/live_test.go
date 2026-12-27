@@ -572,3 +572,27 @@ func TestLiveAccountErr(t *testing.T) {
 		}
 	}
 }
+
+// TestLiveGOGLibrary reads a public profile's games.
+func TestLiveGOGLibrary(t *testing.T) {
+	name := os.Getenv("BUTACA_LIVE_GOG_NAME")
+	if name == "" {
+		t.Skip("needs BUTACA_LIVE_GOG_NAME")
+	}
+	a := gog.New(provider.NewClient("gog", userAgent(), gog.Limits, nil, slog.New(slog.DiscardHandler)))
+	games, err := a.Games(t.Context(), name, func(string) error { return nil })
+	liveGames(t, games, err)
+}
+
+// TestLiveGOGPrivate checks that a profile whose games aren't public still
+// reads as one.
+func TestLiveGOGPrivate(t *testing.T) {
+	name := os.Getenv("BUTACA_LIVE_GOG_PRIVATE_NAME")
+	if name == "" {
+		t.Skip("needs BUTACA_LIVE_GOG_PRIVATE_NAME")
+	}
+	a := gog.New(provider.NewClient("gog", userAgent(), gog.Limits, nil, slog.New(slog.DiscardHandler)))
+	if _, err := a.Games(t.Context(), name, func(string) error { return nil }); !errors.Is(err, storesync.ErrPrivate) {
+		t.Errorf("a private profile: %s", accountErr(err))
+	}
+}

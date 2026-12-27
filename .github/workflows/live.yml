@@ -36,3 +36,5 @@ jobs:
           STEAM_API_KEY: ${{ secrets.STEAM_API_KEY }}
           BUTACA_LIVE_STEAM_ID: ${{ secrets.BUTACA_LIVE_STEAM_ID }}
           BUTACA_LIVE_ITCH_TOKEN: ${{ secrets.BUTACA_LIVE_ITCH_TOKEN }}
+          BUTACA_LIVE_GOG_NAME: ${{ secrets.BUTACA_LIVE_GOG_NAME }}
+          BUTACA_LIVE_GOG_PRIVATE_NAME: ${{ secrets.BUTACA_LIVE_GOG_PRIVATE_NAME }}
