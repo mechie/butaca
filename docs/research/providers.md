@@ -526,8 +526,7 @@ Checked 2026-10-27 ([terms](https://steamcommunity.com/dev/apiterms),
 Not an official API: GOG has none for a library. `internal/provider/gog`
 reads the JSON behind a public profile's games page. *Seen* is an answer
 Butaca got; *source* is what other open-source clients' code does;
-*reported* is one project's notes; *guessed* is untested. No real library
-has been read with it yet.
+*reported* is one project's notes; *guessed* is untested.
 
 **Terms.** The User Agreement
 (<https://support.gog.com/hc/en-us/articles/212632089>) refused automated
@@ -540,14 +539,16 @@ Butaca asks only for the profile its user named, slowly.
   page, without signing in. GOG says it has all the games one owns (staff,
   2018); games never played are in it (reported). Whether hidden games,
   films or DLC are isn't known.
-- **`total` counts more than is listed** (362 for 355, reported), and some
-  games no longer sold are `"game": null` (source). It and `pages` only tell
+- **`total` counts more than is listed** (seen), so a page can come back
+  short of 50, and some games no longer sold are `"game": null` (source). It and `pages` only tell
   whether the list changed while it was read, which fails the sync.
-- **Playtime** is a total in minutes, with the last session's time (source).
-- **Goodies** (wallpapers, soundtracks) are listed as games (source); they're
+- **Playtime** is a total in minutes, with the last session's time (seen);
+  a game never played has `[]` for its stats, and a missing time is year 0.
+- **Goodies** (wallpapers, soundtracks) are listed as games (seen); they're
   dropped by their titles.
 - **Refusals**: 403, games not public (source): the default is friends only
-  (staff, 2018). 404, no such name (seen); a renamed or switched-off profile
+  (staff, 2018). Only the library has to be open to all visitors, not the
+  profile (seen). 404, no such name (seen); a renamed or switched-off profile
   too (guessed).
 - **IGDB's `uid`** is GOG's product ID (seen: 11 of 12 found). An edition
   has its own ID; a game sold only in a pack may have none (reported).

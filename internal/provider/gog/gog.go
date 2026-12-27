@@ -179,7 +179,7 @@ func (a *API) page(ctx context.Context, name string, n int) (page, error) {
 var (
 	productID = regexp.MustCompile(`^[0-9]{1,19}$`)
 	// extra is what GOG lists as if it were a game: goodies to download.
-	extra = regexp.MustCompile(`(?i)\bgoodies (collection|pack)$|[-–:]\s*((digital|official|original)\s+)*(soundtrack|art ?book|wallpapers?)$`)
+	extra = regexp.MustCompile(`(?i)\bgoodies( (collection|pack))?$|[-–:]\s*((digital|official|original)\s+)*(soundtrack|art ?book|wallpapers?)$`)
 )
 
 // launched is when GOG opened; an earlier session is a placeholder.

@@ -1318,7 +1318,7 @@ var en = map[string]string{
 	"stores.file":           "Or the saved files",
 	"stores.sign_in_failed": "Couldn't sign in. Try again.",
 	"stores.gog.label":      "Username or profile link",
-	"stores.gog.hint":       "Your games must be visible to everyone",
+	"stores.gog.hint":       "Your full game library must be visible to all visitors",
 	"stores.gog.invalid":    "GOG has no such profile",
 	"stores.gog.gone":       "GOG no longer has this profile",
 

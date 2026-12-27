@@ -1453,7 +1453,7 @@ var ca = map[string]string{
 	"stores.file":           "O els fitxers desats",
 	"stores.sign_in_failed": "No s'ha pogut iniciar la sessió. Torna-ho a provar.",
 	"stores.gog.label":      "Nom d'usuari o enllaç del perfil",
-	"stores.gog.hint":       "Els teus jocs han de ser visibles per a tothom",
+	"stores.gog.hint":       "La teva biblioteca de jocs completa ha de ser visible per a tots els visitants",
 	"stores.gog.invalid":    "GOG no té cap perfil així",
 	"stores.gog.gone":       "GOG ja no té aquest perfil",
 
