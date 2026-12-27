@@ -63,6 +63,9 @@ task-shaped tools to MCP clients (see [assistants.md](assistants.md)).
 | `steam_months` | user × Steam game × month | What Steam's yearly Replay says was played in a `month` (`YYYY-MM`, from 2022): `minutes`, `sessions`, and sessions by platform. A month only grows when read again. `steam_id` as above. It overlaps `steam_playtime`: never add the two (`store.PlayRecord` says which counts for each month). Not audited, exported. |
 | `steam_years` | user × year | When the year's Replay was last asked for (`asked_at`) and read whole (`read_at`; NULL: never had). Not audited, not exported. |
 | `steam_wishlist` | user × Steam account × wished game | A Steam wishlist, read by each sync while `users.steam_wishlist` is on. `steam_id`: the account; read it with `users.steam_id`'s rows only. `wished_at` (UTC; NULL: Steam didn't say), `seen_at` (the first sync that listed it: a game released since is news), `synced_at` (the last; one older than the account's newest is off the wishlist). `name` (`''`: not known yet, so not shown), `igdb_id` (NULL: none known), `release` (as precise as it's known; the day a sync saw it come out, when Steam gives no date), `quarter` (1–4, when that's all that's known of `release`'s year), `unreleased` (1: not out, and no date), `cover_url` and `cover_path` (as in `steam_games`), `asked_at` (when these were last asked for). `skipped_at`: hidden from the inbox. Not audited, never deleted, exported. |
+| `store_accounts` | user × store but Steam | An account the store's sync reads, or that the user brought its games in a file: `service`, `name` (the account's), `secret` (what its connector signs in with; NULL: a file's), `signed_out_at` (when the store stopped taking it, which stops the sync), `synced_at` (when its list was last read whole, or a file brought; NULL: never). Disconnecting deletes the row. Not audited, not exported. |
+| `store_games` | user × game owned on a store but Steam | A mirror of what each store lists: `service`, `game_id` (the store's own), `name`, `minutes` (lifetime playtime, the most seen; 0: none, or the store doesn't say), `last_played` (UTC), `igdb_uids` (JSON: what IGDB may know it by there), `bundled` (1: owned only as part of a bundle: owned, but not offered to add). `gone_at`: when it stopped being listed (NULL: it's owned). `igdb_id` is its IGDB game (NULL: none, or not asked yet: `matched_at` NULL); its cover is at `igdb_cover`, else `store_cover`; `cover_path` is the downloaded file and `cover_from` where that's from, or where it couldn't be had. `ignored_at`: hidden from the untracked games, with its copies elsewhere. Not audited, never deleted, but exported: ignoring is the user's call. `v_store_games` says what tracks one. |
+| `work_store_ids` | game work × store | The store IDs in `works.external_ids` (but Steam's and IGDB's), kept by triggers to be looked up by. Not audited, not exported. |
 | `oauth_clients`, `oauth_grants`, `oauth_codes`, `oauth_tokens` | remote MCP client; user's consent to it; authorization code; access or refresh token | Remote MCP's OAuth server (`kit/oauth`). A grant is one connection or token in Settings: `user_id`, `client_id` (NULL for a token the user made, which has a `name` and `token_tail`, its last four characters, instead), `scope` (`library:read`, plus `library:write` when the user allowed changes), `resource` (the MCP URL its tokens work for), `created_at` (consent, or the token made), `expires_at` (as long as the user chose; `9999-12-31T23:59:59Z` for no end), `used_at` (last seen; NULL if never), `revoked_at` with `revoked_by` (`user`, `operator`, `client`, `reuse` of a spent code or refresh token, `access` when the login was taken off `BUTACA_ALLOWED_LOGINS`). `deleted_at`: an ended grant the user took off their list in Settings. A code carries the `lifetime` picked on the consent page; a denied request is a code row with an empty `scope`, already expired, whose code was never given out, kept and pruned like the others. Codes and tokens are stored as SHA-256 `hash`es only; a token the user made is one access token lasting as long as its grant; a refresh token's `used_at` is set when it is rotated out. Not audited, not exported; expired tokens, those of ended grants, refresh tokens rotated out over 30 days ago, codes a day after they expire, and clients that never got a grant are pruned daily, grants never. |
 | `agent_actions` | user × tool call of an assistant that changed something | What a connection with write access did: `grant_id`, `tool`, `subject` (what it acted on, a title), `count` (entries touched), and `first_change`–`last_change`, the `change_log` rows its transaction wrote. `undone_at` with `undone_by` (`user` from Settings, `assistant` through `undo_action`); undone by the assistant, `undo_first`–`undo_last` are the rows its undo wrote. Not audited, not exported. |
 
@@ -117,9 +120,12 @@ rows and plays name the list line they came from, and a recommendation is
   one, two for someone who owns two editions.
 - `v_steam_progress(user_id, entry_id, app_id, unlocked, achievements,
   complete)`: those with achievements.
+- `v_store_games(user_id, entry_id, service, game_id, minutes,
+  last_played)`: the same for `store_games`, those still listed.
 - `v_owned(user_id, entry_id, service, via, platform)`: **where a game is
   owned**, one row per reason to say so (`via`): `sync` (in the store's
-  own list as last synced: Steam's), `pass` (a playthrough on it, unless
+  own list as last read; a file's, unless `entry_owned` says
+  `not_owned`), `pass` (a playthrough on it, unless
   `entry_owned` says `not_owned`) or `hand` (`entry_owned` says `owned`).
   Several rows can give the same store: use `DISTINCT entry_id, service`.
   `platform`: a physical copy's console, else NULL.
@@ -416,7 +422,7 @@ the complete export). Built in `internal/export`.
   (`series_follows`). Trashed rows are included, with
   `deleted_at`. Never another user's rows.
 - **What's left out.** `change_log`, `jobs`, `provider_cache`,
-  `provider_state`, `schema_migrations`, `app_secrets`, `genre_names`, `genre_counts`, `years` and the `oauth_*` tables; generated columns
+  `provider_state`, `schema_migrations`, `app_secrets`, `store_accounts`, `work_store_ids`, `genre_names`, `genre_counts`, `years` and the `oauth_*` tables; generated columns
   (`*_year`); `works.created_by`, `works.metadata_at`, `works.titles` (provider titles in
   other languages), `works.genres` (read from the snapshot; a custom work's `custom_genres` is kept) and `works.links`/`links_at` (IDs at other sites); `matches.candidates` and `matches.proposal` (provider search
   results and walked chains); and `works.metadata` except the imports'
@@ -471,7 +477,7 @@ read an export (JSON or the CSV zip, up to 64 MB) back into L's library. Built i
   users see: import exports you'd trust to add titles.
 - **Not carried**: covers and photos (`works.cover_path`,
   `people.photo_path`, Steam `cover_path`/`cover_url`, the
-  wishlist's included) and `collections.synced_at`. Provider works come without `metadata`, so
+  wishlist's included, and the other stores') and `collections.synced_at`. Provider works come without `metadata`, so
   the refresh chore fetches them, covers included.
 - **Settings fill gaps**: L's `locale`, `theme`, `steam_id` and
   `steam_wishlist` are set only where NULL; the login and display name stay

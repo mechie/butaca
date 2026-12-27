@@ -172,6 +172,15 @@ links, no API use. Beyond that:
   missing. A search returns several same-name games (Hades 2020 vs 1995),
   so candidates are ranked by year, platform and popularity. A game can have several Steam apps (editions, re-releases), so
   several apps may map to one IGDB game.
+- Other stores' games map the same way, by `external_game_source` GOG 5,
+  Epic 26 and itch.io 30 (Battle.net has none), 250 IDs a request, as an ID
+  can have several rows; how many of each store's IGDB has isn't measured.
+  Those left are looked up by title, 50 a request: `where slug = (…) |
+  name = (…)`, on what a title's slug would be, with the `--1`, `--2`, `--3` that
+  same-named games' slugs end in. A run asks about 500 games (at most
+  14 requests); one IGDB didn't know is asked about again after a month.
+  `game_type` tells DLC from games (its values are the old `category`'s:
+  0 main, 1 DLC…), and `version_parent` is the game an edition is of.
 - `first_release_date` is always a day (Unix seconds, UTC): for a game
   announced for a month, quarter or year, its last one. The
   `release_dates` with that same `date` say which, by `date_format`: 0 a

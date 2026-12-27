@@ -340,6 +340,7 @@ and the Dockerfile sets it from its `VERSION` build argument
 | `internal/pid` | the opaque row IDs in URLs |
 | `internal/antennapod` | reading AntennaPod backups |
 | `internal/steamsync` | the Steam sync |
+| `internal/storesync` | the libraries on other stores: the connectors' contract, the sync, matching to IGDB |
 | `internal/sharelink` | what a shared link points at |
 | `internal/export` | one user's data as JSON or CSV |
 | `internal/mcp` | the MCP server's read tools (the write tools are in `internal/web`) |
