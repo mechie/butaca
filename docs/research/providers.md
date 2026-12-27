@@ -565,7 +565,7 @@ Butaca asks only for the profile its user named, slowly.
 Not an official API: Epic has none for a library. `internal/provider/epic`
 signs in as Epic's launcher, with the client ID and secret every copy of it
 holds, as Legendary, Heroic and Playnite do. *Seen* is an answer Butaca
-got without an account; *source* is what those projects' code does;
+got; *source* is what those projects' code does;
 *reported* is one person's word; *guessed* is untested.
 
 **Terms and risk.** Epic's terms license only the uses they list, and this
@@ -596,8 +596,9 @@ in the database and so in its backups.
   some soundtracks, demos, test builds and tools as games, told by their name.
 - **Playtime** is a total in seconds per app (seen), with no dates.
 - **IGDB's `uid`** is the game's `BASE_GAME` offer, listed by namespace, a
-  request each, cached 60 to 119 days. Most games are found so (reported). Of IGDB's 11,454 Epic rows, 1,419 have a dashed ID of
-  another kind, though most of those games have an offer's too (2026-12-26).
+  request each, cached 60 to 119 days. Most games are found so (reported).
+  Of IGDB's 11,454 Epic rows, 1,419 have a dashed ID of another kind, though
+  most of those games have an offer's too (2026-12-26).
 - **Covers**: portraits on `cdn1.epicgames.com`, for games IGDB hasn't.
 
 ## Wikidata

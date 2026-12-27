@@ -24,6 +24,9 @@ const (
 	// goes without its offers.
 	maxOffers = 1000
 	maxBody   = 16 << 20
+	// maxFailing is how many namespaces in a row may fail before the rest
+	// aren't asked about.
+	maxFailing = 3
 )
 
 // Games implements storesync.Account. Each game's ID is its catalog item's.
@@ -85,6 +88,7 @@ func (a *API) owned(ctx context.Context, s session) ([]ownedItem, error) {
 	var out []ownedItem
 	at := map[string]int{}
 	asked := map[string]bool{}
+	appless := 0
 	for cursor := ""; ; {
 		if len(asked) == maxPages {
 			return nil, fmt.Errorf("epic: the library goes on past %d pages", maxPages)
@@ -114,7 +118,13 @@ func (a *API) owned(ctx context.Context, s session) ([]ownedItem, error) {
 		for _, r := range page.Records {
 			// "ue" is Unreal Engine's marketplace, a private sandbox a
 			// playtest or a developer's build, and "1" a broken app.
-			if r.Namespace == "" || r.Namespace == "ue" || r.Item == "" || r.App == "" || r.App == "1" || r.Sandbox == "PRIVATE" {
+			switch {
+			case r.Namespace == "" || r.Item == "":
+				return nil, errors.New("epic: a record of the library without its item")
+			case r.Namespace == "ue" || r.App == "1" || r.Sandbox == "PRIVATE":
+				continue
+			case r.App == "": // nothing to launch
+				appless++
 				continue
 			}
 			i, ok := at[r.Item]
@@ -128,6 +138,9 @@ func (a *API) owned(ctx context.Context, s session) ([]ownedItem, error) {
 			}
 		}
 		if cursor = page.Metadata.Next; cursor == "" {
+			if appless > len(out) {
+				return nil, fmt.Errorf("epic: %d of the library's records have no app", appless)
+			}
 			return out, nil
 		}
 		if asked[cursor] {
@@ -187,8 +200,8 @@ func (it item) game() bool {
 		!notGame.MatchString(it.name())
 }
 
-// items asks the catalog about each owned item. Those it no longer has are
-// missing.
+// items asks the catalog about each owned item. The odd one it no longer
+// has, or has no name or categories for, is missing.
 func (a *API) items(ctx context.Context, s session, owned []ownedItem) (map[string]item, error) {
 	out := map[string]item{}
 	for batch := range slices.Chunk(owned, maxItems) {
@@ -200,15 +213,23 @@ func (a *API) items(ctx context.Context, s session, owned []ownedItem) (map[stri
 		if err := a.get(ctx, s, provider.Request{URL: a.CatalogBase + "/catalog/api/shared/bulk/items?" + q.Encode()}, &found); err != nil {
 			return nil, err
 		}
+		missing := 0
 		for _, o := range batch {
-			if it, ok := found[o.item]; ok {
+			if it := found[o.item]; it.name() != "" && it.Categories != nil {
 				out[o.item] = it
+			} else {
+				missing++
 			}
 		}
+		if missing > 1+len(batch)/10 {
+			return nil, fmt.Errorf("epic: the catalog lacks %d of %d items", missing, len(batch))
+		}
 	}
-	if missing := len(owned) - len(out); missing > len(out) {
+	missing := len(owned) - len(out)
+	if missing > len(out) {
 		return nil, fmt.Errorf("epic: the catalog has only %d of the library's %d items", len(out), len(owned))
-	} else if missing > 0 {
+	}
+	if missing > 0 {
 		a.Client.Log.Warn("Epic's catalog lacks some of a library", "missing", missing, "of", len(owned))
 	}
 	return out, nil
@@ -242,26 +263,29 @@ type offer struct {
 
 func (o offer) active() bool { return o.Status == "ACTIVE" }
 
-// addOffers sets the games' IGDBUIDs. They only help the matching, so when
-// the catalog fails the rest go without until another sync; the answers it
-// gave are cached.
+// addOffers sets the games' IGDBUIDs. They only help the matching, so a
+// game whose offers fail goes without, and is matched by name; the answers
+// the catalog gave are cached.
 func (a *API) addOffers(ctx context.Context, s session, games []storesync.Game, namespaces []string) error {
 	sharing := map[string]int{}
 	for _, ns := range namespaces {
 		sharing[ns]++
 	}
 	offers := map[string][]offer{}
+	failing := 0
 	for i, ns := range namespaces {
 		if _, ok := offers[ns]; !ok {
 			got, err := a.offers(ctx, s, ns)
 			switch {
 			case ctx.Err() != nil:
 				return ctx.Err()
-			case errors.Is(err, provider.ErrNotFound), errors.Is(err, provider.ErrTooLarge), provider.Rejected(err):
-				// This namespace's alone.
-			case err != nil:
-				a.Client.Log.Warn("Epic's offers failed, matching the rest by name", "err", err)
-				return nil
+			case err == nil, errors.Is(err, provider.ErrNotFound), errors.Is(err, provider.ErrTooLarge), provider.Rejected(err):
+				failing = 0
+			default:
+				a.Client.Log.Warn("Epic's offers failed, matching by name", "err", err)
+				if failing++; failing == maxFailing || errors.Is(err, provider.ErrRateLimited) || errors.Is(err, provider.ErrUnavailable) {
+					return nil
+				}
 			}
 			offers[ns] = got
 		}
@@ -316,8 +340,8 @@ func baseGames(body []byte) ([]byte, error) {
 	return json.Marshal(out)
 }
 
-// uids are the offers that are the game: its namespace's only one on sale,
-// if the game is alone there, then those with its name, on sale first.
+// uids are the offers that are the game: those with its name, on sale
+// first, then its namespace's only one on sale, if the game is alone there.
 func uids(name string, alone bool, offers []offer) []string {
 	var active, out []string
 	for _, o := range offers {
@@ -325,15 +349,15 @@ func uids(name string, alone bool, offers []offer) []string {
 			active = append(active, o.ID)
 		}
 	}
-	if alone && len(active) == 1 {
-		out = active
-	}
 	for _, onSale := range []bool{true, false} {
 		for _, o := range offers {
 			if o.active() == onSale && plain(o.Title) == plain(name) && !slices.Contains(out, o.ID) {
 				out = append(out, o.ID)
 			}
 		}
+	}
+	if alone && len(active) == 1 && !slices.Contains(out, active[0]) {
+		out = append(out, active[0])
 	}
 	return out
 }

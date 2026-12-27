@@ -241,7 +241,7 @@ func TestGames(t *testing.T) {
 		t.Errorf("saved %q", saved)
 	}
 	want := []storesync.Game{
-		{ID: "item-tide", Name: "Tidebreaker™", Minutes: 61, CoverURL: "https://cdn1.epicgames.com/tide/item/tall-1200x1600", IGDBUIDs: []string{"offer-tide", "offer-tide-2020"}},
+		{ID: "item-tide", Name: "Tidebreaker™", Minutes: 61, CoverURL: "https://cdn1.epicgames.com/tide/item/tall-1200x1600", IGDBUIDs: []string{"offer-tide-2020", "offer-tide"}},
 		{ID: "item-moss", Name: "Moss Circuit", CoverURL: "https://cdn1.epicgames.com/moss/item/tall-1200x1600", IGDBUIDs: []string{"offer-moss"}},
 		{ID: "item-kart", Name: "Kart Orchard", CoverURL: "https://cdn1.epicgames.com/kart/item/tall-1200x1600"},
 		{ID: "item-arena", Name: "Arena Nine", CoverURL: "https://cdn1.epicgames.com/arena/item/tall-1200x1600", IGDBUIDs: []string{"offer-arena"}},
@@ -350,18 +350,55 @@ func TestFailureIsNoRefusal(t *testing.T) {
 
 func TestOwnedSkips(t *testing.T) {
 	f, a := fake(t)
-	for record, want := range map[string]int{
-		`{"namespace":"n","catalogItemId":"i","appName":"a","sandboxType":"PUBLIC"}`:  1,
-		`{"catalogItemId":"i","appName":"a"}`:                                         0,
-		`{"namespace":"ue","catalogItemId":"i","appName":"a"}`:                        0,
-		`{"namespace":"n","appName":"a"}`:                                             0,
-		`{"namespace":"n","catalogItemId":"i"}`:                                       0,
-		`{"namespace":"n","catalogItemId":"i","appName":"1"}`:                         0,
-		`{"namespace":"n","catalogItemId":"i","appName":"a","sandboxType":"PRIVATE"}`: 0,
+	const whole = `{"namespace":"n","catalogItemId":"i","appName":"a","sandboxType":"PUBLIC"}`
+	for record, fails := range map[string]bool{
+		`{"namespace":"ue","catalogItemId":"j","appName":"a"}`:                        false,
+		`{"namespace":"n","catalogItemId":"j"}`:                                       false,
+		`{"namespace":"n","catalogItemId":"j","appName":"1"}`:                         false,
+		`{"namespace":"n","catalogItemId":"j","appName":"a","sandboxType":"PRIVATE"}`: false,
+		`{"namespace":"n","catalogItemId":"j"},{"namespace":"n","catalogItemId":"k"}`: true,
+		`{"catalogItemId":"j","appName":"a"}`:                                         true,
+		`{"namespace":"n","appName":"a"}`:                                             true,
+		`null`:                                                                        true,
 	} {
-		f.answer[libraryPath] = `{"responseMetadata":{},"records":[` + record + `]}`
-		if got, err := a.owned(t.Context(), session{AccessToken: access}); err != nil || len(got) != want {
+		f.answer[libraryPath] = `{"responseMetadata":{},"records":[` + whole + `,` + record + `]}`
+		got, err := a.owned(t.Context(), session{AccessToken: access})
+		if fails != (err != nil) || !fails && (len(got) != 1 || got[0].item != "i") {
 			t.Errorf("%s: %+v, %v", record, got, err)
+		}
+	}
+}
+
+// The catalog may lack the odd item, not a batch's worth of them.
+func TestItemsMissing(t *testing.T) {
+	const good = `{"title":"Kiln","categories":[{"path":"games"}]}`
+	for name, bad := range map[string]string{
+		"null": `null`, "no title": `{"categories":[{"path":"games"}]}`, "no categories": `{"title":"Kiln"}`,
+	} {
+		for missing, fails := range map[int]bool{6: false, 7: true, maxItems: true} {
+			_, a := fake(t)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				out := map[string]json.RawMessage{}
+				for i, id := range r.URL.Query()["id"] {
+					out[id] = json.RawMessage(good)
+					if strings.HasPrefix(id, "b") && i < missing {
+						out[id] = json.RawMessage(bad)
+					}
+				}
+				json.NewEncoder(w).Encode(out)
+			}))
+			a.CatalogBase = srv.URL
+			var owned []ownedItem
+			for _, batch := range []string{"a", "b", "c"} {
+				for i := range maxItems {
+					owned = append(owned, ownedItem{item: fmt.Sprint(batch, i)})
+				}
+			}
+			got, err := a.items(t.Context(), session{}, owned)
+			srv.Close()
+			if fails != (err != nil) || !fails && len(got) != len(owned)-missing {
+				t.Errorf("%s, %d missing: %d items, %v", name, missing, len(got), err)
+			}
 		}
 	}
 }
@@ -452,7 +489,7 @@ func TestItemsInBatches(t *testing.T) {
 		}
 		out := map[string]any{}
 		for _, id := range ids {
-			out[id] = map[string]any{"title": id}
+			out[id] = map[string]any{"title": id, "categories": []any{}}
 		}
 		json.NewEncoder(w).Encode(out)
 	}))
@@ -517,10 +554,19 @@ func TestOffersFailing(t *testing.T) {
 		}
 	}
 	f, a := fake(t)
-	f.fail[offersPath("moss")] = http.StatusForbidden
+	f.fail[offersPath("tide")] = http.StatusForbidden
+	f.answer[offersPath("moss")] = `{"elements":null}`
 	got, err := a.Games(t.Context(), refresh, ignore)
-	if err != nil || len(got) != 5 || got[0].IGDBUIDs == nil || got[1].IGDBUIDs != nil || got[3].IGDBUIDs != nil {
-		t.Errorf("refused: %+v, %v", got, err)
+	if err != nil || len(got) != 5 || got[0].IGDBUIDs != nil || got[1].IGDBUIDs != nil || got[3].IGDBUIDs == nil {
+		t.Errorf("two refused: %+v, %v", got, err)
+	}
+
+	// Several in a row are the catalog's trouble.
+	f.requests = nil
+	f.fail[offersPath("kart")] = http.StatusForbidden
+	got, err = a.Games(t.Context(), refresh, ignore)
+	if err != nil || len(got) != 5 || got[3].IGDBUIDs != nil {
+		t.Errorf("three refused: %+v, %v", got, err)
 	}
 	if n := f.count(offersPath("arena")); n != 0 {
 		t.Errorf("kept asking %d times", n)
@@ -599,6 +645,7 @@ func TestUIDs(t *testing.T) {
 		{"Kiln", true, []offer{off("a", "Kiln Gold")}, nil},
 		{"Kiln", true, []offer{off("a", "Kiln"), on("b", "Kiln")}, []string{"b", "a"}},
 		{"Kiln", false, []offer{off("a", "Kiln"), on("b", "Kiln")}, []string{"b", "a"}},
+		{"Kiln", true, []offer{off("a", "Kiln"), on("b", "Kiln 2")}, []string{"a", "b"}},
 		{"Potter’s Kiln", false, []offer{on("a", "Potter's  Kiln")}, []string{"a"}},
 	} {
 		if got := uids(c.name, c.alone, c.offers); !slices.Equal(got, c.want) {
