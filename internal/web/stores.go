@@ -45,6 +45,7 @@ type storeLine struct {
 	Class   string // the dot's: status-…; "": none
 	Text    string
 	Action  string // a message ID: what a store not in use offers
+	URL     string // where Action goes
 }
 
 // storeData is a store's page: Steam's own settings, or the account there
@@ -137,7 +138,7 @@ func (s *server) steamLine(ctx context.Context, p *i18n.Printer, userID int64) (
 		return l, err
 	}
 	if id == "" {
-		l.Action = "stores.connect"
+		l.Action, l.URL = "stores.connect", storeURL(l.Service)
 		return l, nil
 	}
 	st, err := s.Steam.Status(ctx, userID)
@@ -169,10 +170,13 @@ func (s *server) storeLine(r *http.Request, st storesync.Status) storeLine {
 	l := storeLine{Service: st.Service}
 	switch {
 	case st.State == storesync.None && s.Stores.CanImport(st.Service):
-		l.Action = "import.action"
+		l.Action, l.URL = "import.action", storeURL(st.Service)
 		return l
 	case st.State == storesync.None:
-		l.Action = "stores.connect"
+		l.Action, l.URL = "stores.connect", storeURL(st.Service)
+		if s.signIn(st.Service) != nil { // its page would only have the same button
+			l.URL += signInPath
+		}
 		return l
 	}
 	l.Class, l.Text = stateWords(p, st.State)
@@ -266,7 +270,7 @@ func (s *server) storeData(r *http.Request, service, typed string, refused bool)
 	if file || refused || !d.Status.Account || state == storesync.SignedOut {
 		d.Form = form.fields(p, d.Name, file, typed)
 		if s.signIn(service) != nil {
-			d.Form.SignIn = storeURL(service) + "/sign-in"
+			d.Form.SignIn = storeURL(service) + signInPath
 		}
 	}
 	if d.Status.Untracked > 0 {

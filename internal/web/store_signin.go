@@ -18,6 +18,9 @@ import (
 // signInFor is how long a sign-in on a store's site may take.
 const signInFor = time.Hour
 
+// signInPath is under a store's page.
+const signInPath = "/sign-in"
+
 // signInState starts a sign-in: the state that comes back with its answer,
 // "<random>.<when it ends>.<proof it's the user's>". Nothing is kept: the
 // verifier is made again from the state.

@@ -19,6 +19,7 @@ func TestStoreSignIn(t *testing.T) {
 	if s.count(`main [name=input]`) != 0 {
 		t.Error("something to type")
 	}
+	s.open("/settings")
 	s.tapToLoad(`a[href="` + page + `/sign-in"]`)
 	if p := s.path(); p != page {
 		t.Errorf("back on %s", p)

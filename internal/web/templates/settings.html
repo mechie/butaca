@@ -37,7 +37,7 @@
         <a class="title" href="/settings/stores/{{.Service}}">{{serviceName .Service}}</a>
         {{if .Text}}<span class="meta">{{if .Class}}<span class="status {{.Class}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}</span>{{end}}
       </span>
-      {{if .Action}}<a class="button small" href="/settings/stores/{{.Service}}">{{t .Action}}<span class="sr"> {{serviceName .Service}}</span></a>{{else}}{{icon "chevron"}}{{end}}
+      {{if .Action}}<a class="button small" href="{{.URL}}">{{t .Action}}<span class="sr"> {{serviceName .Service}}</span></a>{{else}}{{icon "chevron"}}{{end}}
     </li>
     {{end}}
   </ul>

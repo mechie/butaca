@@ -767,7 +767,9 @@ Stats and Wrapped count the time on a year's games the same way
   be asked game by game takes minutes.
 - **A row per store in Settings, and a page each** (`/settings/stores/…`),
   Steam's too: signing in leaves the app, and a phone that drops it
-  meanwhile comes back to a page, where a sheet would be gone. Rejected:
+  meanwhile comes back to a page, where a sheet would be gone. Connect
+  skips the page of a store that's signed in to on its own site, which
+  would only have the same button. Rejected:
   five forms on one page, folded or not.
 - **One plain form, that stores add words to** (`storeForms`): the pages to
   open, one field, and with JavaScript the paste sends it. Connecting asks

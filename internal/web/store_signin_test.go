@@ -147,6 +147,7 @@ func TestStoreSignedOutSignIn(t *testing.T) {
 	})
 	const path, connect = "/settings/stores/itch", `href="/settings/stores/itch/sign-in"`
 	contains(t, "not connected", c.get(path), connect)
+	contains(t, "Settings", c.get("/settings"), `class="title" href="`+path+`"`, `class="button small" `+connect)
 	lacks(t, "not connected", c.get(path), `name="input"`)
 
 	to, err := url.Parse(c.req(http.MethodGet, path+"/sign-in", nil).Header().Get("Location"))
@@ -163,6 +164,7 @@ func TestStoreSignedOutSignIn(t *testing.T) {
 		c.post("/settings", form("locale", locale))
 		contains(t, locale, c.get(path), `role="alert">`+gone+"<", connect)
 		contains(t, locale, c.get("/inbox"), gone)
+		lacks(t, locale, c.get("/settings"), connect)
 	}
 }
 
