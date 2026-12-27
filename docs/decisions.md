@@ -803,7 +803,7 @@ Stats and Wrapped count the time on a year's games the same way
   the account. The user copies the two pages of JSON the site draws its own
   list from. One has CD keys, which are never read, kept or logged.
 - **Battle.net lists what has been played there, not what was bought**, so
-  only what it proves counts. Free games are listed once played, as Steam's
+  only what it proves counts. Free games are listed once started, as Steam's
   are; trials and betas never; nor Modern Warfare (2019), which was
   also the first Warzone's app and mostly had only that. The Call of Duty app
   stands for Warzone, and StarCraft for the free game, Remastered or not.

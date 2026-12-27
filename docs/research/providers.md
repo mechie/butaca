@@ -613,8 +613,9 @@ Checked 2026-12-26. The server never calls it: the user copies two pages of
 - `/api/games-and-subs` → `{"gameAccounts": [...]}`, one per game account, so
   a game repeats by region or licence: `titleId`, `localizedGameName`,
   `gameAccountStatus` (`Good`, `Inactive`, `Trial`, `Free`, `Banned`,
-  `Suspended`), `lastPlayedDateMillis` or null (seen in those clients' source
-  and fixtures).
+  `Suspended`), `lastPlayedDateMillis`, null for some played games too, and
+  `gameAccountRegion`, null with the status for a licence that no game account
+  was made with (seen; the statuses from those clients' source).
 - `/api/classic-games` → `{"classicGames": [...]}`, those registered by CD
   key: `localizedGameName`, `regionalGameFranchiseIconFilename` and the keys
   themselves, `cdKeys`. No ID (same sources).

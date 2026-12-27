@@ -38,6 +38,7 @@ type account struct {
 	TitleID    any `json:"titleId"`
 	Name       any `json:"localizedGameName"`
 	Status     any `json:"gameAccountStatus"`
+	Region     any `json:"gameAccountRegion"` // null for a licence that no account was made with
 	LastPlayed any `json:"lastPlayedDateMillis"`
 }
 
@@ -167,8 +168,11 @@ func (l *library) addAccount(a account) error {
 	case name == "" || unreleased.MatchString(name):
 		return nil
 	}
+	// The site leaves out when some played games were last played.
+	region, _ := a.Region.(string)
+	started := region != "" || !g.LastPlayed.IsZero()
 	free := t.free || strings.EqualFold(status, "Free")
-	if t.skip || free && g.LastPlayed.IsZero() {
+	if t.skip || free && !started {
 		return nil
 	}
 	l.add(g)

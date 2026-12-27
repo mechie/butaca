@@ -13,7 +13,7 @@ type title struct {
 	name string
 	igdb int64
 	// free: having it on the account proves no purchase, so it's listed
-	// once played, as Steam's sync lists free games.
+	// once started, as Steam's sync lists free games.
 	free bool
 	// skip: never listed, as it says nothing of what is owned.
 	skip bool
