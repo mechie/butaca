@@ -74,6 +74,9 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 		if err := moveSeasonPasses(ctx, tx, entryID, old, res.WorkID); err != nil {
 			return err
 		}
+		if err := storeGamesFollow(ctx, tx, entryID, res.WorkID); err != nil {
+			return err
+		}
 		other, err := liveEntry(ctx, tx, userID, res.WorkID)
 		switch {
 		case err == nil:
@@ -113,6 +116,16 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 		return needsCover(ctx, tx, res.WorkID, &res.NeedsCover)
 	})
 	return res, err
+}
+
+// storeGamesFollow makes an entry's games on stores the IGDB game of the
+// work it's about to move to, so that it still owns them.
+func storeGamesFollow(ctx context.Context, tx *sql.Tx, entryID, workID int64) error {
+	_, err := tx.ExecContext(ctx, `UPDATE store_games SET matched_at = `+nowSQL+`, igdb_cover = NULL, igdb_id = w.igdb
+		FROM (SELECT CAST(external_ids ->> '$.igdb' AS INTEGER) AS igdb FROM works WHERE id = ?2 AND type = 'game') AS w
+		WHERE w.igdb IS NOT NULL AND igdb_id IS NOT w.igdb
+			AND (user_id, service, game_id) IN (SELECT user_id, service, game_id FROM v_store_games WHERE entry_id = ?1)`, entryID, workID)
+	return err
 }
 
 // rematchCustom makes the user's custom work old, the work of their

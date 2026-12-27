@@ -749,7 +749,8 @@ Stats and Wrapped count the time on a year's games the same way
 - **A game is matched by the store's ID at IGDB, else by title**, and by
   title only when one whole game for computers is called exactly that, or
   one of them is listed at that store. A wrong match says the user owns a
-  game they don't; an unmatched one can still be added. On itch.io, where
+  game they don't; an unmatched one can still be added. Fixing one
+  from its entry (or undoing that) moves the store's copy too. On itch.io, where
   anyone publishes, only the ID counts. An edition is its base game.
 - **The same game on several stores is one untracked game**: by IGDB game,
   or by title when IGDB has none. Steam's apps keep IGDB's editions, as

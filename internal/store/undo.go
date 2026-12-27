@@ -162,6 +162,15 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 		if !ok || len(fields) == 0 {
 			return changed
 		}
+		if c.Table == "library_entries" && slices.Contains(fields, "work_id") {
+			var work int64
+			if err := tx.QueryRowContext(ctx, `SELECT ? ->> '$.work_id'`, before.String).Scan(&work); err != nil {
+				return err
+			}
+			if err := storeGamesFollow(ctx, tx, rowID, work); err != nil {
+				return err
+			}
+		}
 		var sets []string
 		var args []any
 		for _, f := range fields {

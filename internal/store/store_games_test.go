@@ -713,3 +713,46 @@ func TestRematchKeepsStoreGame(t *testing.T) {
 		t.Errorf("owned %+v", o)
 	}
 }
+
+// Moving an entry off a wrong match takes the store's game along, and
+// undoing that takes it back.
+func TestRematchMovesStoreGame(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u, other := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
+	for _, id := range []int64{u, other} {
+		check(t, s.ConnectStore(ctx, id, "gog", "", "k"))
+		check(t, s.SaveStoreGames(ctx, id, "gog", "k", []StoreOwned{{ID: "g1", Name: "Fog Lamp GOTY"}}, storeAt))
+		matchAs(t, s, id, "gog", map[string]int64{"g1": 7001})
+	}
+	game := func(id int, title string) CatalogWork {
+		return CatalogWork{Type: "game", Title: title, Source: "igdb", ExternalIDs: map[string]any{"igdb": id}}
+	}
+	e := must[Added](t)(s.AddFromCatalog(ctx, u, game(7001, "Fog Lamp"), false)).EntryID
+	is := func(what string, entry, igdb int64) {
+		t.Helper()
+		if g := asked(t, s, u, "gog", "g1"); g.IGDBID != igdb {
+			t.Errorf("%s: GOG's game is IGDB's %d, want %d", what, g.IGDBID, igdb)
+		}
+		if got := ownedText(t, s, u, entry); got != "gog s" {
+			t.Errorf("%s: owned on %q", what, got)
+		}
+		if l := libraryText(t, s, u, ""); l != "" {
+			t.Errorf("%s: untracked: %s", what, l)
+		}
+	}
+	is("matched wrongly", e, 7001)
+	from := must[int64](t)(s.LastChange(ctx, u, e))
+	must[Rematched](t)(s.RematchEntry(ctx, u, e, game(7002, "Fog Lantern")))
+	is("rematched", e, 7002)
+	if g := asked(t, s, other, "gog", "g1"); g.IGDBID != 7001 {
+		t.Errorf("another user's is IGDB's %d", g.IGDBID)
+	}
+	check(t, s.UndoChanges(ctx, u, e, from+1, must[int64](t)(s.LastChange(ctx, u, e))))
+	is("undone", e, 7001)
+
+	has := must[Added](t)(s.AddFromCatalog(ctx, u, game(7003, "Fog Light"), false)).EntryID
+	must[Rematched](t)(s.RematchEntry(ctx, u, e, game(7003, "Fog Light")))
+	is("merged", has, 7003)
+}
