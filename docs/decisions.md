@@ -1280,6 +1280,24 @@ like one.
 - **Built on release tags or by hand**, not on every push: `make lint`
   vets the `js` build so it can't rot in between.
 
+### Store sign-ins come back through one page (2026-12-27)
+A store that signs users in sends them back to one registered address,
+but every Butaca has its own, often only reachable on a tailnet.
+- **`/landing/connect/` on the project's site passes the answer on**: the Butaca
+  sends the browser there first, the page asks whether that Butaca is the
+  user's, and remembers its address in that browser until the store's
+  answer comes. The store never needs to reach the Butaca.
+- **What passes through is worth nothing alone**: the code needs the PKCE
+  verifier, which stays on the Butaca, and the address travels after the
+  `#`, which no server is sent.
+- **It always asks**: a link could name someone else's Butaca, which would
+  then get to read the user's games.
+- **Under `/landing/`**, which the workers of every released demo leave to
+  the site: another path would open the demo for those who tried it.
+- Rejected: an app registered by every self-hoster (setup for each);
+  loopback (it's the phone in hand, not the server); a code to paste (no
+  easier than an API key).
+
 ## MCP
 
 ### A local MCP server, in-house (2026-10-28)

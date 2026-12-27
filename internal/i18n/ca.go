@@ -1068,6 +1068,16 @@ var ca = map[string]string{
 	"site.note7.caption": "El teu any, en resum",
 	"site.note7.alt":     "Targetes del resum: títols de l'any, la barreja de tipus, assoliments, hores de joc i els sis preferits",
 
+	"connect.ask":      "Vols connectar itch.io amb aquest Butaca?",
+	"connect.warning":  "Qui el gestiona veurà el teu perfil d'itch.io i els jocs que tens. Continua només si és el teu.",
+	"connect.continue": "Continua a itch.io",
+	"connect.back":     "De tornada al teu Butaca",
+	"connect.blocked":  "Aquest navegador no deixa que el lloc desi res",
+	"connect.unblock":  "Permet-ho i torna a començar des de la configuració del teu Butaca.",
+	"connect.lost":     "Aquest inici de sessió ha caducat",
+	"connect.again":    "Torna a començar des de la configuració del teu Butaca.",
+	"connect.noscript": "Per iniciar la sessió cal JavaScript.",
+
 	"error.title":                   "Alguna cosa no va bé",
 	"image.cover":                   "Portada",
 	"image.photo":                   "Foto",

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -63,7 +64,26 @@ func buildSite(ctx context.Context, dir, src string) error {
 			return err
 		}
 	}
-	return writeLanding(dir, src)
+	if err := writeLanding(dir, src); err != nil {
+		return err
+	}
+	return writeConnect(dir, src)
+}
+
+// writeConnect fills in the page stores' sign-ins come back through
+// (site/landing/connect/connect.js), one address whatever the language,
+// so it holds every language's words.
+func writeConnect(dir, src string) error {
+	page := filepath.Join("landing", "connect", "index.html")
+	tpl, err := template.ParseFiles(filepath.Join(src, page))
+	if err != nil {
+		return err
+	}
+	var b bytes.Buffer
+	if err := tpl.Execute(&b, []*i18n.Printer{i18n.For("en"), i18n.For("ca")}); err != nil {
+		return err
+	}
+	return writeFile(filepath.Join(dir, page), b.Bytes())
 }
 
 // landingPages names each language's landing page; English's is the
