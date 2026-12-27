@@ -1321,7 +1321,7 @@ var en = map[string]string{
 	"stores.gog.hint":       "Your full game library must be visible to all visitors",
 	"stores.gog.invalid":    "GOG has no such profile",
 	"stores.gog.gone":       "GOG no longer has this profile",
-	"stores.epic.label":     "The page after signing in",
+	"stores.epic.label":     "Paste the page you land on",
 	"stores.epic.hint":      "Unofficial: signs in as Epic's launcher",
 	"stores.epic.invalid":   "No valid code there. Open Epic Games for a new one.",
 
