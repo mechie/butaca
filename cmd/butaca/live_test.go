@@ -611,3 +611,24 @@ func TestLiveGOGPrivate(t *testing.T) {
 		t.Errorf("a private profile: %s", accountErr(err))
 	}
 }
+
+// TestLiveEpicLibrary reads an account's games. The token can do what
+// Epic's launcher can, so it's from an account made for this. It lasts a
+// year, and using it leaves it working.
+func TestLiveEpicLibrary(t *testing.T) {
+	token := os.Getenv("BUTACA_LIVE_EPIC_TOKEN")
+	if token == "" {
+		t.Skip("needs BUTACA_LIVE_EPIC_TOKEN")
+	}
+	log := slog.New(slog.DiscardHandler)
+	api := epic.New(provider.NewClient("epic-account", userAgent(), epic.AuthLimits, nil, log),
+		provider.NewClient("epic", userAgent(), epic.Limits, nil, log))
+	games, err := api.Games(t.Context(), token, func(string) error { return nil })
+	if errors.Is(err, storesync.ErrSignedOut) {
+		t.Fatal("signed out: BUTACA_LIVE_EPIC_TOKEN needs a new sign-in")
+	}
+	liveGames(t, games, err)
+	if !slices.ContainsFunc(games, func(g storesync.Game) bool { return len(g.IGDBUIDs) > 0 }) {
+		t.Error("no game has an offer")
+	}
+}
