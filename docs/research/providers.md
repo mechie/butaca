@@ -417,6 +417,8 @@ one account's answers a day later.
 - The keys are from purchases, claims and gifts, for **published
   games only**: one that's taken down leaves the list. A game can have several.
   Free downloads have none (seen).
+- A row without its IDs or `game` fails the sync; one whose `game` is null is
+  left out (never seen).
 - **A bundle's games have no key until claimed** (seen). They're at
   `/profile/owned-bundles` (`bundle_keys[]`: `bundle_id`; it ignores
   `page`) and

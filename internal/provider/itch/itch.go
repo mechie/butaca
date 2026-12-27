@@ -112,12 +112,14 @@ func (a *Account) profile(ctx context.Context, token string) (storesync.Credenti
 // listed is a game on one of itch.io's lists: a key to it, or its place in
 // a bundle.
 type listed struct {
-	GameID int64 `json:"game_id"`
-	Game   *struct {
-		Title          string `json:"title"`
-		Classification string `json:"classification"`
-		CoverURL       string `json:"cover_url"`
-	} `json:"game"`
+	GameID int64           `json:"game_id"`
+	Game   json.RawMessage `json:"game"` // game, or null for one no longer there
+}
+
+type game struct {
+	Title          string `json:"title"`
+	Classification string `json:"classification"`
+	CoverURL       string `json:"cover_url"`
 }
 
 type ownedKey struct {
@@ -138,25 +140,45 @@ func (a *Account) Games(ctx context.Context, token string, _ func(string) error)
 		return nil, err
 	}
 	bundles, err := rows[bundleKey](ctx, a, token, "/profile/owned-bundles", "bundle_keys")
+	if errors.Is(err, storesync.ErrSignedOut) {
+		// The token was just taken for the keys: it's the list.
+		return nil, errors.New("itch: the bundles are refused")
+	}
 	if err != nil {
 		return nil, err
 	}
 	seen := map[int64]bool{}
 	var games []storesync.Game
-	add := func(l listed, bundled bool) {
-		if l.GameID <= 0 || l.Game == nil || !isGame(l.Game.Classification) || seen[l.GameID] {
-			return
+	add := func(l listed, bundled bool) error {
+		if l.GameID <= 0 {
+			return errors.New("itch: a game without its ID")
+		}
+		var g *game
+		if err := json.Unmarshal(l.Game, &g); err != nil {
+			return fmt.Errorf("itch: a game's details: %w", err)
+		}
+		if g == nil || !isGame(g.Classification) || seen[l.GameID] {
+			return nil
 		}
 		seen[l.GameID] = true
 		id := strconv.FormatInt(l.GameID, 10)
-		games = append(games, storesync.Game{ID: id, Name: strings.TrimSpace(l.Game.Title), IGDBUIDs: []string{id}, CoverURL: l.Game.CoverURL, Bundled: bundled})
+		games = append(games, storesync.Game{ID: id, Name: strings.TrimSpace(g.Title), IGDBUIDs: []string{id}, CoverURL: g.CoverURL, Bundled: bundled})
+		return nil
 	}
 	for _, k := range keys {
-		add(k.listed, false)
+		if k.ID <= 0 {
+			return nil, errors.New("itch: a key without its ID")
+		}
+		if err := add(k.listed, false); err != nil {
+			return nil, err
+		}
 	}
 	read := map[int64]bool{}
 	for _, b := range bundles {
-		if b.BundleID <= 0 || read[b.BundleID] {
+		if b.BundleID <= 0 {
+			return nil, errors.New("itch: a bundle without its ID")
+		}
+		if read[b.BundleID] {
 			continue
 		}
 		read[b.BundleID] = true
@@ -169,7 +191,9 @@ func (a *Account) Games(ctx context.Context, token string, _ func(string) error)
 			return nil, err
 		}
 		for _, l := range in {
-			add(l, true)
+			if err := add(l, true); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return games, nil
@@ -259,7 +283,7 @@ func check(body []byte) error {
 type list[T any] []T
 
 func (l *list[T]) UnmarshalJSON(b []byte) error {
-	if bytes.Equal(b, []byte("{}")) {
+	if string(bytes.Join(bytes.Fields(b), nil)) == "{}" {
 		*l = list[T]{}
 		return nil
 	}

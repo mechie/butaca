@@ -113,7 +113,7 @@ func TestGames(t *testing.T) {
 }
 
 func TestGamesNone(t *testing.T) {
-	for _, body := range []string{`{"owned_keys":[]}`, `{"owned_keys":{}}`} {
+	for _, body := range []string{`{"owned_keys":[]}`, `{"owned_keys":{}}`, `{"owned_keys":{ }}`} {
 		a := serveKeys(t, func(w http.ResponseWriter, _ *http.Request) { answer(w, http.StatusOK, body) })
 		if got, err := a.Games(t.Context(), token, nil); err != nil || len(got) != 0 {
 			t.Errorf("%s: %v, %v", body, got, err)
@@ -121,16 +121,27 @@ func TestGamesNone(t *testing.T) {
 	}
 }
 
-func TestGamesWithoutAnID(t *testing.T) {
-	a := serveKeys(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("page") != "1" {
-			answer(w, http.StatusOK, `{"owned_keys":[]}`)
-			return
-		}
-		answer(w, http.StatusOK, `{"owned_keys":[{"id":1,"game":{"title":"Nowhere"}},{"id":2,"game_id":1,"game":{"title":"Somewhere"}}]}`)
-	})
-	if got, err := a.Games(t.Context(), token, nil); err != nil || len(got) != 1 || got[0].ID != "1" {
-		t.Errorf("%+v, %v", got, err)
+// A key that lacks what tells its game is an error, not a game less.
+func TestIncompleteKeys(t *testing.T) {
+	for name, key := range map[string]string{
+		"no ID":      `{"game_id":2,"game":{"title":"B"}}`,
+		"no game ID": `{"id":2,"game":{"title":"B"}}`,
+		"no game":    `{"id":2,"game_id":2}`,
+		"not a game": `{"id":2,"game_id":2,"game":"B"}`,
+		"null":       `null`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := serveKeys(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("page") != "1" {
+					answer(w, http.StatusOK, `{"owned_keys":[]}`)
+					return
+				}
+				answer(w, http.StatusOK, `{"owned_keys":[{"id":1,"game_id":1,"game":{"title":"A"}},`+key+`]}`)
+			})
+			if got, err := a.Games(t.Context(), token, nil); err == nil || errors.Is(err, storesync.ErrSignedOut) {
+				t.Errorf("%+v, %v", got, err)
+			}
+		})
 	}
 }
 
@@ -245,7 +256,10 @@ func TestBundles(t *testing.T) {
 		"opened twice":       {`{"id":1,"bundle_id":5},{"id":2,"bundle_id":5}`, `{"game_id":9,"game":{"title":"B"}}`, "1 9+"},
 		"in two bundles":     {`{"id":1,"bundle_id":5},{"id":2,"bundle_id":6}`, `{"game_id":9,"game":{"title":"B"}}`, "1 9+"},
 		"not a game":         {`{"id":1,"bundle_id":5}`, `{"game_id":9,"game":{"title":"B","classification":"physical_game"}}`, "1"},
-		"bundle without ID":  {`{"id":1}`, ``, "1"},
+		"bundle without ID":  {`{"id":1}`, ``, "!"},
+		"game without ID":    {`{"id":1,"bundle_id":5}`, `{"game":{"title":"B"}}`, "!"},
+		"game without more":  {`{"id":1,"bundle_id":5}`, `{"game_id":9}`, "!"},
+		"bundles refused":    {`refused`, ``, "!"},
 		"games answer fails": {`{"id":1,"bundle_id":404}`, ``, "!"},
 		"games are refused":  {`{"id":1,"bundle_id":403}`, ``, "!"},
 		"bundles fail":       {`{"id":`, ``, "!"},
@@ -265,9 +279,15 @@ func TestBundles(t *testing.T) {
 				case "/profile/owned-keys":
 					rows("owned_keys", `{"id":1,"game_id":1,"game":{"title":"A"}}`)
 				case "/profile/owned-bundles":
+					if tc.bundles == "refused" {
+						answer(w, http.StatusForbidden, `{"errors":["no longer here"]}`)
+						return
+					}
 					answer(w, http.StatusOK, `{"bundle_keys":[`+tc.bundles+`]}`)
 				case "/bundles/5/bundle-games", "/bundles/6/bundle-games":
 					rows("bundle_games", tc.games)
+				case "/bundles/0/bundle-games":
+					t.Error("asked for a bundle without an ID")
 				case "/bundles/403/bundle-games":
 					answer(w, http.StatusForbidden, `{"errors":["not yours"]}`)
 				default:
