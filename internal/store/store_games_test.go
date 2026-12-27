@@ -985,8 +985,17 @@ func TestUndoneRematchesPutStoreGamesBack(t *testing.T) {
 	is("corrected", "g1=7002! g2=7002 g3=-")
 	must[Rematched](t)(s.RematchEntry(ctx, u, e, game(map[string]any{"igdb": 7003})))
 	is("corrected again", "g1=7003! g2=7003! g3=-")
+	covers := func(id string) (n int) {
+		t.Helper()
+		check(t, s.DB.QueryRowContext(ctx, `SELECT count(igdb_cover) FROM store_games WHERE game_id = ?`, id).Scan(&n))
+		return n
+	}
+	must[any](t)(s.DB.ExecContext(ctx, `UPDATE store_games SET igdb_cover = 'of 7003' WHERE game_id = 'g1'`))
 	undo(e, last(e))
 	is("undone", "g1=7002! g2=7002 g3=-")
+	if covers("g1") != 0 {
+		t.Error("g1 keeps the other game's cover")
+	}
 	undo(e, last(e))
 	is("redone", "g1=7003! g2=7003! g3=-")
 	undo(e, last(e))
@@ -1002,7 +1011,30 @@ func TestUndoneRematchesPutStoreGamesBack(t *testing.T) {
 	is("the import corrected", "g1=7001 g2=7002 g3=7004!")
 	undo(kite, last(kite))
 	is("the import undone", before)
+	var asks int
+	check(t, s.DB.QueryRowContext(ctx, `SELECT count(*) FROM store_games WHERE matched_at IS NULL AND game_id = 'g3'`).Scan(&asks))
+	if asks != 1 {
+		t.Error("IGDB isn't asked for the import's again")
+	}
 	if on := ownedText(t, s, u, kite); on != "gog s" {
 		t.Errorf("the import is owned on %q", on)
+	}
+
+	// Matched in between, it has another game than the change left it.
+	matchAs(t, s, u, "gog", map[string]int64{"g3": 7005})
+	undo(kite, last(kite))
+	is("the import redone late", "g1=7001 g2=7002 g3=7005")
+
+	// Its game was right already: the correction only made it the user's pick.
+	check(t, s.SaveStoreGames(ctx, u, "gog", "k", []StoreOwned{{ID: "g4", Name: "Tin Boat"}}, storeAt))
+	matchAs(t, s, u, "gog", map[string]int64{"g4": 7006})
+	boat := must[Added](t)(s.AddFromCatalog(ctx, u, game(map[string]any{"igdb": 7008, "gog": "g4"}), false)).EntryID
+	must[Rematched](t)(s.RematchEntry(ctx, u, boat, game(map[string]any{"igdb": 7006})))
+	is("made the pick", "g1=7001 g2=7002 g3=7005 g4=7006!")
+	must[any](t)(s.DB.ExecContext(ctx, `UPDATE store_games SET igdb_cover = 'of 7006' WHERE game_id = 'g4'`))
+	undo(boat, last(boat))
+	is("no longer the pick", "g1=7001 g2=7002 g3=7005 g4=7006")
+	if covers("g4") != 1 {
+		t.Error("g4 lost its cover")
 	}
 }
