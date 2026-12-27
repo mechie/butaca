@@ -1439,7 +1439,7 @@ var ca = map[string]string{
 	"stores.synced":         "Sincronitzat: %s",
 	"stores.imported":       "Importat: %s",
 	"stores.failed":         "L'última sincronització ha fallat",
-	"stores.signed_out":     "Sessió tancada",
+	"stores.signed_out":     "Ja no està connectat",
 	"stores.signed_you_out": "%s ha tancat la sessió",
 	"stores.private":        "Perfil privat",
 	"stores.privacy":        "Privacitat a %s",

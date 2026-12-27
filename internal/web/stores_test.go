@@ -175,7 +175,7 @@ func TestStoreStates(t *testing.T) {
 	}{
 		{"failed", errors.New("down"), "status-paused", "Last sync failed", []string{"Synced 24 Oct 2026", "/gog/sync"}, []string{`name="input"`, `role="alert"`}},
 		{"private", storesync.ErrPrivate, "status-failed", "Private profile", []string{"Synced 24 Oct 2026", "/gog/sync"}, []string{`name="input"`, `role="alert"`}},
-		{"signed out", storesync.ErrSignedOut, "status-failed", "Signed out", []string{`role="alert">GOG signed you out<`, `name="input"`, "Synced 24 Oct 2026"}, []string{"/gog/sync"}},
+		{"signed out", storesync.ErrSignedOut, "status-failed", "No longer connected", []string{`role="alert">GOG signed you out<`, `name="input"`, "Synced 24 Oct 2026"}, []string{"/gog/sync"}},
 	} {
 		gog.err = tc.err
 		c.post(path+"/sync", nil)

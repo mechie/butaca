@@ -1304,7 +1304,7 @@ var en = map[string]string{
 	"stores.synced":         "Synced %s",
 	"stores.imported":       "Imported %s",
 	"stores.failed":         "Last sync failed",
-	"stores.signed_out":     "Signed out",
+	"stores.signed_out":     "No longer connected",
 	"stores.signed_you_out": "%s signed you out",
 	"stores.private":        "Private profile",
 	"stores.privacy":        "%s privacy settings",
