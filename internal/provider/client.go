@@ -298,7 +298,7 @@ func (c *Client) once(ctx context.Context, req Request) ([]byte, time.Duration, 
 	}
 	hr, err := http.NewRequestWithContext(ctx, method, req.URL, body)
 	if err != nil {
-		return nil, -1, err
+		return nil, -1, fmt.Errorf("%s: %w", c.Name, redactURL(err))
 	}
 	for k, v := range req.Header {
 		hr.Header[k] = v
@@ -371,19 +371,19 @@ func readBody(resp *http.Response, limit int64) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// redactURL drops the URL's query from a transport error, since some
-// providers take keys in the query string.
+// redactURL leaves only the host of the URL in a transport error, which
+// is logged and kept (jobs.last_error): some providers take keys in the
+// query, and a path can name an account.
 func redactURL(err error) error {
-	var ue *url.Error
-	if errors.As(err, &ue) {
-		u, perr := url.Parse(ue.URL)
-		host := "?"
-		if perr == nil {
-			host = u.Host + u.Path
-		}
-		return fmt.Errorf("%s %s: %w", ue.Op, host, ue.Err)
+	ue, ok := errors.AsType[*url.Error](err)
+	if !ok {
+		return err
 	}
-	return err
+	host := "?"
+	if u, perr := url.Parse(ue.URL); perr == nil {
+		host = u.Host
+	}
+	return fmt.Errorf("%s %s: %w", ue.Op, host, ue.Err)
 }
 
 // retryAfter reads Retry-After (seconds or an HTTP date), else

@@ -173,7 +173,7 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 // refuses non-public addresses.
 func checkOpenRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 3 || req.URL.Scheme != "https" {
-		return fmt.Errorf("%w: redirect to %s", provider.ErrRefused, req.URL.Redacted())
+		return fmt.Errorf("%w: redirect to %s", provider.ErrRefused, req.URL.Hostname())
 	}
 	return nil
 }
