@@ -737,7 +737,7 @@ func TestRematchMovesStoreGame(t *testing.T) {
 	e := must[Added](t)(s.AddFromCatalog(ctx, u, game(7001, "Fog Lamp"), false)).EntryID
 	is := func(what string, entry, igdb int64) {
 		t.Helper()
-		check(t, s.SaveStoreGames(ctx, u, "gog", "k", []StoreOwned{{ID: "g1", Name: "Fog Lamp GOTY"}}, storeAt))
+		check(t, s.SaveStoreGames(ctx, u, "gog", "k", []StoreOwned{{ID: "g1", Name: "Fog Lamp GOTY", IGDBID: 7001}}, storeAt)) // the store's word for it
 		if g := asked(t, s, u, "gog", "g1"); g.IGDBID != igdb {
 			t.Errorf("%s: GOG's game is IGDB's %d, want %d", what, g.IGDBID, igdb)
 		}
@@ -761,4 +761,27 @@ func TestRematchMovesStoreGame(t *testing.T) {
 	has := must[Added](t)(s.AddFromCatalog(ctx, u, game(7003, "Fog Light"), false)).EntryID
 	must[Rematched](t)(s.RematchEntry(ctx, u, e, game(7003, "Fog Light")))
 	is("merged", has, 7003)
+}
+
+// A corrected copy stays with its entry when the work it left, which
+// names it, comes back to the library.
+func TestRematchOutranksStoreIDs(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	check(t, s.ConnectStore(ctx, u, "gog", "", "k"))
+	check(t, s.SaveStoreGames(ctx, u, "gog", "k", []StoreOwned{{ID: "g1", Name: "Fog Lamp GOTY"}}, storeAt))
+	wrong := CatalogWork{Type: "game", Title: "Fog Lamp", Source: "igdb", ExternalIDs: map[string]any{"igdb": 7001}}
+	right := CatalogWork{Type: "game", Title: "Fog Lantern", Source: "igdb", ExternalIDs: map[string]any{"igdb": 7002}}
+	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Fog Lamp GOTY", ExternalIDs: map[string]any{"gog": "g1"}}))
+	must[Rematched](t)(s.RematchEntry(ctx, u, e, wrong))
+	must[Rematched](t)(s.RematchEntry(ctx, u, e, right))
+	back := must[Added](t)(s.AddFromCatalog(ctx, u, wrong, false))
+	if back.Created {
+		t.Fatal("not the work that names it")
+	}
+	if on, off := ownedText(t, s, u, e), ownedText(t, s, u, back.EntryID); on != "gog s" || off != "" {
+		t.Errorf("owned on %q, and the one it left on %q", on, off)
+	}
 }

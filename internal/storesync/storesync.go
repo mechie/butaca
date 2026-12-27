@@ -44,7 +44,7 @@ const syncLimit = 30 * time.Minute
 // about again.
 const recheck = 30 * 24 * time.Hour
 
-// matchBatch is how many games one job asks IGDB about: at most 4
+// matchBatch is how many games one job asks IGDB about: some 4
 // requests by ID and 10 by title. More take another job, after whatever
 // else waits.
 const matchBatch = 500
@@ -173,6 +173,7 @@ func (s *Syncer) Connect(ctx context.Context, userID int64, service, input strin
 	if c.Secret == "" {
 		return fmt.Errorf("%s: connected without a secret", service)
 	}
+	ctx = context.WithoutCancel(ctx) // answered in time: both or neither
 	if err := s.Store.ConnectStore(ctx, userID, service, c.Name, c.Secret); err != nil {
 		return err
 	}

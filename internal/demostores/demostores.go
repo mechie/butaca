@@ -30,6 +30,7 @@ type Game struct {
 	IGDB, Minutes             int64
 	Played                    int // days ago; 0: never, or the store doesn't say
 	Bundled, Ignored, Pending bool
+	Cover                     string // the store's, for a game IGDB has none of
 }
 
 // All are the user's: one read this morning, one signed out since last
@@ -40,8 +41,8 @@ var All = []Store{
 		{ID: "1910001", Name: "Orbit Gardener", IGDB: 9910001}, // tracked, on Steam too
 		{ID: "1910004", Name: "Endless Pastures", IGDB: 9910004, Minutes: 7800, Played: 520},
 		{ID: "1910020", Name: "Marble Monastery", IGDB: 9910020, Minutes: 1260, Played: 35},
-		{ID: "1910010", Name: "Ridge Runner", IGDB: 9910010, Minutes: 180, Played: 400}, // in the inbox from Steam
-		{ID: "1910021", Name: "Vesper Rail", Minutes: 45, Played: 90},                   // IGDB has none
+		{ID: "1910010", Name: "Ridge Runner", IGDB: 9910010, Minutes: 180, Played: 400},                                    // in the inbox from Steam
+		{ID: "1910021", Name: "Vesper Rail", Minutes: 45, Played: 90, Cover: "https://covers.example.com/vesper-rail.jpg"}, // IGDB has none
 		{ID: "1910022", Name: "Teacup Armada", IGDB: 9910022, Ignored: true},
 		{ID: "1910023", Name: "Glasshouse Gambit", IGDB: 9910023},
 	}},
@@ -67,7 +68,7 @@ var All = []Store{
 func (s Store) Owned(now time.Time) []storesync.Game {
 	var out []storesync.Game
 	for _, g := range s.Games {
-		o := storesync.Game{ID: g.ID, Name: g.Name, Minutes: g.Minutes, IGDBID: g.IGDB, Bundled: g.Bundled}
+		o := storesync.Game{ID: g.ID, Name: g.Name, Minutes: g.Minutes, IGDBID: g.IGDB, Bundled: g.Bundled, CoverURL: g.Cover}
 		if g.Played > 0 {
 			o.LastPlayed = now.AddDate(0, 0, -g.Played).Truncate(time.Minute)
 		}

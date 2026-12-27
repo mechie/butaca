@@ -282,6 +282,40 @@ func TestStoreImportedAccount(t *testing.T) {
 	lacks(t, "connected", page, `name="input"`)
 }
 
+// Without IGDB, a game it was matched to is still added with every copy.
+func TestStoreGamesWithoutIGDB(t *testing.T) {
+	t.Parallel()
+	d := dbtest.Migrated(t)
+	c := newApp(t, d, func(cfg *Config) {
+		cfg.Stores = &storesync.Syncer{Store: &store.Store{DB: cfg.DB}, Shared: &store.Shared{DB: cfg.DB}, Queue: &jobs.Queue{DB: cfg.DB},
+			Accounts: []storesync.Account{&fakeAccount{service: "gog"}}, Log: cfg.Log, Now: cfg.Now}
+	})
+	c.get("/settings")
+	s := &store.Store{DB: d}
+	if err := s.ImportStoreGames(t.Context(), 1, "gog", []store.StoreOwned{{ID: "1", Name: "Vesper Rail", IGDBID: 7010}, {ID: "2", Name: "Vesper Rail Gold", IGDBID: 7010}}, time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	games, err := s.UntrackedGames(t.Context(), 1, "")
+	if err != nil || len(games) != 1 {
+		t.Fatalf("%d games, %v", len(games), err)
+	}
+	page := c.get("/inbox?show=unplayed&store=gog&q=vesper")
+	if list := page[strings.Index(page, `id="games-list"`):]; !strings.Contains(list, `class="chip removable" href="/inbox?`) || !strings.Contains(list, "q=vesper") {
+		t.Error("the store's chip isn't drawn with the list")
+	}
+
+	// Ignored, it's still one the user has.
+	id := "/inbox/games/" + c.ids.Encode(games[0].ID)
+	c.post(id+"/ignore", form("ignore", "1"))
+	contains(t, "all ignored", c.get("/settings/stores/gog"), "1 game<")
+	c.post(id+"/ignore", form("ignore", "0"))
+
+	c.post(id+"/track", form("then", "backlog"))
+	if games, err := s.UntrackedGames(t.Context(), 1, ""); err != nil || len(games) != 0 {
+		t.Errorf("still offered: %+v, %v", games, err)
+	}
+}
+
 func TestStoreUnknown(t *testing.T) {
 	t.Parallel()
 	c, _, _, _ := newStoresClient(t)

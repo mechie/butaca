@@ -183,7 +183,7 @@ links, no API use. Beyond that:
   quotes in them; `~` without `*` is the whole name in any case. Slugs keep
   the numerals as written (`baldurs-gate-iii`), so both are asked for; of
   same-named games all but one end in `--1`, `--2`… (past 20 for common
-  words). A run asks about 500 games (at most 14 requests); one IGDB didn't
+  words). A run asks about 500 games (some 14 requests); one IGDB didn't
   know is asked about again after a month. `/game_types` lists the
   `game_type`s: 0 main, 1 DLC, 2 expansion, 3 bundle, 4 standalone
   expansion, 5 mod, 6 episode, 7 season, 8 remake, 9 remaster, 10 expanded

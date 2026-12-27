@@ -30,6 +30,7 @@ CREATE TABLE store_games (
     last_played TEXT,    -- UTC; NULL: never, or the store doesn't say
     igdb_uids   TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(igdb_uids)), -- what IGDB may know it by at the store, best first
     igdb_id     INTEGER, -- its IGDB game; NULL: none found (or not asked yet)
+    igdb_picked INTEGER NOT NULL DEFAULT 0 CHECK (igdb_picked IN (0, 1)), -- 1: igdb_id is the game the user moved its entry to, which no sync replaces
     matched_at  TEXT,    -- when IGDB was asked; NULL: not yet
     igdb_cover  TEXT,    -- its cover's URL there; NULL: none known
     store_cover TEXT,    -- the store's own cover's URL, for when IGDB has none; NULL: none
@@ -72,7 +73,8 @@ WHERE w.type = 'game' AND x.type IN ('text', 'integer') AND x.key NOT IN ('steam
 
 -- A live game entry's games on those stores, as v_steam_games has Steam's
 -- apps: the ones its work names, and those of its IGDB game that no other
--- entry names; the first entry's, if several could have one. CROSS JOIN
+-- entry names; the first entry's, if several could have one. One whose
+-- game the user picked goes by that alone. CROSS JOIN
 -- keeps SQLite from reading every game for each entry, as it would
 -- without statistics (on a new server).
 CREATE VIEW v_store_games AS
@@ -81,7 +83,7 @@ FROM library_entries e
 JOIN works w ON w.id = e.work_id AND w.type = 'game' AND w.deleted_at IS NULL
 JOIN work_store_ids i ON i.work_id = w.id
 CROSS JOIN store_games g ON g.user_id = e.user_id AND g.service = i.service AND g.game_id = i.game_id
-WHERE e.deleted_at IS NULL AND g.gone_at IS NULL AND NOT EXISTS (
+WHERE e.deleted_at IS NULL AND g.gone_at IS NULL AND NOT g.igdb_picked AND NOT EXISTS (
     SELECT 1 FROM work_store_ids si JOIN works sw ON sw.id = si.work_id AND sw.deleted_at IS NULL
     JOIN library_entries se ON se.work_id = sw.id AND se.user_id = e.user_id AND se.deleted_at IS NULL
     WHERE se.id < e.id AND si.service = g.service AND si.game_id = g.game_id)
@@ -90,10 +92,10 @@ SELECT e.user_id, e.id, g.service, g.game_id, g.minutes, g.last_played
 FROM library_entries e
 JOIN works w ON w.id = e.work_id AND w.type = 'game' AND w.deleted_at IS NULL
 JOIN store_games g ON g.user_id = e.user_id AND g.igdb_id = CAST(w.external_ids ->> '$.igdb' AS INTEGER)
-WHERE e.deleted_at IS NULL AND g.gone_at IS NULL AND NOT EXISTS (
+WHERE e.deleted_at IS NULL AND g.gone_at IS NULL AND (g.igdb_picked OR NOT EXISTS (
     SELECT 1 FROM work_store_ids si JOIN works sw ON sw.id = si.work_id AND sw.deleted_at IS NULL
     JOIN library_entries se ON se.work_id = sw.id AND se.user_id = e.user_id AND se.deleted_at IS NULL
-    WHERE si.service = g.service AND si.game_id = g.game_id)
+    WHERE si.service = g.service AND si.game_id = g.game_id))
   AND NOT EXISTS (
     SELECT 1 FROM works sw JOIN library_entries se ON se.work_id = sw.id AND se.user_id = e.user_id AND se.deleted_at IS NULL
     WHERE se.id < e.id AND sw.type = 'game' AND sw.deleted_at IS NULL AND sw.external_ids ->> '$.igdb' IS NOT NULL

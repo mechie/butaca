@@ -67,8 +67,8 @@
 <section>
   <div class="section-head"><h2>{{if eq $d.Filter "played"}}{{t "inbox.played"}}{{else if eq $d.Filter "wishlist"}}{{t "wish.offered"}}{{else}}{{t (printf "steam.filter.%s" $d.Filter)}}{{end}}</h2></div>
   {{template "list_search" dict "Action" "/inbox" "Show" $d.Filter "Q" $d.Query "Label" (t "steam.search") "Live" "inbox-again games-list" "Store" $d.Store}}
-  {{if $d.Store}}<div class="active"><a class="chip removable" href="{{$d.NoStore}}" aria-label="{{t "library.remove_filter" $d.StoreName}}"><span class="clip">{{$d.StoreName}}</span>{{icon "close"}}</a></div>{{end}}
   <div id="games-list">
+  {{if $d.Store}}<div class="active"><a class="chip removable" href="{{$d.NoStore}}" aria-label="{{t "library.remove_filter" $d.StoreName}}"><span class="clip">{{$d.StoreName}}</span>{{icon "close"}}</a></div>{{end}}
   {{with $d.Unlogged}}<ul class="rows">
     {{range .}}{{template "play_row" dict "Offer" . "Show" $d.Filter}}{{end}}
   </ul>{{end}}

@@ -96,8 +96,8 @@ func addStoreGames(ctx context.Context, tx *sql.Tx, userID int64, service string
 		ON CONFLICT (user_id, service, game_id) DO UPDATE SET name = coalesce(nullif(?4, ''), name), minutes = max(minutes, excluded.minutes),
 			last_played = coalesce(max(last_played, excluded.last_played), last_played, excluded.last_played),
 			igdb_uids = excluded.igdb_uids, store_cover = excluded.store_cover, bundled = excluded.bundled, gone_at = NULL,
-			igdb_id = coalesce(?10, igdb_id), igdb_cover = iif(?10 <> coalesce(igdb_id, 0), NULL, igdb_cover),
-			matched_at = iif(?10 <> coalesce(igdb_id, 0) OR igdb_id IS NULL AND (igdb_uids <> excluded.igdb_uids OR ?4 NOT IN ('', name)), NULL, matched_at)`)
+			igdb_id = iif(igdb_picked, igdb_id, coalesce(?10, igdb_id)), igdb_cover = iif(NOT igdb_picked AND ?10 <> coalesce(igdb_id, 0), NULL, igdb_cover),
+			matched_at = iif(NOT igdb_picked AND ?10 <> coalesce(igdb_id, 0) OR igdb_id IS NULL AND (igdb_uids <> excluded.igdb_uids OR ?4 NOT IN ('', name)), NULL, matched_at)`)
 	if err != nil {
 		return err
 	}

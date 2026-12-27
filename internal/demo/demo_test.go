@@ -448,6 +448,7 @@ var features = []struct{ name, query string }{
 	{"an untracked game on Steam and another store", `SELECT count(*) FROM store_games g JOIN steam_games s USING (user_id, igdb_id) WHERE s.igdb_id = 9910010`},
 	{"an untracked store game with a cover", `SELECT count(*) FROM store_games WHERE igdb_cover IS NOT NULL AND (igdb_id, user_id) NOT IN (SELECT CAST(w.external_ids ->> '$.igdb' AS INTEGER), e.user_id
 		FROM works w JOIN library_entries e ON e.work_id = w.id WHERE w.external_ids ->> '$.igdb' IS NOT NULL)`},
+	{"a store game with the store's own cover", `SELECT count(*) FROM store_games WHERE igdb_id IS NULL AND store_cover IS NOT NULL`},
 	{"a store game IGDB doesn't have", `SELECT count(*) FROM store_games WHERE matched_at IS NOT NULL AND igdb_id IS NULL AND NOT bundled`},
 	{"a store game IGDB wasn't asked about", `SELECT count(*) FROM store_games WHERE matched_at IS NULL`},
 	{"a store game ignored", `SELECT count(*) FROM store_games WHERE ignored_at IS NOT NULL`},

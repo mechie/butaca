@@ -26,7 +26,7 @@ func mergeWork(ctx context.Context, tx *sql.Tx, into, from int64) error {
 func mergeWorks(ctx context.Context, tx *sql.Tx, into, from int64) error {
 	// The store IDs a custom game goes by stay with it: its users' copies
 	// are from now on of into's IGDB game.
-	if _, err := tx.ExecContext(ctx, `UPDATE store_games SET matched_at = `+nowSQL+`, igdb_cover = NULL,
+	if _, err := tx.ExecContext(ctx, `UPDATE store_games SET matched_at = `+nowSQL+`, igdb_cover = NULL, igdb_picked = 1,
 			igdb_id = (SELECT CAST(external_ids ->> '$.igdb' AS INTEGER) FROM works WHERE id = ?1)
 		WHERE (service, game_id) IN (SELECT service, game_id FROM work_store_ids WHERE work_id = ?2)
 			AND user_id IN (SELECT user_id FROM library_entries WHERE work_id = ?2 AND deleted_at IS NULL)

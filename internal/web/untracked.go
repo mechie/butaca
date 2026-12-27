@@ -110,12 +110,15 @@ func (s *server) gameBacklogged(w http.ResponseWriter, r *http.Request, entryID 
 
 // addGame adds a game owned or wished for to the library: the IGDB game
 // when there is one, else a custom game like own, whose IDs are the
-// stores'. Not ok, it has answered the request.
+// stores', and IGDB's if it's known but can't be asked. Not ok, it has answered the request.
 func (s *server) addGame(w http.ResponseWriter, r *http.Request, igdbID int64, cover string, own store.NewEntry) (entryID int64, ok bool) {
 	ctx, u := r.Context(), userID(r)
 	src := s.source("igdb")
 	if src == nil || igdbID == 0 {
 		own.Type = "game"
+		if igdbID != 0 {
+			own.ExternalIDs["igdb"] = igdbID
+		}
 		entryID, err := s.store.AddEntry(ctx, u, own)
 		if err != nil {
 			s.fail(w, r, err)

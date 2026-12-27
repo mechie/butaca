@@ -121,10 +121,9 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 // storeGamesFollow makes an entry's games on stores the IGDB game of the
 // work it's about to move to, so that it still owns them.
 func storeGamesFollow(ctx context.Context, tx *sql.Tx, entryID, workID int64) error {
-	_, err := tx.ExecContext(ctx, `UPDATE store_games SET matched_at = `+nowSQL+`, igdb_cover = NULL, igdb_id = w.igdb
+	_, err := tx.ExecContext(ctx, `UPDATE store_games SET matched_at = `+nowSQL+`, igdb_cover = iif(igdb_id IS w.igdb, igdb_cover, NULL), igdb_id = w.igdb, igdb_picked = 1
 		FROM (SELECT CAST(external_ids ->> '$.igdb' AS INTEGER) AS igdb FROM works WHERE id = ?2 AND type = 'game') AS w
-		WHERE w.igdb IS NOT NULL AND igdb_id IS NOT w.igdb
-			AND (user_id, service, game_id) IN (SELECT user_id, service, game_id FROM v_store_games WHERE entry_id = ?1)`, entryID, workID)
+		WHERE w.igdb IS NOT NULL AND (user_id, service, game_id) IN (SELECT user_id, service, game_id FROM v_store_games WHERE entry_id = ?1)`, entryID, workID)
 	return err
 }
 

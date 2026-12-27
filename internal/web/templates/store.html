@@ -46,7 +46,7 @@
     {{with $d.Status.Tracked}}<a href="/library?type=game&amp;owned={{$d.Service}}">{{t "stores.tracked" .}}</a>{{end}}
     {{with $d.Status.Untracked}}<a href="{{$d.Inbox}}">{{t "stores.untracked" .}}</a>{{end}}
   </div>
-  {{else if $d.Counted}}<p class="muted">{{tn "steam.count" 0}}</p>{{end}}
+  {{else if $d.Counted}}<p class="muted">{{tn "steam.count" $d.Status.Games}}</p>{{end}}
 </div>
 {{end}}
 

@@ -389,6 +389,12 @@ func TestConnect(t *testing.T) {
 			t.Errorf("a store without it: %v", err)
 		}
 	}
+	late, cancel := context.WithCancel(ctx)
+	cancel()
+	w.ok(w.Connect(late, w.u, "gog", "alex:two")) // the store answered just in time
+	if w.secret() != "two" || w.status("gog").State != Syncing {
+		t.Errorf("connected late: %q, %+v", w.secret(), w.status("gog"))
+	}
 	w.ok(w.Disconnect(ctx, w.u, "gog"))
 	if st := w.status("gog"); st.State != None || st.Name != "" || w.secret() != "" {
 		t.Errorf("disconnected %+v", st)
