@@ -155,7 +155,7 @@ func TestGamesBrokenOff(t *testing.T) {
 		"outage":           {http.StatusInternalServerError, `{}`, nil},
 		"busy":             {http.StatusServiceUnavailable, ``, nil},
 		"key revoked":      {http.StatusForbidden, `{"errors":["invalid key"]}`, storesync.ErrSignedOut},
-		"signed out":       {http.StatusUnauthorized, `{"errors":["authentication required"]}`, storesync.ErrSignedOut},
+		"no token taken":   {http.StatusUnauthorized, `{"errors":["authentication required"]}`, nil},
 		"gone":             {http.StatusNotFound, `{"errors":["invalid api endpoint"]}`, provider.ErrNotFound},
 		"error with a 200": {http.StatusOK, `{"errors":["try later"],"owned_keys":[]}`, nil},
 		"no list":          {http.StatusOK, `{"page":2,"per_page":500}`, nil},
@@ -247,6 +247,7 @@ func TestBundles(t *testing.T) {
 		"not a game":         {`{"id":1,"bundle_id":5}`, `{"game_id":9,"game":{"title":"B","classification":"physical_game"}}`, "1"},
 		"bundle without ID":  {`{"id":1}`, ``, "1"},
 		"games answer fails": {`{"id":1,"bundle_id":404}`, ``, "!"},
+		"games are refused":  {`{"id":1,"bundle_id":403}`, ``, "!"},
 		"bundles fail":       {`{"id":`, ``, "!"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -267,6 +268,8 @@ func TestBundles(t *testing.T) {
 					answer(w, http.StatusOK, `{"bundle_keys":[`+tc.bundles+`]}`)
 				case "/bundles/5/bundle-games", "/bundles/6/bundle-games":
 					rows("bundle_games", tc.games)
+				case "/bundles/403/bundle-games":
+					answer(w, http.StatusForbidden, `{"errors":["not yours"]}`)
 				default:
 					answer(w, http.StatusNotFound, `{"errors":["no such bundle"]}`)
 				}
@@ -283,7 +286,7 @@ func TestBundles(t *testing.T) {
 			if err != nil {
 				got = append(got, "!")
 			}
-			if s := strings.Join(got, " "); s != tc.want {
+			if s := strings.Join(got, " "); s != tc.want || errors.Is(err, storesync.ErrSignedOut) {
 				t.Errorf("got %q, want %q (%v)", s, tc.want, err)
 			}
 			for u, n := range asked {
@@ -368,7 +371,7 @@ func TestSignIn(t *testing.T) {
 		}
 		answer(w, http.StatusOK, `{"access_token":"`+token+`","token_type":"bearer","scope":"profile:me profile:owned"}`)
 	})
-	if got, err := a.SignedIn(t.Context(), "c0de", "ver"); err != nil || got != (storesync.Credentials{Name: "Alex Example", Secret: token}) {
+	if got, err := a.SignedIn(t.Context(), "c0de", "ver"); err != nil || got != (storesync.Credentials{Name: "alex-example", Secret: token}) {
 		t.Errorf("signed in: %+v, %v", got, err)
 	}
 	if got, err := a.SignedIn(t.Context(), "used", "ver"); !errors.Is(err, storesync.ErrInput) || got != (storesync.Credentials{}) {
@@ -396,10 +399,9 @@ func signsIn(t *testing.T, h http.HandlerFunc) *Account {
 
 func TestSignedInNames(t *testing.T) {
 	for body, want := range map[string]string{
-		`{"user":{"username":"alex-example","display_name":" "}}`:  "alex-example",
-		`{"user":{"username":"alex-example","display_name":null}}`: "alex-example",
-		`{"user":{}}`: "",
-		`{}`:          "",
+		`{"user":{"username":"alex-example","display_name":"Alex"}}`: "alex-example",
+		`{"user":{"display_name":"Alex"}}`:                           "",
+		`{}`:                                                         "",
 	} {
 		a := signsIn(t, func(w http.ResponseWriter, _ *http.Request) { answer(w, http.StatusOK, body) })
 		got, err := a.SignedIn(t.Context(), "c0de", "ver")

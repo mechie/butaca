@@ -42,8 +42,9 @@ func queryBack(r *http.Request, def string) string {
 const goHeader = "Butaca-Go"
 
 // seeOther redirects to a page on this site, or else to the home page.
-// Every redirect but OAuth's goes through here, so a target built from a
-// request can't leave the site; gosec's G710 flags any that doesn't.
+// Every redirect but OAuth's and the stores' sign-ins' goes through here,
+// so a target built from a request can't leave the site; gosec's G710
+// flags any that doesn't.
 func seeOther(w http.ResponseWriter, r *http.Request, to string) {
 	if !localPath(to) {
 		to = "/"

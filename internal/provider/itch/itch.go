@@ -93,8 +93,7 @@ func (a *Account) SignedIn(ctx context.Context, code, verifier string) (storesyn
 func (a *Account) profile(ctx context.Context, token string) (storesync.Credentials, error) {
 	var resp struct {
 		User struct {
-			Username    string `json:"username"`
-			DisplayName string `json:"display_name"`
+			Username string `json:"username"` // unlike display_name, only theirs
 		} `json:"user"`
 	}
 	err := a.get(ctx, token, "/profile", &resp)
@@ -104,11 +103,10 @@ func (a *Account) profile(ctx context.Context, token string) (storesync.Credenti
 	if err != nil {
 		return storesync.Credentials{}, err
 	}
-	name := cmp.Or(strings.TrimSpace(resp.User.DisplayName), strings.TrimSpace(resp.User.Username))
-	if name == "" {
-		return storesync.Credentials{}, errors.New("itch: a profile without a name")
+	if resp.User.Username == "" {
+		return storesync.Credentials{}, errors.New("itch: a profile without a username")
 	}
-	return storesync.Credentials{Name: name, Secret: token}, nil
+	return storesync.Credentials{Name: resp.User.Username, Secret: token}, nil
 }
 
 // listed is a game on one of itch.io's lists: a key to it, or its place in
@@ -163,6 +161,10 @@ func (a *Account) Games(ctx context.Context, token string, _ func(string) error)
 		}
 		read[b.BundleID] = true
 		in, err := pages(ctx, a, token, fmt.Sprintf("/bundles/%d/bundle-games", b.BundleID), "bundle_games", func(l listed) int64 { return l.GameID })
+		if errors.Is(err, storesync.ErrSignedOut) {
+			// The token was just taken for the lists: it's the bundle.
+			return nil, fmt.Errorf("itch: bundle %d is refused", b.BundleID)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -231,8 +233,7 @@ func (a *Account) get(ctx context.Context, token, path string, out any) error {
 		Check:   check,
 		Forbids: true,
 	}, out)
-	var se *provider.StatusError
-	if errors.As(err, &se) && (se.Status == http.StatusUnauthorized || se.Status == http.StatusForbidden) {
+	if provider.Forbidden(err) { // a bad token's answer; 401 is for none
 		return fmt.Errorf("itch: %w", storesync.ErrSignedOut)
 	}
 	return err

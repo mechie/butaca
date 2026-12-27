@@ -21,6 +21,7 @@ import (
 type fakeSignIn struct {
 	account   fakeAccount
 	challenge string
+	asked     int // times SignedIn was called
 }
 
 func (f *fakeSignIn) Service() string { return f.account.service }
@@ -35,6 +36,7 @@ func (f *fakeSignIn) SignInURL(origin, state, challenge string) string {
 }
 
 func (f *fakeSignIn) SignedIn(_ context.Context, code, verifier string) (storesync.Credentials, error) {
+	f.asked++
 	switch {
 	case f.account.err != nil:
 		return storesync.Credentials{}, f.account.err
@@ -47,12 +49,12 @@ func (f *fakeSignIn) SignedIn(_ context.Context, code, verifier string) (storesy
 
 func TestStoreSignIn(t *testing.T) {
 	t.Parallel()
-	itch := &fakeSignIn{account: fakeAccount{service: "itch"}}
+	itch, epic := &fakeSignIn{account: fakeAccount{service: "itch"}}, &fakeSignIn{account: fakeAccount{service: "epic"}}
 	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
 	c := newApp(t, dbtest.Migrated(t), func(cfg *Config) {
 		cfg.Now = func() time.Time { return now }
 		cfg.Stores = &storesync.Syncer{Store: &store.Store{DB: cfg.DB}, Shared: &store.Shared{DB: cfg.DB}, Queue: &jobs.Queue{DB: cfg.DB},
-			Accounts: []storesync.Account{itch, &fakeAccount{service: "gog"}}, Log: cfg.Log, Now: cfg.Now}
+			Accounts: []storesync.Account{itch, epic, &fakeAccount{service: "gog"}}, Log: cfg.Log, Now: cfg.Now}
 	})
 	const path = "/settings/stores/itch"
 	start := func() string {
@@ -74,19 +76,25 @@ func TestStoreSignIn(t *testing.T) {
 	other.login = "robin@example.com"
 	last := state[:len(state)-1] + map[bool]string{true: "b", false: "a"}[strings.HasSuffix(state, "a")]
 	when := strings.Split(state, ".")
-	for name, w := range map[string]*httptest.ResponseRecorder{
-		"no state":           back(c, http.MethodGet, "code", "c0de"),
-		"another proof":      back(c, http.MethodGet, "code", "c0de", "state", last),
-		"another time":       back(c, http.MethodGet, "code", "c0de", "state", when[0]+".9999999999."+when[2]),
-		"another user":       back(&other, http.MethodGet, "code", "c0de", "state", state),
-		"no code":            back(c, http.MethodGet, "state", state),
-		"another code":       back(c, http.MethodGet, "code", "wrong", "state", state),
-		"declined, no state": back(c, http.MethodGet, "error", "access_denied"),
-	} {
+	refused := func(what string, w *httptest.ResponseRecorder, asked int) {
+		t.Helper()
 		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "This sign-in has expired. Try again.") {
-			t.Errorf("%s: %d", name, w.Code)
+			t.Errorf("%s: %d", what, w.Code)
 		}
+		if n := itch.asked + epic.asked; n != asked {
+			t.Errorf("%s: the store was asked %d times", what, n)
+		}
+		itch.asked, epic.asked = 0, 0
 	}
+	refused("no state", back(c, http.MethodGet, "code", "c0de"), 0)
+	refused("another proof", back(c, http.MethodGet, "code", "c0de", "state", last), 0)
+	refused("another time", back(c, http.MethodGet, "code", "c0de", "state", when[0]+".9999999999."+when[2]), 0)
+	refused("another user", back(&other, http.MethodGet, "code", "c0de", "state", state), 0)
+	refused("another store's", c.req(http.MethodGet, "/settings/stores/epic/callback?"+form("code", "c0de", "state", state).Encode(), nil), 0)
+	refused("no code", back(c, http.MethodGet, "state", state), 0)
+	refused("another code", back(c, http.MethodGet, "code", "wrong", "state", state), 1)
+	refused("declined, no state", back(c, http.MethodGet, "error", "access_denied"), 0)
+	refused("declined, another proof", back(c, http.MethodGet, "error", "access_denied", "state", last), 0)
 	for name, w := range map[string]*httptest.ResponseRecorder{
 		"declined": back(c, http.MethodGet, "error", "access_denied", "state", state),
 		"HEAD":     back(c, http.MethodHead, "code", "c0de", "state", state),
@@ -105,10 +113,8 @@ func TestStoreSignIn(t *testing.T) {
 	}
 	itch.account.err = nil
 
-	now = now.Add(time.Hour)
-	if w := back(c, http.MethodGet, "code", "c0de", "state", state); w.Code != http.StatusBadRequest {
-		t.Errorf("an hour later: %d", w.Code)
-	}
+	now, itch.asked = now.Add(time.Hour), 0
+	refused("an hour later", back(c, http.MethodGet, "code", "c0de", "state", state), 0)
 	now = now.Add(-time.Second)
 	if w := back(c, http.MethodGet, "code", "c0de", "state", state); w.Code != http.StatusSeeOther || w.Header().Get("Location") != path || w.Header().Get("Cache-Control") != "no-store" {
 		t.Errorf("signed in: %d %s", w.Code, w.Header())
