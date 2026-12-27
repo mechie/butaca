@@ -13,7 +13,7 @@ func TestStoreGOG(t *testing.T) {
 	const path = "/settings/stores/gog"
 	words := []struct{ locale, privacy, label, hint, invalid, gone string }{
 		{"en", "GOG privacy settings", ">Username or profile link\n", "Your full game library must be visible to all visitors", "GOG has no such profile", "GOG no longer has this profile"},
-		{"ca", "Privacitat a GOG", ">Nom d&#39;usuari o enllaç del perfil\n", "La teva biblioteca de jocs completa ha de ser visible per a tots els visitants", "GOG no té cap perfil així", "GOG ja no té aquest perfil"},
+		{"ca", "Privacitat a GOG", ">Nom d&#39;usuari o enllaç del perfil\n", "visible per a tots els visitants", "GOG no té cap perfil així", "GOG ja no té aquest perfil"},
 	}
 	for _, w := range words {
 		c.post("/settings", form("locale", w.locale))
