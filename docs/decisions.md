@@ -750,13 +750,15 @@ Stats and Wrapped count the time on a year's games the same way
   title only when one whole game for computers is called exactly that, or
   one of them is listed at that store. A wrong match says the user owns a
   game they don't; an unmatched one can still be added. Fixing one
-  from its entry (or undoing that) moves the store's copy too. On itch.io, where
-  anyone publishes, only the ID counts. An edition is its base game.
+  from its entry moves the store's copy too. Undoing that moves back every
+  copy the entry then has, one that was right on the other game included:
+  too rare to record which moved. On itch.io, where anyone publishes, only
+  the ID counts. An edition is its base game.
 - **The same game on several stores is one untracked game**: by IGDB game,
   or by title when IGDB has none. Steam's apps keep IGDB's editions, as
   they always did, so an edition on both shows twice: joining by title
-  would make one of any two games called the same. Ignoring it ignores it everywhere, on
-  stores connected later too. Two Steam apps stay two, as before.
+  would make one of any two games called the same. Ignoring it ignores it
+  everywhere, on stores connected later too. Two Steam apps stay two, as before.
 - **Games owned only in a bundle count as owned but aren't offered**: a
   charity bundle has a thousand nobody chose.
 - **Playtime is offered when logging, never recorded.** These stores give a
