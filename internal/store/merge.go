@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"math"
 )
@@ -24,15 +25,6 @@ func mergeWork(ctx context.Context, tx *sql.Tx, into, from int64) error {
 // over, or, if the user has one for both, everything hanging off it moves
 // into the other; collections that held from hold into.
 func mergeWorks(ctx context.Context, tx *sql.Tx, into, from int64) error {
-	// The store IDs a custom game goes by stay with it: its users' copies
-	// are from now on of into's IGDB game.
-	if _, err := tx.ExecContext(ctx, `UPDATE store_games SET matched_at = `+nowSQL+`, igdb_cover = NULL, igdb_picked = 1,
-			igdb_id = (SELECT CAST(external_ids ->> '$.igdb' AS INTEGER) FROM works WHERE id = ?1)
-		WHERE (service, game_id) IN (SELECT service, game_id FROM work_store_ids WHERE work_id = ?2)
-			AND user_id IN (SELECT user_id FROM library_entries WHERE work_id = ?2 AND deleted_at IS NULL)
-			AND EXISTS (SELECT 1 FROM works WHERE id = ?1 AND type = 'game' AND external_ids ->> '$.igdb' IS NOT NULL)`, into, from); err != nil {
-		return err
-	}
 	type entry struct{ id, user, other int64 }
 	entries, err := queryList(ctx, tx, func(r scanner) (entry, error) {
 		var e entry
@@ -55,6 +47,24 @@ func mergeWorks(ctx context.Context, tx *sql.Tx, into, from int64) error {
 		if err := mergeEntry(ctx, tx, e.other, e.id); err != nil {
 			return err
 		}
+	}
+	// The store IDs a custom game goes by stay with it: its users' copies,
+	// those that left their account too, are from now on of into's IGDB
+	// game.
+	users := make([]int64, len(entries))
+	for i, e := range entries {
+		users[i] = e.user
+	}
+	list, err := json.Marshal(users)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE store_games SET matched_at = `+nowSQL+`, igdb_cover = NULL, igdb_picked = 1,
+			igdb_id = (SELECT CAST(external_ids ->> '$.igdb' AS INTEGER) FROM works WHERE id = ?1)
+		WHERE NOT igdb_picked AND (service, game_id) IN (SELECT service, game_id FROM work_store_ids WHERE work_id = ?2)
+			AND user_id IN (SELECT value FROM json_each(?3))
+			AND EXISTS (SELECT 1 FROM works WHERE id = ?1 AND type = 'game' AND external_ids ->> '$.igdb' IS NOT NULL)`, into, from, string(list)); err != nil {
+		return err
 	}
 	for _, q := range []string{
 		// Entries in the Trash follow, so restoring one finds its work.
@@ -98,6 +108,7 @@ func mergeEntry(ctx context.Context, tx *sql.Tx, into, from int64) error {
 		`INSERT OR IGNORE INTO entry_owned (entry_id, service, state, platform) SELECT :into, service, state, platform FROM entry_owned
 			WHERE entry_id = :from AND (state <> 'not_owned' OR service NOT IN (SELECT service FROM v_owned WHERE entry_id = :into))`,
 		`DELETE FROM entry_owned WHERE entry_id = :from`,
+		storeGamesFollowSQL(`:from`, `(SELECT work_id FROM library_entries WHERE id = :into)`),
 		`UPDATE passes SET entry_id = :into, updated_at = ` + nowSQL + ` WHERE entry_id = :from`,
 		`UPDATE steam_playtime SET entry_id = :into, updated_at = ` + nowSQL + ` WHERE entry_id = :from`,
 		`UPDATE health_dismissals SET entry_id = :into WHERE entry_id = :from AND problem IN ('playtime', 'steam_dates', 'split')`,

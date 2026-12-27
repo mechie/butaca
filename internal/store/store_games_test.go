@@ -785,3 +785,36 @@ func TestRematchOutranksStoreIDs(t *testing.T) {
 		t.Errorf("owned on %q, and the one it left on %q", on, off)
 	}
 }
+
+// Entries that merge own what either did, though one said it wasn't there.
+func TestMergeKeepsStoreOwned(t *testing.T) {
+	t.Parallel()
+	game := func(id int) CatalogWork {
+		return CatalogWork{Type: "game", Title: "Fog Lamp", Source: "igdb", ExternalIDs: map[string]any{"igdb": id}}
+	}
+	for name, add := range map[string]func(t *testing.T, s *Store, u int64) int64{
+		"a provider's work": func(t *testing.T, s *Store, u int64) int64 {
+			return must[Added](t)(s.AddFromCatalog(t.Context(), u, game(7001), false)).EntryID
+		},
+		"a custom work": func(t *testing.T, s *Store, u int64) int64 {
+			return must[int64](t)(s.AddEntry(t.Context(), u, NewEntry{Type: "game", Title: "Fog Lamp GOTY", ExternalIDs: map[string]any{"gog": "g1"}}))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newStore(t)
+			ctx := t.Context()
+			u := user(t, s, "alex@example.com")
+			check(t, s.ImportStoreGames(ctx, u, "gog", []StoreOwned{{ID: "g1", Name: "Fog Lamp GOTY", IGDBID: 7001}, {ID: "g2", Name: "Fog Lantern", IGDBID: 7002}}, storeAt))
+			has := must[Added](t)(s.AddFromCatalog(ctx, u, game(7002), false)).EntryID
+			check(t, s.SetOwned(ctx, u, has, OwnedEdit{Remove: []string{"gog"}}))
+			if on := ownedText(t, s, u, has); on != "" {
+				t.Fatalf("unticked, but owned on %q", on)
+			}
+			must[Rematched](t)(s.RematchEntry(ctx, u, add(t, s, u), game(7002)))
+			if on := ownedText(t, s, u, has); on != "gog" {
+				t.Errorf("merged, owned on %q", on)
+			}
+		})
+	}
+}
