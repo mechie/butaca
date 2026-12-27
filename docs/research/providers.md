@@ -20,6 +20,7 @@ import) takes minutes at these rates, as a background job.
 | BoardGameGeek | no official number; usage visible per app at /applications; 202 = queued (collections), 429/503 = back off | 1 per 5 s, 1 in flight; a search is `search` + one batched `thing` (10 IDs) | `Authorization: Bearer <app token>` (registration + approval) |
 | Steam Web API | 100,000 calls/day | 1 req/s, 1 in flight; a sync is 1 call per user, 1 per 100 played games, 1 per game with something new unlocked and, with the wishlist on, 1 for it and 1 per 100 games IGDB can't name or date. Icons (a CDN): 10 req/s | `key` query param + SteamID64 |
 | itch.io | none published; its own client keeps to 8 req/s | 1 per 2 s, 1 in flight; a sync is 1 call per 500 keys and per 500 games of a bundle, an empty page for each list and 1 for the bundles, about daily. Covers: `img.itch.zone` | `Authorization: Bearer <token>`, each user's own |
+| GOG (public profiles, unofficial) | none published | 1 per 2 s, 1 in flight; a sync is 1 request per 50 games (500 games: 10, 20 s). Nothing cached | none: a user name, whose games must be public |
 | Wikidata query service (SPARQL) | 60 s of query time per 60 s per User-Agent and IP, 5 parallel, 30 errors/min; 429 + `Retry-After`, then a temporary ban | 1 query per 5 s, 1 in flight; a linking run is 1 query per ≤ 200 AniList IDs | none; a User-Agent with a contact (403 without) |
 
 ## Rules every client follows
@@ -42,7 +43,8 @@ What isn't in the code:
   visitor. Both, and the cover hosts behind every redirect, allow
   cross-origin requests (checked 2026-12-10).
 - **Covers are a separate budget** per image host (image.tmdb.org,
-  images.igdb.com, shared.akamai.steamstatic.com, img.itch.zone, assets.hardcover.app, covers.openlibrary.org,
+  images.igdb.com, shared.akamai.steamstatic.com, img.itch.zone, images.gog-statics.com,
+  assets.hardcover.app, covers.openlibrary.org,
   s4.anilist.co, comicvine.gamespot.com, cf.geekdo-images.com):
   2 req/s each, downloaded once, stored on disk. What each one serves
   (formats, sizes, placeholders for missing covers): `covers.md`.
@@ -518,6 +520,42 @@ Checked 2026-10-27 ([terms](https://steamcommunity.com/dev/apiterms),
 - Terms: fetch a user's data only when that user asks for it (they set
   their own Steam ID); data for the user's personal use; say which Steam
   data is stored; don't imply any relationship with Valve.
+
+## GOG
+
+Not an official API: GOG has none for a library. `internal/provider/gog`
+reads the JSON behind a public profile's games page. *Seen* is an answer
+Butaca got; *source* is what other open-source clients' code does;
+*reported* is one project's notes; *guessed* is untested. No real library
+has been read with it yet.
+
+**Terms.** The User Agreement
+(<https://support.gog.com/hc/en-us/articles/212632089>) refused automated
+fetches, so its text wasn't checked (2026-12-26). Users quoting it on GOG's
+forum say it bars bots, scripts and "extraction tools" that interact with
+its services, which may well cover this. `robots.txt` leaves `/u/` open.
+Butaca asks only for the profile its user named, slowly.
+
+- **Library**: `GET https://www.gog.com/u/<name>/games/stats?page=N`, 50 a
+  page, without signing in. GOG says it has all the games one owns (staff,
+  2018); games never played are in it (reported). Whether hidden games,
+  films or DLC are isn't known.
+- **`total` counts more than is listed** (362 for 355, reported), and some
+  games no longer sold are `"game": null` (source). It and `pages` only tell
+  whether the list changed while it was read, which fails the sync.
+- **Playtime** is a total in minutes, with the last session's time (source).
+- **Goodies** (wallpapers, soundtracks) are listed as games (source); they're
+  dropped by their titles.
+- **Refusals**: 403, games not public (source): the default is friends only
+  (staff, 2018). 404, no such name (seen); a renamed or switched-off profile
+  too (guessed).
+- **IGDB's `uid`** is GOG's product ID (seen: 11 of 12 found). An edition
+  has its own ID; a game sold only in a pack may have none (reported).
+- **Covers**: `images.gog-statics.com/<hash>_glx_vertical_cover.jpg`, a
+  342×482 JPEG cut from the wide picture the list gives, for games IGDB
+  hasn't (seen). Larger cuts are wide.
+- **Galaxy's sign-in** (`auth.gog.com`, the client every open-source launcher
+  uses) would read private libraries, for a token that can do what Galaxy can.
 
 ## Wikidata
 

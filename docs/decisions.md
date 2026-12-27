@@ -787,6 +787,11 @@ Stats and Wrapped count the time on a year's games the same way
 - **Demos never call a store**: `BUTACA_DEMO_STORES` and the demo site put
   the sample library's own accounts (`internal/demostores`) in place of
   every connector.
+- **GOG is read from the public profile**, by name: nothing secret to keep
+  and nothing that expires. The price is that the games must be visible to
+  everyone, which GOG doesn't start with, so a private profile connects and
+  its page links to the setting. Rejected: Galaxy's sign-in, a token to the
+  whole account for games the profile already lists.
 
 ### Library finds what's missing (2026-12-26)
 - **None sits next to Any** for a pass's service, platform, completion,
