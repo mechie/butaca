@@ -283,7 +283,9 @@ func (a *API) addOffers(ctx context.Context, s session, games []storesync.Game, 
 				failing = 0
 			default:
 				a.Client.Log.Warn("Epic's offers failed, matching by name", "err", err)
-				if failing++; failing == maxFailing || errors.Is(err, provider.ErrRateLimited) || errors.Is(err, provider.ErrUnavailable) {
+				var status *provider.StatusError
+				limited := errors.Is(err, provider.ErrRateLimited) || errors.As(err, &status) && status.Status == http.StatusTooManyRequests
+				if failing++; failing == maxFailing || limited || errors.Is(err, provider.ErrUnavailable) {
 					return nil
 				}
 			}
@@ -302,6 +304,7 @@ func (a *API) offers(ctx context.Context, s session, namespace string) ([]offer,
 		CacheKey: "offers " + namespace,
 		TTL:      offersTTL(namespace),
 		Shrink:   baseGames,
+		Forbids:  true,
 	}, &out)
 	return out, err
 }

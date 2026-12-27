@@ -578,6 +578,43 @@ func TestOffersFailing(t *testing.T) {
 	}
 }
 
+// Refusals here and there, on every sync, don't park Epic for the others.
+func TestOffersRefusedHereAndThere(t *testing.T) {
+	_, a := fake(t)
+	a.Client.Cache = &provider.Cache{DB: dbtest.Migrated(t)}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/shut") {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		fmt.Fprint(w, `{"elements":[{"id":"o","title":"Kiln","offerType":"BASE_GAME","status":"ACTIVE"}],"paging":{"total":1}}`)
+	}))
+	defer srv.Close()
+	a.CatalogBase = srv.URL
+	var namespaces []string
+	for i := range 8 {
+		namespaces = append(namespaces, fmt.Sprint("shut", i), fmt.Sprint("open", i))
+	}
+	for sync := range 2 {
+		games := make([]storesync.Game, len(namespaces))
+		if err := a.addOffers(t.Context(), session{}, games, namespaces); err != nil {
+			t.Fatal(err)
+		}
+		if until := a.Client.Status().BrokenUntil; !until.IsZero() || games[len(games)-1].IGDBUIDs == nil {
+			t.Errorf("sync %d: parked until %s, the last game %+v", sync, until, games[len(games)-1])
+		}
+	}
+}
+
+// Asked to slow down, it asks for no more namespaces.
+func TestOffersRateLimited(t *testing.T) {
+	f, a := fake(t)
+	f.fail[offersPath("tide")] = http.StatusTooManyRequests
+	if got, err := a.Games(t.Context(), refresh, ignore); err != nil || len(got) != 5 || f.count(offersPath("moss")) != 0 {
+		t.Errorf("%d games, %v, asked %d times for the next", len(got), err, f.count(offersPath("moss")))
+	}
+}
+
 func TestOffersCached(t *testing.T) {
 	f, a := fake(t)
 	a.Client.Cache = &provider.Cache{DB: dbtest.Migrated(t)}
