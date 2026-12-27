@@ -197,6 +197,12 @@ compressed, and the button fills. Its English page turns to the
 browser's language, and a deep link goes along to the other language's
 page as `?to=`, kept on this site.
 
+The site also holds the page stores' sign-ins come back through
+(`site/landing/connect/`; decision "Store sign-ins come back through one
+page"). Released servers use the live one: changes to what it takes and
+passes on must keep working with them, and a deploy by hand from a commit
+without it breaks their sign-ins.
+
 The service worker (`site/sw.js`) answers every request the static host
 can't with the app, through `demosite.Server`, which keeps the app's
 cookies and takes the request's mode, time zone and whole URL, which a

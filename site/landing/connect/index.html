@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Butaca</title>
+<link rel="icon" href="/static/favicon.svg">
+<link rel="stylesheet" href="/landing/landing.css">
+<link rel="stylesheet" href="/landing/connect/connect.css">
+<script src="/landing/connect/connect.js" defer></script>
+</head>
+<body>
+{{- range .}}
+<div class="connect" lang="{{.Lang}}" hidden>
+  <span class="brand">butaca</span>
+  <main data-step="ask" hidden>
+    <h1>{{.T "connect.ask"}}</h1>
+    <p class="address" data-host></p>
+    <p>{{.T "connect.warning"}}</p>
+    <div class="go"><button type="button" data-continue>{{.T "connect.continue"}}</button></div>
+  </main>
+  <main data-step="back" hidden>
+    <h1>{{.T "connect.back"}}</h1>
+    <p class="address"><a data-host></a></p>
+  </main>
+  <main data-step="blocked" hidden>
+    <h1>{{.T "connect.blocked"}}</h1>
+    <p>{{.T "connect.unblock"}}</p>
+  </main>
+  <main data-step="lost" hidden>
+    <h1>{{.T "connect.lost"}}</h1>
+    <p>{{.T "connect.again"}}</p>
+  </main>
+</div>
+{{- end}}
+<noscript>{{range .}}<p lang="{{.Lang}}">{{.T "connect.noscript"}}</p>{{end}}</noscript>
+</body>
+</html>

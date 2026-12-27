@@ -1482,6 +1482,16 @@ var en = map[string]string{
 	"site.note7.caption": "Your year, wrapped",
 	"site.note7.alt":     "Wrapped cards: titles this year, the mix of types, achievements, hours played and the top six",
 
+	"connect.ask":      "Connect itch.io to this Butaca?",
+	"connect.warning":  "Whoever runs it will see your itch.io profile and the games you own. Continue only if it's yours.",
+	"connect.continue": "Continue to itch.io",
+	"connect.back":     "Back to your Butaca",
+	"connect.blocked":  "This browser won't let this site store anything",
+	"connect.unblock":  "Allow it, then start again from your Butaca's settings.",
+	"connect.lost":     "This sign-in has expired",
+	"connect.again":    "Start again from your Butaca's settings.",
+	"connect.noscript": "Signing in needs JavaScript.",
+
 	"error.title":                   "Something's not right",
 	"image.cover":                   "Cover",
 	"image.photo":                   "Photo",
