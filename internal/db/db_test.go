@@ -97,6 +97,31 @@ func mustExec(t *testing.T, db *sql.DB, q string, args ...any) {
 	}
 }
 
+// A new database is for its owner alone, and so is its -wal; one that's
+// there keeps the mode it has.
+func TestOpenMode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "new.db")
+	for _, mode := range []os.FileMode{0o600, 0o640} {
+		d, err := Open(t.Context(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustExec(t, d, `CREATE TABLE IF NOT EXISTS t(x)`)
+		mustExec(t, d, `INSERT INTO t VALUES (1)`)
+		for _, p := range []string{path, path + "-wal"} {
+			if fi, err := os.Stat(p); err != nil {
+				t.Error(err)
+			} else if fi.Mode().Perm() != mode {
+				t.Errorf("%s: %v, want %v", filepath.Base(p), fi.Mode(), mode)
+			}
+		}
+		d.Close()
+		if err := os.Chmod(path, 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestOpenPragmas(t *testing.T) {
 	db, _ := openTest(t)
 	if got := scalar[string](t, db, "PRAGMA journal_mode"); got != "wal" {

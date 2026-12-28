@@ -56,7 +56,7 @@ func copySignedOut(ctx context.Context, d *sql.DB, beside, path string, now time
 			os.Remove(p)
 		}
 	}()
-	c, err := driver.Open(dsn(first, "mode=rw"))
+	c, err := driver.Open(dsn(first, "mode=rw"+modeOf(first)))
 	if err != nil {
 		return err
 	}
