@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"golang.org/x/image/webp"
 )
 
 // Covers come from providers' servers, and from any host for podcast
@@ -73,6 +75,38 @@ func FuzzShrink(f *testing.F) {
 			if cfg.Width > out.w || cfg.Height > out.h || cfg.Width == 0 || cfg.Height == 0 {
 				t.Fatalf("%s is %dx%d", out.name, cfg.Width, cfg.Height)
 			}
+		}
+	})
+}
+
+// A WebP can come from any host, and what it takes to decode is worked out
+// from a stream read just for that: it must never take more, give or take
+// what TestWebPEstimateMatchesDecode says and the half a megabyte that a lossy
+// one's first part can say it has.
+func FuzzWebPBytes(f *testing.F) {
+	seeds, _ := filepath.Glob("testdata/seeds/*.webp")
+	for _, path := range seeds {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(b)
+	}
+	f.Add(tables(3))
+	f.Add(riffWebP(vp8l(8, 8, func(b *bitWriter) { few(b, 4, 5) })))
+	f.Add(riffWebP(vp8l(40, 60, func(b *bitWriter) { patch(b, 40, 60, 4, false) })))
+	f.Fuzz(func(t *testing.T, body []byte) {
+		cfg, err := webp.DecodeConfig(bytes.NewReader(body))
+		if err != nil || cfg.Width*cfg.Height > 1<<20 {
+			return
+		}
+		need, err := webpBytes(body, image.Pt(cfg.Width, cfg.Height))
+		if err != nil {
+			return
+		}
+		used := int64(totalAlloc(func() { _, _ = webp.Decode(bytes.NewReader(body)) }))
+		if limit := need + need/16 + 768<<10; used > limit {
+			t.Fatalf("allocated %d bytes, estimated %d", used, need)
 		}
 	})
 }

@@ -127,7 +127,11 @@ func load(body []byte) (decoded, error) {
 	if d.cfg.Width <= 0 || d.cfg.Height <= 0 || max(d.cfg.Width, d.cfg.Height) > maxSide || int64(d.cfg.Width)*int64(d.cfg.Height) > maxPixels {
 		return d, fmt.Errorf("%w: %d×%d pixels", ErrImage, d.cfg.Width, d.cfg.Height)
 	}
-	if need := decodedBytes(d.cfg, d.format, body); need > maxDecodedBytes {
+	need, err := decodedBytes(d.cfg, d.format, body)
+	if err != nil {
+		return d, fmt.Errorf("%w: %w", ErrImage, err)
+	}
+	if need > maxDecodedBytes {
 		return d, fmt.Errorf("%w: %d×%d %s takes %d MB to decode", ErrImage, d.cfg.Width, d.cfg.Height, d.format, need>>20)
 	}
 	f := max(d.cfg.Width, d.cfg.Height) / reduceTo
@@ -185,19 +189,28 @@ func cut(img image.Image, r image.Rectangle) image.Image {
 }
 
 // decodedBytes estimates the most memory the decoders hold for an image,
-// from its header alone.
-func decodedBytes(cfg image.Config, format string, body []byte) int64 {
+// without decoding it.
+func decodedBytes(cfg image.Config, format string, body []byte) (int64, error) {
 	var perPixel float64
 	switch format {
 	case "jpeg":
 		perPixel = jpegBytesPerPixel(body)
 	case "png":
 		perPixel = 4
+		// A transparent colour makes a grey image one in colour. The name of
+		// the chunk that holds it can turn up by chance too, but in a few
+		// megabytes hardly ever does.
+		transparent := bytes.Contains(body, []byte("tRNS"))
 		switch cfg.ColorModel {
 		case color.GrayModel:
-			perPixel = 1
+			if !transparent {
+				perPixel = 1
+			}
 		case color.Gray16Model:
 			perPixel = 2
+			if transparent {
+				perPixel = 8
+			}
 		case color.RGBA64Model, color.NRGBA64Model:
 			perPixel = 8
 		default:
@@ -209,11 +222,11 @@ func decodedBytes(cfg image.Config, format string, body []byte) int64 {
 			perPixel *= 2
 		}
 	case "gif":
-		perPixel = 1
-	default: // WebP: lossless takes 4, and its header can report lossy's colour model
-		perPixel = 4
+		perPixel = 2 // interlaced, which its header doesn't tell: its rows are put in order in a copy
+	default:
+		return webpBytes(body, image.Pt(cfg.Width, cfg.Height))
 	}
-	return int64(float64(cfg.Width) * float64(cfg.Height) * perPixel)
+	return int64(float64(cfg.Width) * float64(cfg.Height) * perPixel), nil
 }
 
 // jpegBytesPerPixel works out what jpeg16 needs for a JPEG, which

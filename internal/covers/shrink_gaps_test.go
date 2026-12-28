@@ -351,7 +351,7 @@ func TestEXIFAfterXMP(t *testing.T) {
 func TestDecodedBytesShortPNG(t *testing.T) {
 	t.Parallel()
 	cfg := image.Config{ColorModel: color.NRGBAModel, Width: 10, Height: 10}
-	if got := decodedBytes(cfg, "png", make([]byte, 28)); got != 400 {
+	if got, _ := decodedBytes(cfg, "png", make([]byte, 28)); got != 400 {
 		t.Errorf("%d bytes, want 400", got)
 	}
 }

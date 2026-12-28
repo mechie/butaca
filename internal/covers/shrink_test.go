@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"image/gif"
 	"image/jpeg"
 	imagepng "image/png"
 	"math"
@@ -286,27 +287,77 @@ func TestDecodedBytes(t *testing.T) {
 	t.Parallel()
 	interlaced := make([]byte, 29)
 	interlaced[28] = 1
+	transparent := []byte("\x00\x00\x00\x02tRNS")
 	for name, c := range map[string]struct {
 		model  color.Model
 		format string
 		body   []byte
 		want   int64
 	}{
-		"PNG gray":           {color.GrayModel, "png", nil, 100},
-		"PNG gray 16":        {color.Gray16Model, "png", nil, 200},
-		"PNG palette":        {color.Palette{color.Black}, "png", nil, 100},
-		"PNG RGB":            {color.RGBAModel, "png", nil, 400},
-		"PNG RGBA":           {color.NRGBAModel, "png", nil, 400},
-		"PNG RGB 16":         {color.RGBA64Model, "png", nil, 800},
-		"PNG RGBA 16":        {color.NRGBA64Model, "png", nil, 800},
-		"PNG RGBA interlace": {color.NRGBAModel, "png", interlaced, 800},
-		"GIF":                {color.Palette{color.Black}, "gif", nil, 100},
-		"WebP says lossy":    {color.YCbCrModel, "webp", nil, 400},
-		"JPEG":               {color.YCbCrModel, "jpeg", jpegHeader(0xc0, 10, 10, false, ycbcr420...), 150},
+		"PNG gray":               {color.GrayModel, "png", nil, 100},
+		"PNG gray 16":            {color.Gray16Model, "png", nil, 200},
+		"PNG gray, one clear":    {color.GrayModel, "png", transparent, 400},
+		"PNG gray 16, one clear": {color.Gray16Model, "png", transparent, 800},
+		"PNG palette, clear":     {color.Palette{color.Black}, "png", transparent, 100},
+		"PNG RGB, one clear":     {color.RGBAModel, "png", transparent, 400},
+		"PNG palette":            {color.Palette{color.Black}, "png", nil, 100},
+		"PNG RGB":                {color.RGBAModel, "png", nil, 400},
+		"PNG RGBA":               {color.NRGBAModel, "png", nil, 400},
+		"PNG RGB 16":             {color.RGBA64Model, "png", nil, 800},
+		"PNG RGBA 16":            {color.NRGBA64Model, "png", nil, 800},
+		"PNG RGBA interlace":     {color.NRGBAModel, "png", interlaced, 800},
+		"GIF":                    {color.Palette{color.Black}, "gif", nil, 200},
+		"WebP":                   {color.YCbCrModel, "webp", riffWebP(chunk("VP8 ", nil)), 388},
+		"JPEG":                   {color.YCbCrModel, "jpeg", jpegHeader(0xc0, 10, 10, false, ycbcr420...), 150},
 	} {
 		cfg := image.Config{ColorModel: c.model, Width: 10, Height: 10}
-		if got := decodedBytes(cfg, c.format, c.body); got != c.want {
-			t.Errorf("%s: %d bytes, want %d", name, got, c.want)
+		if got, err := decodedBytes(cfg, c.format, c.body); got != c.want || err != nil {
+			t.Errorf("%s: %d bytes, want %d (%v)", name, got, c.want, err)
+		}
+	}
+}
+
+// The estimate of a PNG or GIF is what its decoder allocates, give or take
+// its buffers: a grey PNG with a transparent colour is decoded in colour,
+// and an interlaced GIF twice. Not parallel: other tests' allocations would
+// count.
+func TestEstimateMatchesDecode(t *testing.T) {
+	const slack = 128 << 10
+	r := image.Rect(0, 0, 1024, 1024)
+	oneClear := func(img image.Image) []byte {
+		body := encodePNG(img)
+		data := []byte("tRNS\x00\x00")
+		out := append(body[:33:33], 0, 0, 0, 2) // after the header
+		out = binary.BigEndian.AppendUint32(append(out, data...), crc32.ChecksumIEEE(data))
+		return append(out, body[33:]...)
+	}
+	var g bytes.Buffer
+	if err := gif.Encode(&g, image.NewPaletted(r, color.Palette{color.Black, color.White}), nil); err != nil {
+		t.Fatal(err)
+	}
+	interlaced := g.Bytes()
+	interlaced[bytes.Index(interlaced, []byte{',', 0, 0, 0, 0, 0, 4, 0, 4})+9] |= 0x40
+	for name, body := range map[string][]byte{
+		"gray":               encodePNG(image.NewGray(r)),
+		"gray 16":            encodePNG(image.NewGray16(r)),
+		"gray, one clear":    oneClear(image.NewGray(r)),
+		"gray 16, one clear": oneClear(image.NewGray16(r)),
+		"interlaced GIF":     interlaced,
+	} {
+		cfg, format, err := image.DecodeConfig(bytes.NewReader(body))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		need, err := decodedBytes(cfg, format, body)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		used := int64(totalAlloc(func() { _, _, err = image.Decode(bytes.NewReader(body)) }))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if used < need-slack || used > need+slack {
+			t.Errorf("%s: allocated %d bytes, estimated %d", name, used, need)
 		}
 	}
 }
@@ -334,7 +385,7 @@ func TestShrinkMemoryBudget(t *testing.T) {
 		"progressive 4:4:4 cover": {1800, 2700, jpegHeader(0xc2, 1800, 2700, false, ycbcr444...)},
 	} {
 		cfg := image.Config{ColorModel: color.YCbCrModel, Width: c.w, Height: c.h}
-		if need := decodedBytes(cfg, "jpeg", c.body); need > maxDecodedBytes {
+		if need, _ := decodedBytes(cfg, "jpeg", c.body); need > maxDecodedBytes {
 			t.Errorf("%s takes %d MB", name, need>>20)
 		}
 	}
@@ -477,7 +528,7 @@ func TestJPEGEstimateMatchesDecode(t *testing.T) {
 		}
 		rgb := append(body[:eoi:eoi], "\xff\xe0\x00\x07JFXX\x00\xff\xee\x00\x0eAdobe\x00\x64\x00\x00\x00\x00\x00\xff\xd9"...)
 		for name, body := range map[string][]byte{filepath.Base(p): body, filepath.Base(p) + " as RGB": rgb} {
-			need := decodedBytes(cfg, "jpeg", body)
+			need, _ := decodedBytes(cfg, "jpeg", body)
 			// The least of three decodes: a first one, and a garbage
 			// collection or coverage counters landing in one, allocate
 			// what the image doesn't.
