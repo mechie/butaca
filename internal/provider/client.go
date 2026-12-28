@@ -27,6 +27,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -373,7 +374,8 @@ func readBody(resp *http.Response, limit int64) ([]byte, error) {
 
 // redactURL leaves only the host of the URL in a transport error, which
 // is logged and kept (jobs.last_error): some providers take keys in the
-// query, and a path can name an account.
+// query, and a path can name an account. A redirect that can't be parsed
+// is quoted by net/http in text of its own, so that goes too.
 func redactURL(err error) error {
 	ue, ok := errors.AsType[*url.Error](err)
 	if !ok {
@@ -382,6 +384,9 @@ func redactURL(err error) error {
 	host := "?"
 	if u, perr := url.Parse(ue.URL); perr == nil {
 		host = u.Host
+	}
+	if strings.HasPrefix(ue.Err.Error(), "failed to parse Location header") {
+		return fmt.Errorf("%s %s: a redirect to nowhere", ue.Op, host)
 	}
 	return fmt.Errorf("%s %s: %w", ue.Op, host, ue.Err)
 }
