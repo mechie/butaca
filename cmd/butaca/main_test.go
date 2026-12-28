@@ -103,6 +103,23 @@ func TestLoadConfig(t *testing.T) {
 	}
 }
 
+// The health check has to know where the app listens.
+func TestLoadConfigPort(t *testing.T) {
+	for addr, ok := range map[string]bool{
+		"127.0.0.1:80": true, "[::1]:http": true, "127.0.0.1:0": false, "127.0.0.1:": false, "127.0.0.1:00": false, "[::1]:+0": false,
+	} {
+		_, err := loadConfig(func(k string) string {
+			if k == "BUTACA_ADDR" {
+				return addr
+			}
+			return ""
+		})
+		if ok != (err == nil) {
+			t.Errorf("%s: %v", addr, err)
+		}
+	}
+}
+
 func TestLoadConfigHealthBackupHoursCap(t *testing.T) {
 	// Past a year, hours overflow a Duration toward negative, which would
 	// turn the check off without a word.
@@ -315,6 +332,30 @@ func TestWriteJSON(t *testing.T) {
 	writeJSON(&b, &db.Result{Columns: []string{"a"}})
 	if b.String() != "[]\n" {
 		t.Errorf("empty: %q", b.String())
+	}
+}
+
+// Servers stop at once: a slow request on one doesn't keep another taking
+// new ones, nor use up its time.
+func TestShutdown(t *testing.T) {
+	other := make(chan struct{})
+	failed := errors.New("failed")
+	err := shutdown(time.Minute, func(ctx context.Context) error {
+		select {
+		case <-other:
+			return failed
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(10 * time.Second):
+			return errors.New("the other still listens")
+		}
+	}, func(context.Context) error { close(other); return nil }, (*remoteMCP)(nil).shutdown)
+	if !errors.Is(err, failed) || errors.Is(err, context.DeadlineExceeded) || err.Error() != "failed" {
+		t.Errorf("stopping: %v", err)
+	}
+	err = shutdown(time.Millisecond, func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() })
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("one that takes too long: %v", err)
 	}
 }
 
