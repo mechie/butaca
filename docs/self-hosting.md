@@ -62,7 +62,7 @@ so it must only be reachable through Tailscale Serve.
 The default Docker Compose setup does this with a tagged Tailscale sidecar container,
 which proxies traffic to and from Butaca over a unix socket.
 
-Pull the image (`ghcr.io/mechie/butaca`, published from `v*` tags;
+Pull the image (`ghcr.io/mechie/butaca`, published from version tags;
 `gh attestation verify oci://ghcr.io/mechie/butaca:<version> --repo mechie/butaca --source-ref refs/tags/v<version>`
 checks it was built here from that tag)
 or build it (`docker build --tag butaca:<version> --build-arg VERSION=<version> .` from the repo),
