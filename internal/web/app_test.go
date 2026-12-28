@@ -639,7 +639,13 @@ func TestPWA(t *testing.T) {
 	t.Parallel()
 	c := newClient(t)
 	contains(t, "manifest", c.get("/manifest.webmanifest"), `"display":"standalone"`, "icon-512.png",
-		`"purpose":"monochrome"`, `"src":"/static/icon-mono-512.png"`, `"theme_color":"#a8233a"`)
+		`"purpose":"monochrome"`, `"src":"/static/icon-mono-512.png"`)
+	// The manifest takes the page's background, as the layout's theme-color does.
+	for _, tt := range []struct{ theme, colour string }{{"", "#f6f1e9"}, {"light", "#f6f1e9"}, {"dark", "#33302c"}} {
+		c.post("/settings", url.Values{"theme": {tt.theme}})
+		contains(t, "manifest, theme "+tt.theme, c.get("/manifest.webmanifest"), `"theme_color":"`+tt.colour+`"`)
+		contains(t, "page, theme "+tt.theme, c.get("/"), `<meta name="theme-color" content="`+tt.colour+`"`)
+	}
 	contains(t, "service worker", c.get("/sw.js"), `const CACHE = "butaca-" + "`+assetVersion+`"`, `"/static/favicon.svg"`)
 	contains(t, "offline page", c.get("/offline"), "Offline", `class="art"`, `<a class="button primary" href="/">Try again</a>`)
 	contains(t, "icon links", c.get("/"), `<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">`, `<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">`)

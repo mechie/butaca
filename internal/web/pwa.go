@@ -11,10 +11,19 @@ import (
 
 // manifest makes the app installable. Names stay "Butaca" in every
 // locale; the description is translated.
+//
+// Chrome on Android paints an installed app's gesture area, and tints the
+// bar it draws while a page loads, with theme_color, so it's the page's
+// background (app.css, --bg) for both to blend in. A manifest holds one
+// colour: following the device gets light's.
 func (s *server) manifest(w http.ResponseWriter, r *http.Request) {
 	p := reqCtx(r.Context()).printer
 	icon := func(src, size, purpose string) map[string]string {
 		return map[string]string{"src": src, "sizes": size, "type": "image/png", "purpose": purpose}
+	}
+	theme := "#f6f1e9"
+	if reqCtx(r.Context()).user.Theme == "dark" {
+		theme = "#33302c"
 	}
 	m := map[string]any{
 		"name":             "Butaca",
@@ -25,7 +34,7 @@ func (s *server) manifest(w http.ResponseWriter, r *http.Request) {
 		"scope":            "/",
 		"display":          "standalone",
 		"background_color": "#33302c",
-		"theme_color":      "#a8233a",
+		"theme_color":      theme,
 		"icons": []map[string]string{
 			icon("/static/icon-192.png", "192x192", "any"),
 			icon("/static/icon-512.png", "512x512", "any"),

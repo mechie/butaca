@@ -930,8 +930,11 @@ a closed `<details>` list; other form choices stay chips. Rejected:
 wrapping pills, which did three jobs and took several rows on a phone.
 
 ### Partial updates in plain JavaScript (2026-11-07, 2026-12-08)
-- **Every form shows it's working** and isn't sent twice: an installed
-  PWA has no browser bar to show loading.
+- **Every form shows it's working** and isn't sent twice: forms are sent
+  with fetch, and not every browser shows a page loading in an installed
+  PWA. Chrome on Android does, with a bar of its own over the page that a
+  site can only tint: the manifest's `theme_color` is the page's
+  background, so that bar and the gesture area blend in.
 - **No htmx**: the server renders whole pages, so URLs work without
   JavaScript, and app.js redraws regions of them. htmx would be a
   dependency for what two attributes do; revisit if pages need more.
