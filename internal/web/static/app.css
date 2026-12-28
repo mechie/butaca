@@ -204,7 +204,13 @@ form.done { display: flex; flex-direction: column; gap: var(--s-4); }
 .sheet-head .thumb { width: 44px; border-radius: 6px; }
 .sheet-head > div { min-width: 0; }
 .sheet-head .meta { margin: 0; }
+form.done > :is(.notice, .muted, .facts) { margin: 0; }
+form.done .inferred { margin: calc(-1 * var(--s-2)) 0 0; }
 .sheet-head h1 { margin: 0; font-size: 1.1875rem; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The show's title gives way to the season it's about. */
+.sheet-head h1.of-season { display: flex; }
+.of-season > .clip { white-space: pre; }
+.of-season > .clip + .clip { flex-shrink: 0; max-width: 75%; }
 .extras { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .field-chip {
   flex-direction: row; max-width: 100%; align-items: center; gap: 6px; height: var(--tap); padding: 0 var(--s-1) 0 10px;
@@ -346,7 +352,7 @@ nav.tabs .side { display: none; }
 .ph > i { width: 6px; height: 6px; border-radius: 50%; background: var(--tone); }
 .tile:has(.ph) { background: none; box-shadow: none; }
 /* A title without a cover keeps to one line, clear of the badge. */
-.covers a:has(.corner) .ph > span { -webkit-line-clamp: 1; line-clamp: 1; margin-bottom: 16px; }
+.covers li:has(.corner) .ph > span { -webkit-line-clamp: 1; line-clamp: 1; margin-bottom: 16px; }
 .thumb.ph, .pic > .ph {
   --notch: 3px; display: grid; border-radius: var(--r-xs); box-shadow: none;
   background: color-mix(in oklab, var(--tone) var(--ph-mix-small), var(--card)); color: color-mix(in oklab, var(--tone) 30%, var(--fg));
@@ -395,6 +401,11 @@ nav.tabs .side { display: none; }
 }
 /* A word (Rate, a status) may run into the gap beside its cover. */
 .corner:is(.rate, .status) { display: block; max-width: calc(100% + var(--s-2)); padding: 0 6px; line-height: 30px; text-align: center; font-size: 0.6875rem; }
+/* Rate is a link of its own, over the cover's bottom edge. */
+.covers li:has(> .rate-corner) { position: relative; align-self: start; }
+.covers a:has(+ .rate-corner) { margin-bottom: 15px; }
+.covers a.rate-corner { position: absolute; margin: 0; left: 0; right: 0; bottom: -7px; height: var(--tap); }
+.rate-corner .corner { bottom: 7px; }
 .corner.rate { background: var(--accent); color: var(--accent-fg); }
 .corner.status { color: var(--bg); font-weight: 600; }
 .corner.status::before { display: none; }
@@ -443,7 +454,7 @@ summary.tool .count { min-width: 20px; height: 20px; font-size: 0.6875rem; backg
 .sort-menu nav a[aria-current] { font-weight: 700; background: var(--surface); }
 /* A details that JS-less opens as a sheet: the summary's ::before is
    the scrim (a tap closes it, as More's), the panel rises from the bottom. */
-.sheet-menu > .panel { display: none; }
+.sheet-menu > .panel { display: none; outline: none; }
 .sheet-menu[open] > .panel {
   display: flex; flex-direction: column; position: fixed; z-index: 6; left: 0; right: 0; bottom: 0; margin: 0 auto; max-width: 40rem; max-height: 92dvh;
   padding-top: var(--s-2); border-radius: var(--r-sheet) var(--r-sheet) 0 0; background: var(--sheet); box-shadow: var(--shadow-2);
@@ -707,8 +718,12 @@ details.add-inline > form { margin-top: var(--s-3); }
 .tiles strong.name { font-size: 1.0625rem; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 summary.button { list-style: none; }
 summary.button::-webkit-details-marker { display: none; }
-.tags-row .change-score > summary { min-height: 28px; position: relative; }
-.tags-row .change-score > summary::after { content: ""; position: absolute; inset: -8px 0; }
+.change-score > summary { position: relative; list-style: none; cursor: pointer; }
+.tags-row .change-score > summary { min-height: 28px; }
+.change-score > summary::-webkit-details-marker { display: none; }
+.change-score > summary::after { content: ""; position: absolute; inset: -8px 0; }
+/* Its scrim is over the whole page, not only what's in its card. */
+.sheet-menu.change-score[open] > summary { z-index: auto; }
 /* Seasons: a bar of how many are done, then a row each. */
 /* The gap before each segment is a transparent border, the same width
    at any density ("Device pixels"); its left corners curve over the

@@ -118,6 +118,20 @@ func TestSteamWishlist(t *testing.T) {
 	if to := c.post("/inbox/wishlist/205/track", form("then", "start")); !strings.Contains(to, "/start?") || !strings.Contains(to, "service=steam") || !strings.Contains(to, "platform=PC") {
 		t.Errorf("started, to %q", to)
 	}
+	// Finished while it's still wished for, it was played somewhere else.
+	for app, says := range map[string]string{"205": "", "206": "toast.added"} { // the first is in the library by now
+		w := c.req(http.MethodPost, "/inbox/wishlist/"+app+"/track", form("then", "done"))
+		if to := w.Header().Get("Location"); !strings.HasSuffix(to, "/finish?back=%2Finbox") {
+			t.Errorf("finished: on to %q", to)
+		}
+		said := ""
+		if len(w.Result().Cookies()) > 0 {
+			said = toastValues(t, w).Get("m")
+		}
+		if said != says {
+			t.Errorf("%s: its sheet closed instead, it says %q, want %q", app, said, says)
+		}
+	}
 	// In the library since the page was shown, it still goes on the backlog.
 	c.post("/inbox/wishlist/201/track", form("then", "start"))
 	lacks(t, "before", c.get("/backlog"), "Saltpan Express")

@@ -137,6 +137,13 @@ func TestInboxSeries(t *testing.T) {
 	c.post(next, form("then", "backlog"))
 	contains(t, "after backlogging", c.get("/inbox"), "Wide Orbit")
 	contains(t, "backlog", c.get("/backlog"), "Between Stations")
+	// Finished adds it before its sheet is saved, so that's said if the
+	// sheet is closed instead.
+	next = regexp.MustCompile(`action="(/inbox/series/` + idRE + `/track)"`).FindStringSubmatch(c.get("/inbox"))[1]
+	w := c.req(http.MethodPost, next, form("then", "done"))
+	if v := toastValues(t, w); v.Get("m") != "toast.added" || v.Get("t") != "Wide Orbit" || !strings.HasSuffix(w.Header().Get("Location"), "/finish?back=%2Finbox") {
+		t.Errorf("finished: on to %q, toast %v", w.Header().Get("Location"), v)
+	}
 
 	c.post("/inbox/series/"+c.id(orbit.CollectionID)+"/skip", form())
 	c.post("/inbox/series/"+c.id(salt.CollectionID)+"/unfollow", form())

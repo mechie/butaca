@@ -29,7 +29,7 @@ const addTypeCookie = "addtype"
 
 // addForm is step one of adding something: what it is. With a type and
 // a query it searches that type's provider; adding by hand is always
-// there too. Step two is the log sheet (or nothing, for the backlog).
+// there too. Step two is the start or done sheet (or nothing, for the backlog).
 func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	typ := q.Get("type")
@@ -201,7 +201,7 @@ func (s *server) add(w http.ResponseWriter, r *http.Request) {
 }
 
 // sheetURL is the sheet that then (afterStart or afterDone) opens on an
-// entry: starting a pass, or logging one finished. q carries what's
+// entry: starting a pass, or the done sheet of a new one. q carries what's
 // already known, such as a season or Steam's hours.
 func (s *server) sheetURL(entryID int64, then string, q url.Values) string {
 	if q == nil {
@@ -209,8 +209,7 @@ func (s *server) sheetURL(entryID int64, then string, q url.Values) string {
 	}
 	sheet := "/start"
 	if then == afterDone {
-		sheet = "/log"
-		q.Set("status", "done")
+		sheet = "/finish"
 	}
 	if len(q) == 0 {
 		return s.entryURL(entryID) + sheet

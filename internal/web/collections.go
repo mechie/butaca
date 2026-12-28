@@ -153,8 +153,8 @@ func (s *server) absentResults(r *http.Request, c store.Collection, items []stor
 }
 
 // collectionTrack adds a work of a shared collection to the library.
-// Starting or finishing it goes on to the log sheet, which comes back
-// here; the backlog and just adding it stay here.
+// Starting or finishing it goes on to its sheet, which comes back here;
+// the backlog and just adding it stay here.
 func (s *server) collectionTrack(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.pathID(r, "id")
 	work, okWork := s.pathID(r, "work")

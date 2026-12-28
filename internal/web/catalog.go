@@ -353,7 +353,7 @@ func (s *server) afterAdd(w http.ResponseWriter, r *http.Request, added addedWor
 			s.fail(w, r, err)
 			return
 		}
-		t := toast{Msg: "toast.already_have", Title: e.Work.Shown()}
+		t := toast{Msg: "toast.already_have", Title: e.Work.Shown(), Waits: then == afterDone}
 		if added.Backlog != "" {
 			t.Summary = reqCtx(ctx).printer.T(added.Backlog)
 		}
@@ -364,6 +364,9 @@ func (s *server) afterAdd(w http.ResponseWriter, r *http.Request, added addedWor
 		return
 	}
 	q := url.Values{}
+	if added.Existed && then == afterDone {
+		q.Set("have", "1") // the sheet says so itself, over the page
+	}
 	if added.Season != 0 {
 		// Picked by one of the show's seasons: log that one.
 		q.Set("season", s.IDs.Encode(added.Season))

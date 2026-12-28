@@ -19,7 +19,11 @@
 //                      with its #fragment, which an empty href drops
 //   data-native        POST form the browser sends itself (leaves the app) consent
 //                      and Back draws its page again
-//   data-sheet         link whose page's form opens as a sheet here        home, entry, lists
+//   data-sheet         link whose page's form opens as a sheet here, or a  home, entry, lists,
+//                      form's button that leads to such a page             add, share, inbox,
+//                                                                         collection
+//   data-shown-at="/path" a sheet open as the page loads (a Rate badge      entry
+//                      leads there): the page's address without it
 //   data-back          an item's back link: the last list this tab showed  entry
 //   data-back="also"   … on a page that is a list too: its own items link    person,
 //                      back to it, and it keeps its back link as they do  collection
@@ -59,6 +63,10 @@
 //   data-reorder       list whose rows (data-id) drag, posting to data-move backlog, ranking
 //   data-reveal        tile grid: first tap on a cover reveals, second opens home
 //   data-today="date"  Today switch that fills and locks its date picker   date fields
+//   data-takes="param=field…" link that takes along the fields changed in  done sheet
+//                      its form, each in its query
+//   data-ends="value…" status choices that end a pass: picking one turns   pass form
+//                      on Today for its finish date, while that's empty
 //   data-until="name…" a note that goes once one of those fields changes  log sheet
 //   data-pick          dropdown of radio buttons: shows the one picked,    service_field
 //                      and shuts once it's tapped
@@ -427,6 +435,56 @@
     sw.addEventListener("change", sync);
     sync();
   });
+  // A pass that is now marked done or given up ended today, unless it has
+  // a date: its Today goes on, and off again if the status goes back. One
+  // that had ended without a date is left so.
+  each(document.querySelectorAll("fieldset[data-ends]"), function (statuses) {
+    var form = statuses.closest("form"), sw = form.querySelector("input[name=finished_today]");
+    var ends = function () {
+      var picked = statuses.querySelector("input:checked");
+      return !!picked && statuses.dataset.ends.split(" ").indexOf(picked.value) >= 0;
+    };
+    var parts = form.querySelectorAll("[name=finished_y], [name=finished_m], [name=finished_d]");
+    var empty = function () {
+      return Array.prototype.every.call(parts, function (i) { return !i.value; });
+    };
+    var ended = ends(), filled = ended && sw.checked, undated = ended && empty();
+    var set = function (on) {
+      sw.checked = on;
+      sw.dispatchEvent(new Event("change", { bubbles: true }));
+      filled = on;
+    };
+    sw.addEventListener("change", function () { filled = false; });
+    statuses.addEventListener("change", function () {
+      var was = ended;
+      ended = ends();
+      if (ended && !was && !undated && empty()) {
+        set(true);
+      } else if (!ended && filled) {
+        set(false);
+        each(parts, function (i) { i.value = ""; });
+      }
+    });
+  });
+  // A sheet that was up as the page came is a step on the way: the page is
+  // kept, and gone back to, without it. The focus starts in it, on none of
+  // its buttons.
+  each(document.querySelectorAll("details[data-shown-at]"), function (d) {
+    var panel = d.querySelector(".panel");
+    panel.tabIndex = -1;
+    panel.focus();
+    history.replaceState(history.state, "", d.dataset.shownAt);
+  });
+  document.addEventListener("change", function (ev) {
+    var a = ev.target.form && ev.target.form.querySelector("a[data-takes]");
+    if (!a) return;
+    a.dataset.takes.split(" ").forEach(function (pair) {
+      var names = pair.split("="), to = new URL(a.href);
+      if (names[1] !== ev.target.name) return;
+      to.searchParams.set(names[0], ev.target.value);
+      a.href = to.href;
+    });
+  });
   ["input", "change"].forEach(function (type) {
     document.addEventListener(type, function (ev) {
       if (!ev.target.form) return;
@@ -634,7 +692,14 @@
       var a = ev.target.closest && ev.target.closest("a[data-sheet]");
       if (!a || ev.defaultPrevented || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
       ev.preventDefault();
-      sheet(a);
+      if (opening) return;
+      // In a menu, which closes for it, the focus comes back to its button.
+      var menu = a.closest("details.menu"), from = a;
+      if (menu) {
+        menu.open = false;
+        from = menu.querySelector("summary");
+      }
+      sheet(a.href, function () { from.focus(); });
     });
   }
   document.addEventListener("click", function (ev) {
@@ -657,10 +722,12 @@
     ev.preventDefault();
     tile.dataset.open = "";
   });
-  // Escape shuts an open menu (More's sheet) and gives focus back to its button.
+  // Escape shuts an open menu or sheet and gives focus back to its button
+  // (Wrapped's own keys shut the one on a story).
   document.addEventListener("keydown", function (ev) {
     if (ev.key !== "Escape") return;
-    each(document.querySelectorAll("details.menu[open]"), function (d) {
+    each(document.querySelectorAll("details.menu[open], .sheet-menu[open]:not(.story-share)"), function (d) {
+      if (d.fold) d.fold.cancel(); // still opening, it would open again
       d.open = false;
       d.querySelector("summary").focus();
     });
@@ -669,14 +736,17 @@
     navigator.serviceWorker.register(pages.createScriptURL("/sw.js"), { updateViaCache: "none" });
   }
 
-  // sheet fetches a link's page and shows its main content in a bottom
-  // sheet: a scrim behind, focus kept inside, closed by its button, the
-  // scrim or Escape, with focus back on the link. Failing that, it goes
-  // to the page.
-  function sheet(a) {
-    var url = a.href;
+  // sheet fetches a page and shows its main content in a bottom sheet: a
+  // scrim behind, focus kept inside, closed by its button, the scrim or
+  // Escape, and then closed is called. With task, the page under it is
+  // done with once the sheet's form is saved (post) or a link in it is
+  // followed. Failing that, it goes to the page. What it returns resolves
+  // once either is done.
+  var opening = false;
+  function sheet(url, closed, task) {
+    opening = true;
     root.classList.add("loading");
-    fetchPage(url).then(function (doc) {
+    return fetchPage(url, 0, task).then(function (doc) {
       root.classList.remove("loading");
       var main = doc.querySelector("main");
       if (!main) throw new Error("no main");
@@ -686,6 +756,15 @@
       box.className = "sheet";
       box.setAttribute("role", "dialog");
       box.setAttribute("aria-modal", "true");
+      if (task) {
+        box.dataset.task = "";
+        box.addEventListener("click", function (ev) {
+          var a = ev.target.closest("a[href]");
+          if (!a || ev.defaultPrevented || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+          ev.preventDefault();
+          location.replace(a.href);
+        });
+      }
       var head = main.querySelector("h1");
       if (head && head.id) box.setAttribute("aria-labelledby", head.id);
       var grab = document.createElement("span");
@@ -712,7 +791,7 @@
         root.classList.remove("sheeted");
         scrim.remove();
         box.remove();
-        a.focus();
+        closed();
       };
       var keys = function (ev) {
         if (ev.key === "Escape") {
@@ -736,8 +815,8 @@
       var focus = box.querySelector("[autofocus]") || close;
       focus.focus();
     }).catch(function (err) {
-      if (err.message !== "moved") location.assign(url);
-    });
+      if (err.message !== "moved") location[task ? "replace" : "assign"](url);
+    }).then(function () { opening = false; });
   }
 
   // post sends a form and goes where the server says, as posting it would,
@@ -749,9 +828,13 @@
   // page: the form stays, as it holds the only copy of what was typed.
   // Settings (data-autosave) are sent even if the page is left meanwhile,
   // and once saved redraw only their regions, if they name them.
+  // A button marked data-sheet leads to a form that opens as a sheet here
+  // (unless what it sent was saved before, and leads where that did);
+  // closed, the page is drawn again, as what was sent has changed it, or
+  // the title's shows if the page was done with.
   function post(form, button) {
     var auto = form.dataset.autosave;
-    var task = form.dataset.task !== undefined && !form.closest(".sheet");
+    var task = (form.closest(".sheet") || form).dataset.task !== undefined;
     var data = new FormData(form);
     if (button && button.name) data.append(button.name, button.value);
     // A picked image goes as the copy read when it was picked (imageField).
@@ -797,6 +880,16 @@
         return;
       }
       if (auto !== undefined && again()) return;
+      if (to && button && button.dataset.sheet !== undefined && /\/finish(\?|$)/.test(to)) {
+        return sheet(new URL(to, location.href).href, function () {
+          if (task) location.replace(to.replace(/\/finish(\?.*)?$/, ""));
+          else location.reload();
+        }, task).then(function () {
+          ready();
+          var menu = form.closest(".sheet-menu, .row-menu");
+          if (menu) menu.open = false;
+        });
+      }
       if (to) {
         go(new URL(to, location.href), task, form.dataset.gone);
         return;
@@ -1195,14 +1288,15 @@
   }
 
   // fetchPage gets a page as a document. Sent somewhere else (a match
-  // decided meanwhile), it goes there instead.
-  function fetchPage(url, timeout) {
+  // decided meanwhile), it goes there instead, in place of this page if
+  // that's done with.
+  function fetchPage(url, timeout, done) {
     var opts = { credentials: "same-origin", cache: "no-store" };
     if (timeout && AbortSignal.timeout) opts.signal = AbortSignal.timeout(timeout);
     return fetch(url, opts).then(function (r) {
       if (!r.ok) throw new Error(r.status);
       if (r.redirected) {
-        location.assign(r.url);
+        location[done ? "replace" : "assign"](r.url);
         throw new Error("moved");
       }
       return r.text();
@@ -1372,6 +1466,8 @@
       if (mine !== asking) return;
       // One being sent leads elsewhere, or holds what was typed.
       if (document.querySelector("form[data-sent]:not([data-autosave])")) return wait();
+      // A sheet that's up in a region stays, and they wait for it.
+      if (ids.some(function (id) { return document.getElementById(id).querySelector(".sheet-menu[open]"); })) return wait();
       if (Date.now() > arriving) owed = [];
       if (url === location.href) {
         var was = status(ids);

@@ -33,9 +33,9 @@ func (s *server) gameIDs(r *http.Request) (id, app int64, ok bool) {
 
 // gameTrack adds a game owned on a store to the library: the IGDB game
 // when there is one, else a custom game that remembers the stores'.
-// Starting or finishing it goes on to the log sheet with the store and
-// hours filled in, and a finish on the day last played; the backlog keeps
-// the user in the inbox.
+// Starting or finishing it goes on to its sheet with the store and hours
+// filled in, and a finish on the day last played, which comes back here;
+// the backlog keeps the user in the inbox.
 func (s *server) gameTrack(w http.ResponseWriter, r *http.Request) {
 	id, app, ok := s.gameIDs(r)
 	then := r.PostForm.Get("then")
@@ -60,10 +60,15 @@ func (s *server) gameTrack(w http.ResponseWriter, r *http.Request) {
 		s.gameBacklogged(w, r, entryID)
 		return
 	}
-	seeOther(w, r, s.sheetURL(entryID, then, s.playedOn(r, g, entryID, then == afterDone)))
+	q := s.playedOn(r, g, entryID, then == afterDone)
+	if then == afterDone && r.PostForm.Get("show") != "" { // else from the game's own page
+		s.inboxDone(w, r, entryID, g.EntryID == 0, q, s.gamesTabURL(r.PostForm))
+		return
+	}
+	seeOther(w, r, s.sheetURL(entryID, then, q))
 }
 
-// playedOn is what the log sheet is filled in with for a game just
+// playedOn is what that sheet is filled in with for a game just
 // tracked.
 func (s *server) playedOn(r *http.Request, g store.UntrackedGame, entryID int64, done bool) url.Values {
 	q, play := url.Values{}, g.Play()

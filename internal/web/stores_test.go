@@ -529,9 +529,16 @@ func TestStoreInbox(t *testing.T) {
 	contains(t, "tracked", c.get("/settings/stores/gog"), "1 in your library", `href="/library?type=game&amp;owned=gog"`, "2 not in your library")
 
 	// Finished: the store, its hours and the day last played.
-	to := c.post(row(played, "Marble Monastery")+"/track", form("then", "done"))
-	if !strings.HasSuffix(to, "/log?date=2026-10-20&hours=2&service=gog&status=done") {
+	w := c.req(http.MethodPost, row(played, "Marble Monastery")+"/track", form("then", "done", "show", "played"))
+	to := w.Header().Get("Location")
+	if !strings.HasSuffix(to, "/finish?back=%2Finbox%3Fshow%3Dplayed&date=2026-10-20&hours=2&service=gog") {
 		t.Errorf("finished went to %q", to)
+	}
+	if v := toastValues(t, w); v.Get("m") != "toast.added" || v.Get("t") != "Marble Monastery" {
+		t.Errorf("its sheet closed instead, it says %v", v)
+	}
+	if n := w.Result().Cookies()[0].MaxAge; n != 3600 {
+		t.Errorf("that waits %d s for the sheet to be closed", n)
 	}
 	// On two stores, played on neither: no store to fill in.
 	vesper := row(others, "Vesper Rail")

@@ -56,7 +56,7 @@ type seriesRow struct {
 // the untracked Games of every store, or Store's; Counts by tab, and All,
 // how many of each the All tab shows the start of.
 type inboxData struct {
-	Filter               string
+	Filter, Here         string // Here: this tab's URL
 	Out, Coming          []newSeasonsRow
 	Series, SeriesComing []seriesRow
 	Again                []playOffer // Steam play to place
@@ -269,7 +269,7 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 	}
 	pr := reqCtx(ctx).printer
 	p := &page{Title: "inbox.title", Data: inboxData{
-		Filter: filter, Out: out, Coming: coming, Again: again, Unlogged: unlogged, Games: games, Query: query, Grow: grow, Series: series, SeriesComing: seriesComing,
+		Filter: filter, Here: inboxURL(filter), Out: out, Coming: coming, Again: again, Unlogged: unlogged, Games: games, Query: query, Grow: grow, Series: series, SeriesComing: seriesComing,
 		Store: onStore, StoreName: serviceName(pr, onStore), NoStore: "/inbox?" + noStore.Encode(), SignedOut: s.signedOutStores(pr, accounts),
 		HasGames: hasGames, GamesTab: gamesTab, Searchable: tabs[filter] > 0, GameTabs: gameTabs, Counts: counts, All: all,
 		WishOut: s.wishRows(r, wishOut), WishComing: s.wishRows(r, wishComing), Wishes: s.wishRows(r, wishes), WishSkipped: s.wishRows(r, wishSkipped),
@@ -305,8 +305,8 @@ func (s *server) inboxChange(w http.ResponseWriter, r *http.Request, msg string,
 }
 
 // inboxSeriesTrack adds a series entry to the library. Starting or
-// finishing it goes on to the log sheet; the backlog keeps the user in
-// the inbox.
+// finishing it goes on to its sheet, a finish coming back here; the
+// backlog keeps the user in the inbox.
 func (s *server) inboxSeriesTrack(w http.ResponseWriter, r *http.Request) {
 	work, ok := s.pathID(r, "id")
 	then := r.PostForm.Get("then")
@@ -320,17 +320,38 @@ func (s *server) inboxSeriesTrack(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if then != afterBacklog {
+	here := inboxURL(inboxFilter(r.PostForm.Get("show")))
+	switch then {
+	case afterStart:
 		seeOther(w, r, s.sheetURL(entryID, then, nil))
-		return
+	case afterDone:
+		s.inboxDone(w, r, entryID, true, url.Values{}, here)
+	default:
+		e, err := s.store.Entry(ctx, u, entryID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		s.setToast(w, toast{Msg: "toast.backlogged", Title: e.Work.Shown()})
+		seeOther(w, r, here)
 	}
-	e, err := s.store.Entry(ctx, u, entryID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
+}
+
+// inboxDone goes on to the done sheet of a row's work, with what the row
+// knows (q), to come back here: it's a quick task over the list, while
+// what's started is shown on its page. Added, its row goes even if the
+// sheet is closed, so that says where to.
+func (s *server) inboxDone(w http.ResponseWriter, r *http.Request, entryID int64, added bool, q url.Values, here string) {
+	if added {
+		e, err := s.store.Entry(r.Context(), userID(r), entryID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		s.setToast(w, toast{Msg: "toast.added", Title: e.Work.Shown(), Waits: true})
 	}
-	s.setToast(w, toast{Msg: "toast.backlogged", Title: e.Work.Shown()})
-	seeOther(w, r, inboxURL(inboxFilter(r.PostForm.Get("show"))))
+	q.Set("back", here)
+	seeOther(w, r, s.sheetURL(entryID, afterDone, q))
 }
 
 // inboxSeriesSkip hides a series' news until newer ones come.

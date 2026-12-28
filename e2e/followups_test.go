@@ -224,7 +224,7 @@ func TestFieldsCheckBeforeSending(t *testing.T) {
 	s.setDate("main", "finished", "", "", "")
 	s.typeIn(`main input[name=finished_y]`, "20x4")
 	s.tap(saveForm)
-	if p := s.path(); !strings.HasSuffix(p, "/log?status=done") {
+	if p := s.path(); !strings.Contains(p, "/log?") {
 		t.Fatalf("a bad year was sent: on %s", p)
 	}
 	if s.count(`input[name=finished_y]:user-invalid`) != 1 {

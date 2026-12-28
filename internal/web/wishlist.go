@@ -99,23 +99,28 @@ func (s *server) wishTrack(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	backlog := then == afterBacklog
 	entryID, ok := s.addGame(w, r, g.EntryID, func(ctx context.Context) (int64, error) {
 		g, err := s.store.Wish(ctx, u, id, app)
 		return g.EntryID, err
-	}, g.IGDBID, g.CoverURL, store.NewEntry{Title: g.Name, ReleaseDate: g.Release, Backlog: backlog, ExternalIDs: g.ExternalIDs})
+	}, g.IGDBID, g.CoverURL, store.NewEntry{Title: g.Name, ReleaseDate: g.Release, Backlog: then == afterBacklog, ExternalIDs: g.ExternalIDs})
 	if !ok {
 		return
 	}
-	if !backlog {
+	switch then {
+	case afterBacklog:
+		s.gameBacklogged(w, r, entryID)
+	case afterStart:
+		// Probably on the store that has it wished for. Finished already,
+		// it was played somewhere else, or it would be among the games
+		// owned there.
 		q := url.Values{"service": {g.Service}}
 		if g.Service == store.ServiceSteam {
 			q.Set("platform", store.SteamPlatform)
 		}
 		seeOther(w, r, s.sheetURL(entryID, then, q))
-		return
+	default:
+		s.inboxDone(w, r, entryID, g.EntryID == 0, url.Values{}, s.gamesTabURL(r.PostForm))
 	}
-	s.gameBacklogged(w, r, entryID)
 }
 
 // wishSkip hides a wishlist game from the inbox for good, or brings it
