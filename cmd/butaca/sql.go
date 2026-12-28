@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -74,6 +75,11 @@ func writeTable(w io.Writer, res *db.Result) error {
 // writeJSON prints rows as objects with keys in column order. Blobs are
 // base64, as encoding/json does for []byte.
 func writeJSON(w io.Writer, res *db.Result) error {
+	for i, c := range res.Columns {
+		if slices.Contains(res.Columns[:i], c) {
+			return fmt.Errorf("two columns are called %q, which JSON can't tell apart: rename one with AS", c)
+		}
+	}
 	var buf bytes.Buffer
 	buf.WriteString("[")
 	for r, row := range res.Rows {
