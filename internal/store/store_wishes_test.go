@@ -222,7 +222,7 @@ func TestWishlistsTogether(t *testing.T) {
 	// Skipped, it stays so on a wishlist that has it later.
 	w.ok(w.s.SkipWish(w.ctx, w.u, 0, 1, true), w.s.SetSteamWishlist(w.ctx, w.u, false))
 	w.wishAt("epic", wishDay, StoreWish{ID: "x", Name: "Moth Hotel"}, StoreWish{ID: "y", Name: "Saltpan"}, StoreWish{ID: "z", Name: "Kelp"})
-	w.want("2026-12-10", "offered: FERN™, Moth Hotel, Prism, Saltpan; skipped: Kelp, Kelp: Deluxe")
+	w.want("2026-12-10", "offered: FERN™, Moth Hotel, Prism, Saltpan; skipped: Kelp")
 	w.ok(w.s.SetSteamWishlist(w.ctx, w.u, true), w.s.SkipWish(w.ctx, w.u, 0, 1, false))
 	w.wishAt("epic", wishDay.Add(time.Second), StoreWish{ID: "x", Name: "Moth Hotel"}, StoreWish{ID: "y", Name: "Saltpan"})
 	w.want("2026-12-10", all)
@@ -350,4 +350,56 @@ func TestStoreWishCovers(t *testing.T) {
 	todo(owned, wished)
 	w.ok(w.s.SetStoreWishlist(w.ctx, w.u, "gog", false))
 	todo(owned)
+}
+
+// Which copies are one game doesn't hang on which is read first.
+func TestWishGroups(t *testing.T) {
+	t.Parallel()
+	a := WishlistGame{ID: 1, Service: "steam", title: "fog lamp"}
+	b := WishlistGame{ID: 2, Service: "gog", title: "fog lamp deluxe", IGDBID: 42}
+	c := WishlistGame{ID: 3, Service: "epic", title: "fog lamp", IGDBID: 42}
+	d := WishlistGame{ID: 4, Service: "epic", title: "fog lamp", IGDBID: 43}
+	tracked := WishlistGame{ID: 5, Service: "itch", title: "fog lamp", EntryID: 9}
+	untitled, other := WishlistGame{ID: 6, Service: "gog", GameID: "6"}, WishlistGame{ID: 7, Service: "gog", GameID: "7"}
+	for _, x := range []struct {
+		list []WishlistGame
+		want string
+	}{
+		{[]WishlistGame{a, b, c}, "1=2=3"}, {[]WishlistGame{b, a, c}, "2=1=3"}, {[]WishlistGame{c, b, a}, "3=2=1"},
+		{[]WishlistGame{a, c, d}, "1=3 4"}, {[]WishlistGame{d, c, a}, "4=1 3"}, {[]WishlistGame{b, a}, "2 1"},
+		{[]WishlistGame{b, c, tracked}, "2=3=5"}, {[]WishlistGame{tracked, c, b}, "5=3=2"},
+		{[]WishlistGame{untitled, other}, "6 7"},
+	} {
+		groupWishes(x.list)
+		var order []wishGroup
+		of := map[wishGroup][]string{}
+		for _, g := range x.list {
+			if of[g.group] == nil {
+				order = append(order, g.group)
+			}
+			of[g.group] = append(of[g.group], fmt.Sprint(g.ID))
+		}
+		var got []string
+		for _, k := range order {
+			got = append(got, strings.Join(of[k], "="))
+		}
+		if s := strings.Join(got, " "); s != x.want {
+			t.Errorf("got %s, want %s", s, x.want)
+		}
+	}
+}
+
+// Two editions on one backlog entry are one, to skip as to show.
+func TestSkipEditionsOfEntry(t *testing.T) {
+	t.Parallel()
+	w := newWisher(t)
+	w.connect("gog")
+	w.wish(wishDay, map[int64]WishDetails{1: {Name: "Kelp Deluxe", IGDBID: 71, Release: "2026-12-12"}})
+	w.wishAt("gog", wishDay, StoreWish{ID: "a", Name: "Kelp Gold", Release: onDay("2026-12-12"), Coming: true})
+	must[int64](t)(w.s.AddEntry(w.ctx, w.u, NewEntry{Type: "game", Title: "Kelp", Backlog: true, ExternalIDs: map[string]any{"steam": "1", "gog": "a"}}))
+	w.want("2026-12-12", "out: Kelp")
+	w.ok(w.s.SkipWish(w.ctx, w.u, 0, 1, true))
+	w.want("2026-12-12", "skipped: Kelp")
+	w.ok(w.s.SetSteamWishlist(w.ctx, w.u, false))
+	w.want("2026-12-12", "skipped: Kelp")
 }
