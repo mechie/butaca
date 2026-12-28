@@ -37,13 +37,14 @@ type WishlistGame struct {
 	Services    []string
 	ExternalIDs map[string]any
 
-	title      string    // as compared
-	group      int       // copies of one game share it
-	seen       time.Time // when a sync first listed it
-	on         bool      // the user wants that wishlist read
-	listed     bool      // still on the wishlist
-	unreleased bool      // the store says it isn't out, and no date is known
-	released   bool      // the store says it's out, whatever the date
+	title      string      // as compared
+	group      int         // copies of one game share it
+	seen       time.Time   // when a sync first listed it
+	on         bool        // the user wants that wishlist read
+	listed     bool        // still on the wishlist
+	unreleased bool        // the store says it isn't out, and no date is known
+	released   bool        // the store says it's out, whatever the date
+	coming     *comingWish // nil: it's out there, or Steam's
 	skipped    bool
 }
 
@@ -252,6 +253,18 @@ func (s *Store) wishes(ctx context.Context, userID int64) ([]WishlistGame, error
 		g.title = titles.Numbered(g.Name)
 	}
 	groupWishes(list)
+	known := map[int]*comingWish{} // a copy IGDB has a date for, by group
+	for _, g := range list {
+		if g.coming != nil && g.coming.igdb != "" && known[g.group] == nil {
+			known[g.group] = g.coming
+		}
+	}
+	for i := range list {
+		if g := &list[i]; g.coming != nil && g.coming.igdb == "" && known[g.group] != nil {
+			g.coming.igdb, g.coming.quarter = known[g.group].igdb, known[g.group].quarter
+			g.expect()
+		}
+	}
 	slices.SortStableFunc(list, func(a, b WishlistGame) int {
 		return cmp.Or(b.Added.Compare(a.Added), strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)))
 	})
@@ -390,7 +403,7 @@ func (s *Store) Wishlist(ctx context.Context, userID int64, today fuzzy.Date, lo
 		}
 		if g.EntryID != 0 {
 			e, ok := waiting[g.EntryID]
-			if !ok || w.kind != news {
+			if !ok || w.kind != news && !g.listed {
 				continue
 			}
 			w.Name, w.Cover = e.title, cmp.Or(e.cover, g.Cover)
@@ -414,7 +427,7 @@ func (s *Store) Wishlist(ctx context.Context, userID int64, today fuzzy.Date, lo
 	for _, w := range shown {
 		old := old[w.group] || undated[w.group] != "" && undated[w.group] < w.lastDay()
 		switch {
-		case w.EntryID != 0 && old:
+		case w.EntryID != 0 && (old || w.kind != news):
 		case skipped[w.group]:
 			l.Skipped = append(l.Skipped, w.WishlistGame)
 		case w.kind == news && !old:

@@ -37,6 +37,14 @@ func (s *Store) SetStoreWishlist(ctx context.Context, userID int64, service stri
 // wishlist off, so nothing is saved.
 func (s *Store) SaveStoreWishes(ctx context.Context, userID int64, service, secret string, wishes []StoreWish, at time.Time) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
+		// A game off the list is told by its older stamp, so each has its own.
+		var last sql.NullString
+		if err := tx.QueryRowContext(ctx, `SELECT wishlist_at FROM store_accounts WHERE user_id = ? AND service = ?`, userID, service).Scan(&last); err != nil {
+			return notFound(err)
+		}
+		if next := parseTS(last.String).Add(time.Second); last.Valid && at.Before(next) {
+			at = next
+		}
 		if err := mustAffect(tx.ExecContext(ctx, `UPDATE store_accounts SET wishlist_at = ? WHERE user_id = ? AND service = ? AND secret = ? AND wishlist = 1`,
 			ts(at), userID, service, secret)); err != nil {
 			return err
@@ -122,7 +130,8 @@ func (s *Store) storeWishes(ctx context.Context, userID int64) ([]WishlistGame, 
 			&g.Cover, &g.CoverURL, &g.skipped, &g.on, &g.listed)
 		g.Added, g.seen = parseTS(added), parseTS(seen)
 		if coming {
-			g.expect(fuzzy.DayOf(parseTS(synced)), release, igdb, quarter)
+			g.coming = &comingWish{day: fuzzy.DayOf(parseTS(synced)), store: release, igdb: igdb, quarter: quarter}
+			g.expect()
 		} else {
 			// The store's day for one that came out late may be another's: where it was out before.
 			g.Release, g.released = release, true
@@ -140,16 +149,22 @@ func (s *Store) storeWishes(ctx context.Context, userID int64) ([]WishlistGame, 
 		FROM store_wishes w JOIN store_accounts a ON a.user_id = w.user_id AND a.service = w.service WHERE w.user_id = ? ORDER BY w.id`, userID)
 }
 
-// expect sets when a game that wasn't out on a day is to come: IGDB's date,
-// which says how much is known, or the store's, unless they were over by
-// then.
-func (g *WishlistGame) expect(day, release, igdb fuzzy.Date, quarter int) {
-	g.Release, g.Quarter = igdb, quarter
-	if g.Release != "" && g.lastDay() > day {
+// comingWish is what's known of a game that wasn't out on a day.
+type comingWish struct {
+	day, store, igdb fuzzy.Date
+	quarter          int // of igdb's year
+}
+
+// expect sets when a coming game is to come: IGDB's date, which says how
+// much is known, or the store's, unless they were over by then.
+func (g *WishlistGame) expect() {
+	c := g.coming
+	g.Release, g.Quarter, g.unreleased = c.igdb, c.quarter, false
+	if g.Release != "" && g.lastDay() > c.day {
 		return
 	}
-	g.Release, g.Quarter = release, 0
-	if release < day {
+	g.Release, g.Quarter = c.store, 0
+	if c.store < c.day {
 		g.Release, g.unreleased = "", true
 	}
 }

@@ -566,6 +566,50 @@ func TestWishCopiesChange(t *testing.T) {
 		w.ok(w.s.SetStoreWishlist(w.ctx, w.u, "gog", false))
 		w.want("2026-12-20", "offered: Fern") // since before it was wished for, as far as is read
 	})
+	t.Run("IGDB's date is every copy's", func(t *testing.T) {
+		t.Parallel()
+		w := setup(t)
+		g, x := fern("a"), fern("x")
+		g.Coming, g.Added = true, wishDay.AddDate(0, 0, -9)
+		x.Coming, x.Added, x.Release = true, wishDay.AddDate(0, 0, -1), onDay("2027-02-02")
+		w.wishAt("gog", wishDay, g)
+		w.identify(wishDay, map[string]StoreMatch{"Fern": {Game: 7, Release: "2028", Quarter: 2}})
+		w.wishAt("epic", wishDay, x)
+		l, err := w.s.Wishlist(w.ctx, w.u, "2027-02-03", time.UTC)
+		w.ok(err)
+		if len(l.Coming) != 1 || l.Coming[0].Service != "epic" || l.Coming[0].Release != "2028" || l.Coming[0].Quarter != 2 {
+			t.Errorf("%+v", l)
+		}
+	})
+	t.Run("the backlog's, still to come elsewhere", func(t *testing.T) {
+		t.Parallel()
+		w := setup(t)
+		must[int64](t)(w.s.AddEntry(w.ctx, w.u, NewEntry{Type: "game", Title: "Fern", Backlog: true, ExternalIDs: map[string]any{"gog": "a"}}))
+		g, x := fern("a"), fern("x")
+		g.Release, x.Coming, x.CoverURL = onDay("2026-12-12"), true, "https://images.gog-statics.com/x.jpg"
+		w.wishAt("epic", wishDay, x)
+		w.wishAt("gog", later(2), g)
+		l, err := w.s.Wishlist(w.ctx, w.u, "2026-12-12", time.UTC)
+		w.ok(err)
+		if len(l.Out) != 1 || l.Out[0].Service != "gog" || len(l.Out[0].Services) != 2 || l.Out[0].CoverURL != x.CoverURL {
+			t.Errorf("%+v", l)
+		}
+		w.wishAt("epic", later(2))
+		l, err = w.s.Wishlist(w.ctx, w.u, "2026-12-12", time.UTC)
+		w.ok(err)
+		if len(l.Out) != 1 || len(l.Out[0].Services) != 1 {
+			t.Errorf("off Epic's: %+v", l)
+		}
+	})
+	t.Run("read twice in a second", func(t *testing.T) {
+		t.Parallel()
+		w := setup(t)
+		w.wishAt("gog", wishDay, fern("a"))
+		w.wishAt("gog", wishDay)
+		w.want("2026-12-10", "")
+		w.wishAt("gog", wishDay, fern("a"))
+		w.want("2026-12-10", "offered: Fern")
+	})
 	t.Run("all are skipped", func(t *testing.T) {
 		t.Parallel()
 		w := setup(t)
