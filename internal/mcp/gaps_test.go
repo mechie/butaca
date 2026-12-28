@@ -1,11 +1,16 @@
 package mcp
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/kit/mcp"
@@ -221,5 +226,58 @@ func TestRemoteServerAccess(t *testing.T) {
 	}
 	if want := append(slices.Clone(RemoteTools), "undo_action"); !slices.Equal(names, want) {
 		t.Errorf("tools %v, want %v", names, want)
+	}
+}
+
+// What breaks in the database goes to the log, not to the assistant,
+// which gets what it can act on.
+func TestRemoteServerBroken(t *testing.T) {
+	t.Parallel()
+	_, d := seeded(t)
+	fails := func(err func(context.Context) error) func(context.Context, json.RawMessage) (string, error) {
+		return func(ctx context.Context, _ json.RawMessage) (string, error) { return "", err(ctx) }
+	}
+	broken := func(ctx context.Context) error {
+		_, err := d.ExecContext(ctx, `DELETE FROM secrets`)
+		return fmt.Errorf("deleting: %w", err)
+	}
+	srv := library(t, d, "alex@example.com").NewRemoteServer("1", []mcp.Tool{
+		{Name: "broken", Call: fails(broken)},
+		{Name: "refused", Call: fails(func(context.Context) error { return errors.New("say which") })},
+		{Name: "fine", Call: func(context.Context, json.RawMessage) (string, error) { return "done", nil }},
+	})
+	var log bytes.Buffer
+	srv.Log = slog.New(slog.NewTextHandler(&log, nil))
+	call := func(ctx context.Context, name string) (string, error) {
+		return srv.Tools[slices.IndexFunc(srv.Tools, func(t mcp.Tool) bool { return t.Name == name })].Call(ctx, nil)
+	}
+	if out, err := call(t.Context(), "fine"); out != "done" || err != nil {
+		t.Errorf("fine: %q, %v", out, err)
+	}
+	if _, err := call(t.Context(), "refused"); err == nil || err.Error() != "say which" {
+		t.Errorf("refused: %v", err)
+	}
+	if log.Len() > 0 {
+		t.Errorf("logged %s", log.String())
+	}
+	if _, err := call(t.Context(), "broken"); err == nil || err.Error() != "something broke in Butaca; its log says what" {
+		t.Errorf("broken: %v", err)
+	}
+	if got := log.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "tool=broken") || !strings.Contains(got, "no such table: secrets") {
+		t.Errorf("logged %q", got)
+	}
+}
+
+// A call whose time is up isn't broken: the protocol says it gave up.
+func TestRemoteServerOutOfTime(t *testing.T) {
+	t.Parallel()
+	_, d := seeded(t)
+	srv := library(t, d, "alex@example.com").NewRemoteServer("1", nil)
+	var log bytes.Buffer
+	srv.Log = slog.New(slog.NewTextHandler(&log, nil))
+	ctx, cancel := context.WithDeadline(t.Context(), time.Unix(0, 0))
+	defer cancel()
+	if _, err := srv.Tools[0].Call(ctx, json.RawMessage(`{}`)); !errors.Is(err, context.DeadlineExceeded) || log.Len() > 0 {
+		t.Errorf("%v, logged %q", err, log.String())
 	}
 }
