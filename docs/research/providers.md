@@ -562,11 +562,13 @@ Butaca asks only for the profile its user named, slowly.
   first 100 games in its script, as `var gogData = {…}`, and the account's
   ID; the others are JSON at
   `/public_wishlist/<ID>/search?hiddenFlag=0&page=N&sortBy=date_added`
-  (seen, but for a second page with games). A profile that isn't public and
-  a name GOG doesn't know both answer 404 (seen): the library can be open
-  while the wishlist isn't. `releaseDate` is midnight in GOG's time zone, so
-  the evening before in UTC (seen); `isComingSoon` and `isTBA` say what's
-  not out (guessed). It doesn't say when a game was wished for.
+  (seen). A profile that isn't public and a name GOG doesn't know both
+  answer 404 (seen): the library can be open while the wishlist isn't.
+  `releaseDate` is midnight in GOG's time zone, so the evening before in
+  UTC, and 1970 for none (seen). `isTBA` is on every game not on sale, dated
+  or not, and on one GOG took off sale days after its release, which
+  `isComingSoon` isn't (seen). Early access counts as out. It doesn't say
+  when a game was wished for.
 - **Galaxy's sign-in** (`auth.gog.com`, the client every open-source launcher
   uses) would read private libraries, for a token that can do what Galaxy can.
 

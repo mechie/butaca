@@ -36,9 +36,9 @@ type wish struct {
 	ID      json.Number `json:"id"`
 	Title   string      `json:"title"`
 	Image   string      `json:"image"`
-	Release *int64      `json:"releaseDate"`
+	Release *int64      `json:"releaseDate"` // 1970, for none
 	Coming  bool        `json:"isComingSoon"`
-	Undated bool        `json:"isTBA"`
+	Unsold  bool        `json:"isTBA"` // so are those to come, dated or not, and one taken off sale
 	Film    bool        `json:"isMovie"`
 }
 
@@ -155,8 +155,8 @@ func (p wishPage) check(n int) error {
 const ahead = 3 * time.Hour
 
 func (w wish) wish(id string) storesync.Wish {
-	out := storesync.Wish{ID: id, Name: strings.TrimSpace(w.Title), Coming: w.Coming || w.Undated, IGDBUIDs: []string{id}, CoverURL: coverURL(w.Image)}
-	if w.Release != nil && *w.Release > 0 && !w.Undated {
+	out := storesync.Wish{ID: id, Name: strings.TrimSpace(w.Title), Coming: w.Coming || w.Unsold, IGDBUIDs: []string{id}, CoverURL: coverURL(w.Image)}
+	if w.Release != nil && *w.Release > 0 {
 		out.Release = time.Unix(*w.Release, 0).UTC().Add(ahead)
 	}
 	return out

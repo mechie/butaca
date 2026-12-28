@@ -62,9 +62,9 @@ func TestWishes(t *testing.T) {
 	hash := strings.Repeat("0123456789abcdef", 4)
 	first := webPage(wishJSON(1, 2, 7, owner,
 		`{"id":1900000001,"title":" Lantern Keep ","image":"//images-4.gog-statics.com/`+hash+`","releaseDate":1600290000,"isGame":true}`,
-		`{"id":1900000002,"title":"Moss Circuit","releaseDate":1830373200,"isComingSoon":true}`,
-		`{"id":1900000003,"title":"Fog Lamp","releaseDate":1830373200,"isComingSoon":true,"isTBA":true}`,
-		`{"id":1900000004,"title":"Kite Season","releaseDate":null,"isTBA":true}`,
+		`{"id":1900000002,"title":"Moss Circuit","releaseDate":1830373200,"isComingSoon":true,"isTBA":true}`,
+		`{"id":1900000003,"title":"Fog Lamp","releaseDate":-7200,"isComingSoon":true,"isTBA":true}`,
+		`{"id":1900000004,"title":"Kite Season","releaseDate":1600290000,"isComingSoon":false,"isTBA":true}`,
 		`{"id":1900000005,"title":"The Making of Kites","isMovie":true}`))
 	a := wishlist(t, http.StatusOK, first, func(n string) string {
 		if n != "2" {
@@ -87,7 +87,7 @@ func TestWishes(t *testing.T) {
 		}
 		lines = append(lines, fmt.Sprintf("%s %s %v %s", w.ID, w.Name, w.Coming, date))
 	}
-	want := []string{"1900000001 Lantern Keep false 2020-09-17", "1900000002 Moss Circuit true 2028-01-02", "1900000003 Fog Lamp true ", "1900000004 Kite Season true ",
+	want := []string{"1900000001 Lantern Keep false 2020-09-17", "1900000002 Moss Circuit true 2028-01-02", "1900000003 Fog Lamp true ", "1900000004 Kite Season true 2020-09-17",
 		"1900000006 Game 1900000006 false ", "1900000007 Game 1900000007 false "}
 	if !slices.Equal(lines, want) {
 		t.Errorf("wishes\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
