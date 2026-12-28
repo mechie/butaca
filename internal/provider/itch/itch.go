@@ -1,7 +1,7 @@
 // Package itch reads the games an itch.io account has keys for (what it
 // bought, claimed or was given) and those in its bundles. The user signs in
 // at itch.io, which gives a token that only reads those. It doesn't expire
-// until they revoke it, nor go into logs or errors.
+// until it's revoked, nor go into logs or errors.
 //
 // Limits: itch.io documents none; its own client keeps to 8 requests a
 // second. Butaca makes one every two seconds, and a sync is one per 500
@@ -51,7 +51,10 @@ type Account struct {
 	Base   string
 }
 
-var _ storesync.SignIn = (*Account)(nil)
+var (
+	_ storesync.SignIn = (*Account)(nil)
+	_ storesync.Ender  = (*Account)(nil)
+)
 
 // New returns an itch.io account reader on c.
 func New(c *provider.Client) *Account {
@@ -87,6 +90,20 @@ func (a *Account) SignedIn(ctx context.Context, code, verifier string) (storesyn
 		return storesync.Credentials{}, errors.New("itch: signed in without a token")
 	}
 	return a.profile(ctx, resp.Token)
+}
+
+// End implements storesync.Ender. itch.io answers the same for a token it
+// doesn't know. Signing in twice gives one token, so this ends it wherever
+// else Butaca has it.
+func (a *Account) End(ctx context.Context, token string) error {
+	_, err := a.Client.Do(ctx, provider.Request{
+		Method: http.MethodPost,
+		URL:    a.Base + "/oauth/revoke",
+		Header: http.Header{"Content-Type": {"application/x-www-form-urlencoded"}},
+		Body:   []byte(url.Values{"token": {token}, "client_id": {ClientID}}.Encode()),
+		Check:  check,
+	})
+	return err
 }
 
 // profile are the credentials of the account that token is for.

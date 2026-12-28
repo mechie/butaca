@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/covers"
+	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/provider/igdb"
 	"github.com/mechie/butaca/internal/store"
@@ -242,11 +243,41 @@ func (s *Syncer) SyncNow(ctx context.Context, userID int64, service string) erro
 	return s.Queue.EnqueueNow(ctx, Kind, key(userID, service), job{userID, service})
 }
 
+// endLimit is how long a store has to end a sign-in: Epic takes some
+// four requests, two seconds apart, after any sync's.
+const endLimit = 20 * time.Second
+
 // Disconnect forgets the user's account at a store, or the games they
 // brought from it: none counts as owned there any more. One being read
-// meanwhile isn't saved.
-func (s *Syncer) Disconnect(ctx context.Context, userID int64, service string) error {
-	return s.Store.DisconnectStore(ctx, userID, service)
+// meanwhile isn't saved. The sign-in is then ended at the store, if it has
+// a way: ended is false if that didn't work.
+func (s *Syncer) Disconnect(ctx context.Context, userID int64, service string) (ended bool, err error) {
+	secret, err := s.Store.DisconnectStore(ctx, userID, service)
+	if err != nil {
+		return false, err
+	}
+	return secret == "" || s.end(ctx, userID, service, secret), nil
+}
+
+// end tells the store that secret, which isn't kept, is over. It says
+// whether that worked, or the store has no way to be told. It can't for one
+// a restored backup left out, which the store may still take.
+func (s *Syncer) end(ctx context.Context, userID int64, service, secret string) bool {
+	a, ok := s.account(service).(Ender)
+	if !ok {
+		return true
+	}
+	if secret == db.NoSignIn {
+		return false
+	}
+	// Seen through even if the user leaves: there's no trying again later.
+	limited, cancel := context.WithTimeout(context.WithoutCancel(ctx), endLimit)
+	defer cancel()
+	if err := a.End(limited, secret); err != nil {
+		s.Log.Warn("ending the sign-in at a store", "service", service, "user", userID, "err", err)
+		return false
+	}
+	return true
 }
 
 // Import adds the games of a file the user brought, and says how many it
@@ -386,6 +417,9 @@ func (s *Syncer) sync(ctx context.Context, payload json.RawMessage) error {
 		}
 		// Kept even as the server stops: the store has dropped the old one.
 		err := s.Store.RenewStoreSecret(context.WithoutCancel(ctx), j.UserID, j.Service, secret, renewed)
+		if errors.Is(err, store.ErrNotFound) {
+			s.end(ctx, j.UserID, j.Service, renewed) // disconnected meanwhile: no one else has it
+		}
 		if err == nil {
 			secret = renewed
 		}

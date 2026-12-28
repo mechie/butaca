@@ -56,7 +56,7 @@ environment:
   BUTACA_HEALTH_BACKUP_HOURS  report unhealthy when the newest snapshot, or a cover not backed up,
                          is older (default 36; 0 = don't check)
   BUTACA_HEALTH_MIN_FREE_MB  report unhealthy when the data or backup folder's disk has less
-                         free, or less than twice the database (default 256; 0 = don't check)
+                         free, or less than three times the database (default 256; 0 = don't check)
   BUTACA_MCP_ADDR        remote MCP's public listener, unix:/path (default: off); serves
                          only /mcp and the OAuth routes, for a Funnel sidecar
   BUTACA_MCP_URL         remote MCP's public origin (https://butaca-mcp.<tailnet>.ts.net);

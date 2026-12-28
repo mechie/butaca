@@ -36,7 +36,7 @@ The main variables:
 | `BUTACA_ADDR` | `127.0.0.1:8080` when running standalone <br/> `unix:/run/butaca/butaca.sock` in Docker | Anything that can connect gets full access, so Butaca refuses a TCP address other than loopback. |
 | `BUTACA_SNAPSHOT_TIME` | `03:30` | Local time of the nightly snapshot. |
 | `BUTACA_HEALTH_BACKUP_HOURS` | `36` | The health check fails when the newest snapshot is older than this, or a cover or photo this old isn't in the backup folder. `0` turns both checks off. |
-| `BUTACA_HEALTH_MIN_FREE_MB` | `256` | The health check fails when the data or backup folder's disk has less free than this, or than twice the database. `0` turns that check off. |
+| `BUTACA_HEALTH_MIN_FREE_MB` | `256` | The health check fails when the data or backup folder's disk has less free than this, or than three times the database. `0` turns that check off. |
 | `TZ` | UTC | Time zone for the snapshot schedule, and the dates the AntennaPod import reads. |
 | `BUTACA_CONTACT` |  | An email address to put in the User-Agent sent to providers. Open Library allows more requests with one. |
 | `TMDB_READ_ACCESS_TOKEN` |  | TMDB v4 read access token. Enables movie and show search via TMDB. |
@@ -138,6 +138,9 @@ reliable. Snapshots go to a host folder for your backup tool to pick up:
 
 - Butaca takes one nightly at `BUTACA_SNAPSHOT_TIME`, one at startup if
   the newest is over a day old, and one before applying any migration.
+- Snapshots leave out the sign-ins at Epic Games and itch.io
+  ([why](security.md#sign-ins-at-stores)). That takes a copy of the database
+  in the data folder first, deleted when it's done.
 - A snapshot is written with `VACUUM INTO` to a `.tmp` file, opened
   read-only and checked (`PRAGMA integrity_check` and Butaca's
   `application_id`), then renamed to `butaca-YYYYMMDD-HHMMSSZ.sqlite3`,
@@ -183,6 +186,10 @@ reliable. Snapshots go to a host folder for your backup tool to pick up:
    ```
 4. Start it again with `docker compose start butaca`,
    check that `docker ps` shows it healthy, and open the app.
+5. Anyone who had Epic Games or itch.io connected has to connect it again
+   in Settings: a restored database is signed out of both. That doesn't end
+   the old sign-ins at the stores
+   ([how to](security.md#sign-ins-at-stores)).
 
 Butaca never removes the `replaced-*` folders; delete them once you're
 happy with the restore.
@@ -197,7 +204,7 @@ After starting, butaca is considered healthy as long the following conditions ar
 - every cover and photo older than that is in the backup folder's `covers/`,
   with the same grace period.
 - the data and backup folders each have at least `BUTACA_HEALTH_MIN_FREE_MB`
-  or twice the database size (whichever is larger).
+  or three times the database size (whichever is larger).
 - the job runner is active and not trapped by a runaway task.
 
 Health can be checked via `/healthz`,
@@ -219,3 +226,5 @@ the app, and check that every table's row count and the export (apart
 from `exported_at`) match the database it replaced. The test suite runs
 the same steps on the demo library (`TestRestoreDrill`), so the drill
 is about what tests can't see: your volumes, file owners and image.
+It signs Epic Games and itch.io out, as any restore does: connect them
+again after it.

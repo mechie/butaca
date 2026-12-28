@@ -437,3 +437,32 @@ func TestSignedInRefused(t *testing.T) {
 		t.Errorf("%+v, %v", got, err)
 	}
 }
+
+func TestEnd(t *testing.T) {
+	var form url.Values
+	a := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Error(err)
+		}
+		if r.Method != http.MethodPost || r.URL.Path != "/oauth/revoke" || r.Header.Get("Authorization") != "" {
+			t.Errorf("asked for %s %s as %q", r.Method, r.URL, r.Header.Get("Authorization"))
+		}
+		form = r.PostForm
+		answer(w, http.StatusOK, `{}`)
+	})
+	if err := a.End(t.Context(), token); err != nil {
+		t.Fatal(err)
+	}
+	if want := (url.Values{"token": {token}, "client_id": {ClientID}}); !reflect.DeepEqual(form, want) {
+		t.Errorf("sent %v, want %v", form, want)
+	}
+	for _, tc := range []struct {
+		status int
+		body   string
+	}{{http.StatusBadRequest, `{"error":"invalid_client"}`}, {http.StatusOK, `{"errors":["try later"]}`}, {http.StatusBadGateway, ``}} {
+		a := serve(t, func(w http.ResponseWriter, _ *http.Request) { answer(w, tc.status, tc.body) })
+		if err := a.End(t.Context(), token); err == nil || strings.Contains(err.Error(), token) {
+			t.Errorf("HTTP %d %s: %v", tc.status, tc.body, err)
+		}
+	}
+}

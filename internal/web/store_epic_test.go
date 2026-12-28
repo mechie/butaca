@@ -27,7 +27,7 @@ func TestEpicForm(t *testing.T) {
 	c.post(path, form("input", "s3cret-key"))
 	fake.err = storesync.ErrSignedOut
 	runJobs(t, r)
-	contains(t, "signed out", c.get(path), `role="alert">Epic Games signed you out<`, html.EscapeString(epic.SignInURL))
+	contains(t, "signed out", c.get(path), `role="alert">You&#39;re signed out of Epic Games<`, html.EscapeString(epic.SignInURL))
 
 	fake.err = nil
 	c.post("/settings", form("locale", "ca"))

@@ -40,7 +40,8 @@ var SignInURL = "https://www.epicgames.com/id/login?redirectUrl=" + url.QueryEsc
 var CoverHosts = []string{"cdn1.epicgames.com", "cdn2.unrealengine.com"}
 
 // AuthLimits is Butaca's budget for Epic's account service (one request a
-// sync, two with the wishlist), and Limits for its library, catalog and
+// sync, two with the wishlist, and up to four to
+// disconnect), and Limits for its library, catalog and
 // store.
 var (
 	AuthLimits = provider.Limits{Interval: 2 * time.Second, MaxInFlight: 1}
@@ -56,13 +57,14 @@ type API struct {
 
 	AccountBase, LibraryBase, CatalogBase, StoreBase string
 
-	granting chan struct{} // held during a grant, which refusal belongs to
+	granting chan struct{} // held during any use of Auth: refusal is of its last response
 	refusal  string
 }
 
 var (
 	_ storesync.Typed  = (*API)(nil)
 	_ storesync.Wisher = (*API)(nil)
+	_ storesync.Ender  = (*API)(nil)
 )
 
 // New returns a client for Epic's launcher services. client needs a cache,
@@ -153,13 +155,27 @@ func (e *refusedError) Unwrap() error { return e.err }
 
 var errorName = regexp.MustCompile(`^errors(\.[a-z0-9_]+){1,12}$`)
 
-func (a *API) grant(ctx context.Context, form url.Values) (session, error) {
+func (a *API) hold(ctx context.Context) error {
 	select {
 	case a.granting <- struct{}{}:
-		defer func() { <-a.granting }()
+		return nil
 	case <-ctx.Done():
-		return session{}, ctx.Err()
+		return ctx.Err()
 	}
+}
+
+func (a *API) release() { <-a.granting }
+
+func (a *API) grant(ctx context.Context, form url.Values) (session, error) {
+	if err := a.hold(ctx); err != nil {
+		return session{}, err
+	}
+	defer a.release()
+	return a.ask(ctx, form)
+}
+
+// ask is grant for who holds granting.
+func (a *API) ask(ctx context.Context, form url.Values) (session, error) {
 	a.refusal = ""
 	form.Set("token_type", "eg1")
 	var s session
@@ -184,6 +200,37 @@ func (a *API) grant(ctx context.Context, form url.Values) (session, error) {
 	}
 	return s, nil
 }
+
+// End implements storesync.Ender. Only a session can be ended, by its
+// access token, so the refresh token is traded for one first. Whether that
+// ends the refresh token too isn't known (it outlives being traded), so
+// it's tried again: errStillTaken says that it doesn't.
+func (a *API) End(ctx context.Context, secret string) error {
+	if err := a.hold(ctx); err != nil {
+		return err
+	}
+	defer a.release()
+	for range 2 {
+		s, err := a.ask(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {secret}})
+		var r *refusedError
+		if errors.As(err, &r) && r.name == refreshRefused {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := a.Auth.Do(ctx, provider.Request{
+			Method: http.MethodDelete,
+			URL:    a.AccountBase + "/account/api/oauth/sessions/kill/" + url.PathEscape(s.AccessToken),
+			Header: http.Header{"Authorization": {"bearer " + s.AccessToken}},
+		}); err != nil {
+			return err
+		}
+	}
+	return errStillTaken
+}
+
+var errStillTaken = errors.New("epic: the token still works once its session has ended")
 
 const renewLimit = 20 * time.Second
 

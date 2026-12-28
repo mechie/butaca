@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/jobs"
@@ -28,6 +29,7 @@ type fakeAccount struct {
 	games   []storesync.Game
 	wishes  []storesync.Wish
 	wishErr error
+	endErr  error
 }
 
 func (f *fakeAccount) Service() string { return f.service }
@@ -45,6 +47,8 @@ func (f *fakeAccount) Connect(_ context.Context, input string) (storesync.Creden
 func (f *fakeAccount) Games(context.Context, string, func(string) error) ([]storesync.Game, error) {
 	return f.games, f.err
 }
+
+func (f *fakeAccount) End(context.Context, string) error { return f.endErr }
 
 // fakeWisher is a fakeAccount whose wishlist can be read.
 type fakeWisher struct{ *fakeAccount }
@@ -167,6 +171,72 @@ func TestStoreConnect(t *testing.T) {
 		t.Errorf("disconnected, to %q", to)
 	}
 	contains(t, "disconnected", c.storeRow("gog"), ">Connect<")
+}
+
+// Disconnecting works whatever the store says, and tells when a sign-in
+// may go on there.
+func TestStoreDisconnectEnds(t *testing.T) {
+	t.Parallel()
+	for want, err := range map[string]error{"toast.store_disconnected": nil, "toast.store_not_ended": errors.New("down")} {
+		c, _, epic, _ := newStoresClient(t)
+		epic.endErr = err
+		c.post("/settings/stores/epic", form("input", "s3cret-key"))
+		v := toastValues(t, c.req(http.MethodPost, "/settings/stores/epic/disconnect", nil))
+		if v.Get("m") != want || v.Get("t") != "Epic Games" {
+			t.Errorf("ending it: %v, toast %v", err, v)
+		}
+		contains(t, want, c.storeRow("epic"), ">Connect<")
+	}
+	// Each says where to end it by hand, for long enough to read it.
+	for service, f := range storeForms {
+		if m := (toast{Msg: f.NotEnded}); f.NotEnded != "" && (!slices.Contains(toastMessages, m.Msg) || !m.Stays()) {
+			t.Errorf("%s: no toast %q that stays", service, f.NotEnded)
+		}
+	}
+	if !(toast{Msg: "toast.store_not_ended"}).Stays() || (toast{Msg: "toast.store_disconnected"}).Stays() {
+		t.Error("the wrong toasts stay")
+	}
+	if storeForms["itch"].NotEnded != "toast.store_not_revoked" {
+		t.Error("itch.io's access isn't a session to sign out of")
+	}
+}
+
+// What a store's form says is no secret is what backups keep: only the
+// others need connecting again after a restore.
+func TestBackupsKeepWhatIsNoSecret(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	d := dbtest.Migrated(t)
+	st := &store.Store{DB: d}
+	u, err := (&store.Shared{DB: d}).EnsureUser(ctx, "alex@example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, service := range store.Services {
+		if service != store.ServiceSteam {
+			if err := st.ConnectStore(ctx, u.ID, service, "alex", "s3cret-key"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	path, err := db.Snapshot(ctx, d, t.TempDir(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := db.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer snap.Close()
+	accounts, err := (&store.Store{DB: snap}).StoreAccounts(ctx, u.ID)
+	if err != nil || len(accounts) < 4 {
+		t.Fatalf("%d accounts, %v", len(accounts), err)
+	}
+	for _, a := range accounts {
+		if public := storeForms[a.Service].Shown; !a.Connected || a.SignedOut == public {
+			t.Errorf("%s: its form says it's no secret: %v; the backup has %+v", a.Service, public, a)
+		}
+	}
 }
 
 func TestStoreStates(t *testing.T) {
@@ -368,7 +438,7 @@ func TestStorePlainForm(t *testing.T) {
 	c.post(path, form("input", "s3cret-key"))
 	humble.err = storesync.ErrSignedOut
 	runJobs(t, r)
-	contains(t, "signed out", c.get(path), `role="alert">Humble signed you out<`)
+	contains(t, "signed out", c.get(path), `role="alert">You&#39;re signed out of Humble<`)
 }
 
 // A store's own words and links take the place of the plain ones.

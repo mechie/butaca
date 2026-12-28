@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/covers"
+	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/jobs"
@@ -192,6 +193,15 @@ func setup(t *testing.T) *world {
 	w.runner = &jobs.Runner{Queue: q, Handlers: w.Handlers(), Log: log}
 	w.u = w.user("alex@example.com")
 	return w
+}
+
+func (w *world) disconnect(userID int64, service string) {
+	w.t.Helper()
+	ended, err := w.Disconnect(w.t.Context(), userID, service)
+	w.ok(err)
+	if !ended {
+		w.t.Errorf("%s: the sign-in goes on", service)
+	}
 }
 
 func (w *world) user(login string) int64 {
@@ -421,7 +431,7 @@ func TestConnect(t *testing.T) {
 	if w.secret() != "two" || w.status("gog").State != Syncing {
 		t.Errorf("connected late: %q, %+v", w.secret(), w.status("gog"))
 	}
-	w.ok(w.Disconnect(ctx, w.u, "gog"))
+	w.disconnect(w.u, "gog")
 	if st := w.status("gog"); st.State != None || st.Name != "" || w.secret() != "" {
 		t.Errorf("disconnected %+v", st)
 	}
@@ -489,6 +499,112 @@ func TestFailures(t *testing.T) {
 	w.state("read again", OK)
 }
 
+// fakeEnder is a fakeAccount whose sign-ins can be ended.
+type fakeEnder struct {
+	fakeAccount
+	ended  []string
+	left   time.Duration // how long it was given
+	endErr error
+}
+
+func (f *fakeEnder) End(ctx context.Context, secret string) error {
+	if at, ok := ctx.Deadline(); ok {
+		f.left = time.Until(at)
+	}
+	f.ended = append(f.ended, secret)
+	return errors.Join(ctx.Err(), f.endErr)
+}
+
+func TestDisconnectEnds(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	epic := &fakeEnder{fakeAccount: fakeAccount{service: "epic"}}
+	w.Accounts = append(w.Accounts, epic)
+	ctx := t.Context()
+	w.disconnect(w.u, "epic")
+	if len(epic.ended) != 0 {
+		t.Errorf("ended %q, with none connected", epic.ended)
+	}
+
+	w.ok(w.Store.ConnectStore(ctx, w.u, "epic", "alex", "one"))
+	gone, leave := context.WithCancel(ctx)
+	epic.endErr = errors.New("no route")
+	if ended, err := w.Disconnect(gone, w.u, "epic"); ended || err != nil {
+		t.Errorf("a store that doesn't answer: %v, %v", ended, err)
+	}
+	if st := w.status("epic"); st.State != None {
+		t.Errorf("still there: %+v", st)
+	}
+	if !strings.Contains(w.log.String(), "no route") || strings.Contains(w.log.String(), "one") {
+		t.Errorf("logged %s", w.log)
+	}
+	if !slices.Equal(epic.ended, []string{"one"}) || epic.left <= 0 || epic.left > endLimit {
+		t.Errorf("ended %q in %v", epic.ended, epic.left)
+	}
+
+	// The database refuses: the account stays, and so does its sign-in.
+	epic.ended, epic.endErr = nil, nil
+	w.ok(w.Store.ConnectStore(ctx, w.u, "epic", "alex", "two"))
+	leave()
+	if _, err := w.Disconnect(gone, w.u, "epic"); err == nil || len(epic.ended) != 0 {
+		t.Errorf("not disconnected: %v, ended %q", err, epic.ended)
+	}
+	w.disconnect(w.u, "epic")
+	if !slices.Equal(epic.ended, []string{"two"}) {
+		t.Errorf("ended %q", epic.ended)
+	}
+
+	// Disconnected while it's read: what the store replaced the secret
+	// with is ended too.
+	epic.ended, epic.renews = nil, "four"
+	epic.meanwhile = func() { w.disconnect(w.u, "epic") }
+	w.ok(w.Connect(ctx, w.u, "epic", "alex:three"))
+	w.run()
+	if !slices.Equal(epic.ended, []string{"three", "four"}) || w.status("epic").State != None {
+		t.Errorf("ended %q, %+v", epic.ended, w.status("epic"))
+	}
+
+	// One that's kept isn't.
+	epic.ended, epic.meanwhile = nil, nil
+	w.ok(w.Connect(ctx, w.u, "epic", "alex:three"))
+	w.run()
+	if len(epic.ended) != 0 || w.status("epic").State != OK {
+		t.Errorf("ended %q, %+v", epic.ended, w.status("epic"))
+	}
+}
+
+// An account a restored backup signed out isn't read, and connects again.
+func TestRestoredAccount(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	ctx := t.Context()
+	epic := &fakeEnder{fakeAccount: fakeAccount{service: "epic", games: []Game{{ID: "1", Name: "Fog Lamp"}}}}
+	w.Accounts = append(w.Accounts, epic)
+	w.ok(w.Connect(ctx, w.u, "epic", "alex:one"))
+	w.run()
+	restore := func() {
+		_, err := w.Queue.DB.ExecContext(ctx, `UPDATE store_accounts SET secret = ?, signed_out_at = '2026-11-03T09:00:00Z'`, db.NoSignIn)
+		w.ok(err)
+	}
+	restore()
+	epic.secrets = nil
+	w.ok(w.SyncNow(ctx, w.u, "epic"))
+	w.run()
+	if st := w.status("epic"); len(epic.secrets) != 0 || st.State != SignedOut || st.Games != 1 || st.Name != "alex" {
+		t.Errorf("asked with %q, %+v", epic.secrets, st)
+	}
+	w.ok(w.Connect(ctx, w.u, "epic", "alex:two"))
+	w.run()
+	if st := w.status("epic"); !slices.Equal(epic.secrets, []string{"two"}) || st.State != OK || st.Games != 1 {
+		t.Errorf("asked with %q, %+v", epic.secrets, st)
+	}
+	restore()
+	// Its sign-in may go on, but Butaca no longer has it to end it with.
+	if ended, err := w.Disconnect(ctx, w.u, "epic"); ended || err != nil || len(epic.ended) != 0 || w.status("epic").State != None {
+		t.Errorf("ended: %v, %v, with %q; %+v", ended, err, epic.ended, w.status("epic"))
+	}
+}
+
 // What the user does while the store answers wins over the answer.
 func TestSyncMeanwhile(t *testing.T) {
 	t.Parallel()
@@ -500,9 +616,9 @@ func TestSyncMeanwhile(t *testing.T) {
 		secret string
 		state  State
 	}{
-		{"disconnected", func(w *world) error { return w.Disconnect(t.Context(), w.u, "gog") }, "", nil, "", None},
-		{"disconnected, then renewed", func(w *world) error { return w.Disconnect(t.Context(), w.u, "gog") }, "new", nil, "", None},
-		{"disconnected, then signed out", func(w *world) error { return w.Disconnect(t.Context(), w.u, "gog") }, "", ErrSignedOut, "", None},
+		{"disconnected", func(w *world) error { w.disconnect(w.u, "gog"); return nil }, "", nil, "", None},
+		{"disconnected, then renewed", func(w *world) error { w.disconnect(w.u, "gog"); return nil }, "new", nil, "", None},
+		{"disconnected, then signed out", func(w *world) error { w.disconnect(w.u, "gog"); return nil }, "", ErrSignedOut, "", None},
 		{"another account", func(w *world) error { return w.Store.ConnectStore(t.Context(), w.u, "gog", "sam", "sams") }, "", nil, "sams", OK},
 		{"another account, then renewed", func(w *world) error { return w.Store.ConnectStore(t.Context(), w.u, "gog", "sam", "sams") }, "new", nil, "sams", OK},
 		{"another account, then signed out", func(w *world) error { return w.Store.ConnectStore(t.Context(), w.u, "gog", "sam", "sams") }, "", ErrSignedOut, "sams", OK},
@@ -592,7 +708,7 @@ func TestImport(t *testing.T) {
 		t.Errorf("games %+v, %v", g, err)
 	}
 	w.ok(w.Schedule(ctx))
-	w.ok(w.Disconnect(ctx, w.u, "battlenet"))
+	w.disconnect(w.u, "battlenet")
 	if st := w.status("battlenet"); st.State != None || st.Games != 0 {
 		t.Errorf("removed %+v", st)
 	}
@@ -773,7 +889,7 @@ func TestUsers(t *testing.T) {
 	if !slices.Equal(w.gog.secrets, []string{"one", "two"}) {
 		t.Errorf("read with %q", w.gog.secrets)
 	}
-	w.ok(w.Disconnect(ctx, other, "gog"))
+	w.disconnect(other, "gog")
 	w.state("the other left", OK)
 }
 

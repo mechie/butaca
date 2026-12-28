@@ -222,15 +222,16 @@ var errNoStatfs = errors.New("free space unknown on this system")
 var freeSpace = freeBytes
 
 // Disk fails when the filesystem of any of dirs has less free than
-// minFree, or than twice the database's size: room for a snapshot of it
-// and for its write-ahead log to grow.
+// minFree, or than three times the database's size: on one disk, room
+// for a snapshot of it, the copy beside it that's made from, and its
+// write-ahead log to grow.
 func Disk(dbPath string, minFree uint64, dirs ...string) Check {
 	return Check{Name: "disk", Run: func(context.Context, time.Time) error {
 		need := minFree
 		if size, err := fileSize(dbPath); err != nil {
 			return err
-		} else if 2*size > need {
-			need = 2 * size
+		} else if 3*size > need {
+			need = 3 * size
 		}
 		for _, dir := range dirs {
 			free, err := freeSpace(dir)

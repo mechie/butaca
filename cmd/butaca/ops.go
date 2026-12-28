@@ -101,8 +101,9 @@ func restore(ctx context.Context, cfg config, args []string, stdout, stderr io.W
 Verifies SNAPSHOT (a path, or a file name in the backup folder) and makes it
 the live database. The current database and its companion files are moved
 into a replaced-<time> folder in the data folder, not deleted. Remote MCP
-sign-in codes in SNAPSHOT expire at once. Stop the app first: it refuses
-while the database is in use, or too damaged to tell, unless given -force.
+sign-in codes in SNAPSHOT expire at once, and Epic Games and itch.io need
+connecting again. Stop the app first: it refuses while the database is in
+use, or too damaged to tell, unless given -force.
 `)
 	}
 	force := fs.Bool("force", false, "restore without checking that the database isn't in use")

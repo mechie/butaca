@@ -33,13 +33,18 @@ func SnapshotName(t time.Time) string {
 // Snapshot writes a consistent copy of db into dir with VACUUM INTO, checks
 // it, and only then gives it its final name, so a file named
 // butaca-*.sqlite3 is always a complete, verified snapshot. The copy is in
-// rollback-journal mode and opens with a stock sqlite3 shell.
+// rollback-journal mode and opens with a stock sqlite3 shell. It lacks what
+// users sign in to stores with (signOutStores), which never reaches dir.
 //
 // Names are to the second. If now's is taken (an import's snapshot, then
 // its rollback's, within a second), the next free second's is used: an
 // existing snapshot is never overwritten, and a later one still sorts
 // after it.
 func Snapshot(ctx context.Context, db *sql.DB, dir string, now time.Time) (string, error) {
+	live, err := fileOf(ctx, db)
+	if err != nil {
+		return "", err
+	}
 	var final, tmp string
 	for tries := 0; final == ""; tries++ {
 		if tries > 60 {
@@ -50,9 +55,9 @@ func Snapshot(ctx context.Context, db *sql.DB, dir string, now time.Time) (strin
 			return "", err
 		}
 	}
-	if _, err := db.ExecContext(ctx, `VACUUM INTO ?`, tmp); err != nil {
+	if err := copySignedOut(ctx, db, live, tmp, now); err != nil {
 		os.Remove(tmp)
-		return "", fmt.Errorf("vacuum into %s: %w", tmp, err)
+		return "", err
 	}
 	if err := Verify(ctx, tmp); err != nil {
 		os.Remove(tmp)

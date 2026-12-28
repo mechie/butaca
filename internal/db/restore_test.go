@@ -204,7 +204,7 @@ func TestRestoreLeavesOthersCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	live.Close()
-	other, err := copyBeside(t.Context(), snap, path)
+	other, err := copyBeside(t.Context(), snap, path, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +268,7 @@ func TestSwapLooksAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustExec(t, live, `INSERT INTO t VALUES ('since')`) // in the -wal
-	tmp, err := copyBeside(t.Context(), snap, path)
+	tmp, err := copyBeside(t.Context(), snap, path, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

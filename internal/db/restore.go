@@ -24,7 +24,8 @@ var ErrInUse = errors.New("the database is in use: stop the app first")
 // ErrInUse while another connection has the database open, and when it
 // can't tell because the database doesn't open; force skips that check.
 // Remote MCP's sign-in codes in the snapshot expire at once: one exchanged
-// since would work again.
+// since would work again. A snapshot from before they left out the sign-ins
+// at stores loses them here.
 func Restore(ctx context.Context, snapshot, dbPath string, force bool, now time.Time) (string, error) {
 	// SQLite keeps a database's companions beside the file, not a link to it.
 	if real, err := filepath.EvalSymlinks(dbPath); err == nil {
@@ -40,7 +41,7 @@ func Restore(ctx context.Context, snapshot, dbPath string, force bool, now time.
 			return "", err
 		}
 	}
-	tmp, err := copyBeside(ctx, snapshot, dbPath)
+	tmp, err := copyBeside(ctx, snapshot, dbPath, now)
 	if err != nil {
 		return "", err
 	}
@@ -218,17 +219,18 @@ func expireCodes(ctx context.Context, path string, now time.Time) error {
 		return err
 	}
 	defer d.Close()
-	var has int
-	if err := d.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = 'oauth_codes'`).Scan(&has); err != nil || has == 0 {
+	has, err := hasTable(ctx, d, "oauth_codes")
+	if err != nil || !has {
 		return err
 	}
 	_, err = d.ExecContext(ctx, `UPDATE oauth_codes SET expires_at = min(expires_at, ?)`, Time(now))
 	return err
 }
 
-// copyBeside copies the database at src, with what its -wal holds, into a
-// file of its own next to path, and returns its name.
-func copyBeside(ctx context.Context, src, path string) (string, error) {
+// copyBeside copies the database at src, with what its -wal holds but not
+// the sign-ins at stores, into a file of its own next to path, and returns
+// its name.
+func copyBeside(ctx context.Context, src, path string, now time.Time) (string, error) {
 	in, err := driver.Open(dsn(src, "mode=ro"))
 	if err != nil {
 		return "", err
@@ -239,7 +241,7 @@ func copyBeside(ctx context.Context, src, path string) (string, error) {
 		return "", err
 	}
 	if err = out.Close(); err == nil {
-		_, err = in.ExecContext(ctx, `VACUUM INTO ?`, out.Name())
+		err = copySignedOut(ctx, in, path, out.Name(), now)
 	}
 	if err != nil {
 		os.Remove(out.Name())

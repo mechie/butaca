@@ -82,6 +82,43 @@ Two things are shared:
 `butaca sql` and local `butaca mcp` read the whole database file. They
 are for whoever runs the server.
 
+## Sign-ins at stores
+
+Connecting a store saves what its sync signs in with in the database
+(`store_accounts.secret`), unencrypted:
+
+| Store | What is saved | What it can do |
+| --- | --- | --- |
+| Epic Games | a refresh token, good for a year | whatever Epic's launcher can on the account |
+| itch.io | a token that doesn't expire | read the profile and the games owned |
+| GOG | the name of a public profile | nothing, it's no secret |
+| Battle.net | nothing, its games are brought by hand | |
+
+- It's never shown, logged or exported, and `butaca sql` and assistants
+  are refused the column. Whoever can read the live database's file can
+  read it.
+- Snapshots leave out Epic's and itch.io's, so a restored library shows
+  both as signed out until they're connected again. Restoring a snapshot
+  from v0.7.0 or before drops what it holds.
+- Disconnect deletes it and tells the store to stop taking it, and says
+  so when it may still work there. Epic can only be asked to end a
+  session. Whether that ends the saved token too isn't known, so Butaca
+  tries it once more.
+
+What can still hold one that works: snapshots taken by v0.7.0 or before,
+copies of them elsewhere, the `replaced-*` folders a restore leaves beside
+the database, a `butaca.db.*.snapshot.tmp` that a crash left there (the
+first snapshot a day later removes it), and the live database's file, until
+SQLite reuses the space of what Disconnect deleted. A restore ends nothing
+at the stores.
+
+- **Epic Games:** each sync replaces the token, but the old one keeps
+  working. Signing out of all devices in the account settings there should
+  end them all, though nobody has tested it with Butaca's.
+- **itch.io:** there's one token, however often it's connected. Disconnect
+  revokes it, and so can you in its
+  [API keys settings](https://itch.io/user/settings/api-keys).
+
 ## Logs
 
 Logs record the login, method, path and status, and never other
