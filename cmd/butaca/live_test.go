@@ -648,4 +648,6 @@ func TestLiveEpicLibrary(t *testing.T) {
 	if !slices.ContainsFunc(games, func(g storesync.Game) bool { return len(g.IGDBUIDs) > 0 }) {
 		t.Error("no game has an offer")
 	}
+	wishes, err := api.Wishes(t.Context(), token, func(string) error { return nil })
+	liveWishes(t, wishes, err)
 }

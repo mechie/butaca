@@ -612,6 +612,13 @@ in the database and so in its backups.
   Of IGDB's 11,454 Epic rows, 1,419 have a dashed ID of another kind, though
   most of those games have an offer's too (2026-12-26).
 - **Covers**: portraits on `cdn1.epicgames.com`, for games IGDB hasn't.
+- **Wishlist**: `POST https://store.epicgames.com/graphql`, the store's own,
+  with the access token as its `EPIC_EG1` cookie (seen; without it, HTTP
+  200 with `errors`). `Wishlist{wishlistItems{elements{…}}}` has every game
+  in one answer, with no pages (seen, on a short one), each with when it
+  was added and its offer, whose ID is IGDB's `uid`. A game that isn't out has a
+  date to come or `prePurchase`, and years from 2090 stand for no date
+  (guessed).
 
 ## Battle.net
 

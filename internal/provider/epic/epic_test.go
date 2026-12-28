@@ -47,6 +47,8 @@ const (
 	playtimePath = "/library/api/public/playtime/account/" + account + "/all"
 )
 
+const wishesPath = "/graphql"
+
 func offersPath(ns string) string { return "/catalog/api/shared/namespace/" + ns + "/offers" }
 
 func (f *fakeEpic) file(name string) []byte {
@@ -71,6 +73,10 @@ func (f *fakeEpic) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
 			fmt.Fprintf(w, `{"errorCode":%q,"errorMessage":"Sorry the token '%s' is invalid"}`, f.refusal, r.PostForm.Get("refresh_token"))
 			return
+		}
+	} else if r.URL.Path == wishesPath {
+		if c, err := r.Cookie("EPIC_EG1"); err != nil || c.Value != access || r.Header.Get("Authorization") != "" {
+			f.t.Errorf("the wishlist asked for with %v, %v", r.Cookies(), err)
 		}
 	} else if got := r.Header.Get("Authorization"); got != "bearer "+access {
 		f.t.Errorf("%s asked as %q", r.URL.Path, got)
@@ -143,7 +149,7 @@ func fake(t *testing.T) (*fakeEpic, *API) {
 		return c
 	}
 	a := New(client("epic-account"), client("epic"))
-	a.AccountBase, a.LibraryBase, a.CatalogBase = srv.URL, srv.URL, srv.URL
+	a.AccountBase, a.LibraryBase, a.CatalogBase, a.StoreBase = srv.URL, srv.URL, srv.URL, srv.URL
 	return f, a
 }
 

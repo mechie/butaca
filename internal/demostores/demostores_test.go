@@ -65,7 +65,7 @@ func TestWished(t *testing.T) {
 	}
 	accounts, _ := Connectors()
 	for _, a := range accounts {
-		if w, ok := a.(storesync.Wisher); ok != (a.Service() == "gog") {
+		if w, ok := a.(storesync.Wisher); ok != (a.Service() == "gog" || a.Service() == "epic") {
 			t.Errorf("%s has a wishlist: %v", a.Service(), ok)
 		} else if ok {
 			if l, err := w.Wishes(t.Context(), Secret, nil); err != nil || len(l) == 0 {

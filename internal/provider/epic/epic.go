@@ -1,7 +1,8 @@
 // Package epic reads the library of an Epic Games account, as Epic's own
 // launcher does: Epic has no public API for it, so none of this is
 // documented by Epic (docs/research/providers.md). It's what Legendary,
-// Heroic and Playnite call, plus two of the launcher's own requests.
+// Heroic and Playnite call, plus two of the launcher's own requests, and
+// the store's for the wishlist.
 //
 // The secret is a refresh token. It lasts a year and each sync replaces
 // it, so an account synced daily stays signed in.
@@ -52,13 +53,16 @@ type API struct {
 	Auth   *provider.Client
 	Client *provider.Client // the library's and the catalog's
 
-	AccountBase, LibraryBase, CatalogBase string
+	AccountBase, LibraryBase, CatalogBase, StoreBase string
 
 	granting chan struct{} // held during a grant, which refusal belongs to
 	refusal  string
 }
 
-var _ storesync.Typed = (*API)(nil)
+var (
+	_ storesync.Typed  = (*API)(nil)
+	_ storesync.Wisher = (*API)(nil)
+)
 
 // New returns a client for Epic's launcher services. client needs a cache,
 // or every sync asks for every game's offers again.
@@ -68,6 +72,7 @@ func New(auth, client *provider.Client) *API {
 		AccountBase: "https://account-public-service-prod03.ol.epicgames.com",
 		LibraryBase: "https://library-service.live.use1a.on.epicgames.com",
 		CatalogBase: "https://catalog-public-service-prod06.ol.epicgames.com",
+		StoreBase:   "https://store.epicgames.com",
 		granting:    make(chan struct{}, 1),
 	}
 	auth.OnResponse = func(_ int, h http.Header) { a.refusal = h.Get("X-Epic-Error-Name") }
