@@ -36,8 +36,8 @@ const CodeURL = "https://www.epicgames.com/id/api/redirect?clientId=" + clientID
 
 var SignInURL = "https://www.epicgames.com/id/login?redirectUrl=" + url.QueryEscape(CodeURL)
 
-// CoverHost serves the catalog's pictures.
-const CoverHost = "cdn1.epicgames.com"
+// CoverHosts serve the catalog's pictures.
+var CoverHosts = []string{"cdn1.epicgames.com", "cdn2.unrealengine.com"}
 
 // AuthLimits is Butaca's budget for Epic's account service (one request a
 // sync), and Limits for its library and catalog.

@@ -840,8 +840,10 @@ func TestBigLibrary(t *testing.T) {
 }
 
 func TestCover(t *testing.T) {
-	if !slices.Contains(registry.StoreCoverHosts, CoverHost) {
-		t.Error("covers can't be downloaded: registry.StoreCoverHosts lacks the host")
+	for _, host := range CoverHosts {
+		if !slices.Contains(registry.StoreCoverHosts, host) {
+			t.Errorf("covers can't be downloaded: registry.StoreCoverHosts lacks %s", host)
+		}
 	}
 	for in, want := range map[string]string{
 		`[{"type":"DieselGameBox","url":"https://cdn1.epicgames.com/wide"}]`:                                                                        "",

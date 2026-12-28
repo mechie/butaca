@@ -33,6 +33,12 @@ func TestWishes(t *testing.T) {
 		offered("o6", `{"title":"Salt Ferry","offerType":"BUNDLE","effectiveDate":"2027-01-05T00:00:00.000Z","prePurchase":false}`),
 		offered("o7", `{"title":"Tin Owl","offerType":"BASE_GAME"}`),
 		offered("o8", `{"title":"Tin Owl: Feathers","offerType":"ADD_ON"}`),
+		offered("o11", `{"title":"Owl Parts Bundle","offerType":"BUNDLE","categories":[{"path":"addons"},{"path":"addons/bundle"}]}`),
+		offered("o12", `{"title":"Reed Harbour","offerType":"BASE_GAME","releaseDate":"2027-03-31T15:00:00.000Z","effectiveDate":"2099-01-01T00:00:00.000Z"}`),
+		offered("o13", `{"title":"Slate Run","offerType":"BASE_GAME","releaseDate":"2027-03-30T15:00:00.000Z","effectiveDate":"2099-01-01T00:00:00.000Z"}`),
+		offered("o14", `{"title":"Tide Post","offerType":"BASE_GAME","releaseDate":"2027-03-31T15:00:00.000Z","effectiveDate":"2026-11-01T00:00:00.000Z","prePurchase":true}`),
+		offered("o15", `{"title":"Umber","offerType":"EDITION","pcReleaseDate":"2024-05-06T00:00:00.000Z","effectiveDate":"2027-02-03T00:00:00.000Z","keyImages":[{"type":"OfferImageTall","url":"https://cdn2.unrealengine.com/u.jpg"}]}`),
+		offered("o16", `{"title":"Vane","offerType":"BASE_GAME","releaseDate":"2026-06-30T00:00:00.000Z","effectiveDate":"2099-01-01T00:00:00.000Z"}`),
 		offered("o9", `null`), offered("o10", `{"title":" "}`))
 	var saved []string
 	got, err := a.Wishes(t.Context(), refresh, func(s string) error { saved = append(saved, s); return nil })
@@ -51,7 +57,8 @@ func TestWishes(t *testing.T) {
 		lines = append(lines, fmt.Sprintf("%s %s %v %s %s", w.ID, w.Name, w.Coming, date, w.CoverURL))
 	}
 	want := []string{"o1 Lantern Keep false 2021-05-06 https://cdn1.epicgames.com/t.jpg", "o2 Moss Circuit true 2027-03-04 ", "o3 Fog Lamp true  ", "o4 Kite Season true 2027-02-01 ",
-		"o5 Dune Post true 2026-12-01 ", "o6 Salt Ferry true 2027-01-05 ", "o7 Tin Owl false  "}
+		"o5 Dune Post true 2026-12-01 ", "o6 Salt Ferry true 2027-01-05 ", "o7 Tin Owl false  ",
+		"o12 Reed Harbour true  ", "o13 Slate Run true 2027-03-30 ", "o14 Tide Post true 2027-03-31 ", "o15 Umber true 2027-02-03 https://cdn2.unrealengine.com/u.jpg", "o16 Vane true  "}
 	if !slices.Equal(lines, want) {
 		t.Errorf("wishes\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
 	}

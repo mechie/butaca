@@ -615,10 +615,13 @@ in the database and so in its backups.
 - **Wishlist**: `POST https://store.epicgames.com/graphql`, the store's own,
   with the access token as its `EPIC_EG1` cookie (seen; without it, HTTP
   200 with `errors`). `Wishlist{wishlistItems{elements{…}}}` has every game
-  in one answer, with no pages (seen, on a short one), each with when it
-  was added and its offer, whose ID is IGDB's `uid`. A game that isn't out has a
-  date to come or `prePurchase`, and years from 2090 stand for no date
-  (guessed).
+  in one answer, with no pages (seen, of 32), each with when it was added
+  and its offer, whose ID is IGDB's `uid`. `effectiveDate` is when it's on
+  sale from, 2099 for no day known; `releaseDate` is then the last day of
+  the quarter or year announced, or 2099 too (seen). A pre-order is on sale
+  already, with `prePurchase` (seen). Add-ons are `DLC`, and a `BUNDLE` of
+  them is told by its categories (seen). Editions' covers are on
+  `cdn2.unrealengine.com` (seen).
 
 ## Battle.net
 

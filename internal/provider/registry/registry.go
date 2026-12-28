@@ -36,6 +36,7 @@ var StoreCoverHosts = []string{
 	"img.itch.zone",
 	"images.gog-statics.com",
 	"cdn1.epicgames.com",
+	"cdn2.unrealengine.com",
 }
 
 // Lookup returns the provider with the ID, or the zero Info.
