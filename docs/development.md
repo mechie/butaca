@@ -340,12 +340,14 @@ and the Dockerfile sets it from its `VERSION` build argument
 | `internal/pid` | the opaque row IDs in URLs |
 | `internal/antennapod` | reading AntennaPod backups |
 | `internal/steamsync` | the Steam sync |
+| `internal/storesync` | the libraries on other stores: the connectors' contract, the sync, matching to IGDB |
 | `internal/sharelink` | what a shared link points at |
 | `internal/export` | one user's data as JSON or CSV |
 | `internal/mcp` | the MCP server's read tools (the write tools are in `internal/web`) |
 | `internal/wrapbg` | Wrapped's cards: their layout and cut-paper art |
 | `internal/storycard` | draws a Wrapped card as a picture, and measures its words |
 | `internal/demo` | the sample library |
+| `internal/demostores` | its accounts at game stores, and connectors that answer for them without calling the stores |
 | `internal/demosite` | the demo site's app: the library in memory, cookies kept for the worker |
 | `kit/markdown` | the Markdown subset notes are shown in |
 | `kit/mcp` | the MCP protocol, over stdio and HTTP |

@@ -1,0 +1,70 @@
+// Package storesync keeps the games a user owns on stores other than Steam
+// (which has its own, internal/steamsync): each store is an Account that
+// can be asked again, or a File the user brings.
+package storesync
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+var (
+	// ErrInput: what the user typed or brought isn't what the store needs.
+	ErrInput = errors.New("not what the store needs")
+	// ErrSignedOut: the store no longer takes the saved credentials, and
+	// only the user can give new ones.
+	ErrSignedOut = errors.New("signed out of the store")
+	// ErrPrivate: the account hides its games.
+	ErrPrivate = errors.New("the account's games are private")
+)
+
+// Game is one game an account owns.
+type Game struct {
+	ID         string // the store's own, stable between syncs
+	Name       string
+	Minutes    int64     // lifetime playtime; 0: none, or the store doesn't say
+	LastPlayed time.Time // zero: never, or the store doesn't say
+	// IGDBUIDs are what IGDB's external_games may know it by at this
+	// store, best first; empty: matched by name alone.
+	IGDBUIDs []string
+	// IGDBID is the IGDB game, for a connector that knows it; 0: looked up.
+	IGDBID int64
+	// CoverURL is the store's own cover, for when IGDB has none; "": none.
+	// Its host is listed in registry.StoreCoverHosts.
+	CoverURL string
+	// Bundled: owned as part of a bundle, and never claimed on its own. It
+	// counts as owned for a game in the library, but isn't offered as one
+	// to add. A game listed both ways isn't bundled.
+	Bundled bool
+}
+
+// Credentials are a signed-in account. Secret is the connector's own to
+// read; it's never logged, exported or shown.
+type Credentials struct {
+	Name   string // shown in Settings
+	Secret string
+}
+
+// Account is a store whose library can be read again without the user.
+type Account interface {
+	Service() string // a key of store.Services
+	// Connect turns what the user typed or pasted into credentials,
+	// checking them with the store. ErrInput: they aren't, or the store
+	// refused them. Any other error: the store isn't answering.
+	Connect(ctx context.Context, input string) (Credentials, error)
+	// Games lists everything the account owns: the whole list, or an
+	// error. A store that replaces its secret on use calls renewed with the
+	// new one before going on, and stops if that fails.
+	Games(ctx context.Context, secret string, renewed func(secret string) error) ([]Game, error)
+}
+
+// File is a store whose library the user brings, as text pasted or a file.
+// What it brings adds to what was brought before, or updates it: a file may
+// be one page of several, so a game missing from it says nothing.
+// Disconnecting is what clears them, and the user can untick any in Owned on.
+type File interface {
+	Service() string
+	// Read lists the games in data. ErrInput: it isn't the store's.
+	Read(data []byte) ([]Game, error)
+}

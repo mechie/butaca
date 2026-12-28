@@ -33,6 +33,7 @@ import (
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/demo"
+	"github.com/mechie/butaca/internal/demostores"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/pid"
@@ -41,6 +42,7 @@ import (
 	"github.com/mechie/butaca/internal/provider/registry"
 	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/storesync"
 	"github.com/mechie/butaca/internal/web"
 )
 
@@ -118,6 +120,7 @@ func nameByContent(ctx context.Context, d *sql.DB, dir string) error {
 			`UPDATE people SET photo_path = ? WHERE photo_path = ?`,
 			`UPDATE steam_games SET cover_path = ? WHERE cover_path = ?`,
 			`UPDATE steam_wishlist SET cover_path = ? WHERE cover_path = ?`,
+			`UPDATE store_games SET cover_path = ? WHERE cover_path = ?`,
 			`UPDATE steam_achievements SET icon_path = ? WHERE icon_path = ?`,
 		} {
 			if _, err := d.ExecContext(ctx, q, name+".jpg", old+".jpg"); err != nil {
@@ -229,9 +232,12 @@ func withProviders(cfg *web.Config) *jobs.Runner {
 	}
 	matcher := &match.Matcher{Store: &store.Store{DB: cfg.DB}, Shared: shared, Queue: queue, Sources: cfg.Sources,
 		Refresh: refresher, Log: cfg.Log}
+	stores := &storesync.Syncer{Store: matcher.Store, Shared: shared, Queue: queue, Log: cfg.Log}
+	stores.Accounts, stores.Files = demostores.Connectors()
 	handlers := refresher.Handlers()
 	maps.Copy(handlers, matcher.Handlers())
-	cfg.Refresh, cfg.Matcher = refresher, matcher
+	maps.Copy(handlers, stores.Handlers())
+	cfg.Refresh, cfg.Matcher, cfg.Stores = refresher, matcher, stores
 	return &jobs.Runner{Queue: queue, Handlers: handlers, Log: cfg.Log}
 }
 

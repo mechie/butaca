@@ -116,10 +116,11 @@ view. In an element with an id, after the list. dict: a growth. */}}
 {{end}}{{end}}
 
 {{/* A long list's search, on the server, redrawing Live (ids) as it's
-typed. dict: Action, Q, Label, Live; Show (the inbox tab). */}}
+typed. dict: Action, Q, Label, Live; Show (the inbox tab), Store. */}}
 {{define "list_search"}}
 <form method="get" action="{{.Action}}" class="list-search" role="search">
   {{with .Show}}<input type="hidden" name="show" value="{{.}}">{{end}}
+  {{with .Store}}<input type="hidden" name="store" value="{{.}}">{{end}}
   <label class="search">{{icon "search"}}
     <input type="search" name="q" value="{{.Q}}" placeholder="{{.Label}}" aria-label="{{.Label}}" enterkeyhint="search" data-live="{{.Live}}"></label>
 </form>

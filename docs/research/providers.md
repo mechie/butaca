@@ -172,6 +172,24 @@ links, no API use. Beyond that:
   missing. A search returns several same-name games (Hades 2020 vs 1995),
   so candidates are ranked by year, platform and popularity. A game can have several Steam apps (editions, re-releases), so
   several apps may map to one IGDB game.
+- Other stores' games map the same way, by `external_game_source` GOG 5,
+  Epic 26 and itch.io 30 (Battle.net has none), 250 IDs a request, as an ID
+  can have several rows; how many of each store's IGDB has isn't measured.
+  The `uid`s are GOG's product IDs, itch.io's game IDs and Epic's *offer*
+  IDs (32 hex digits, older ones a dashed UUID), which aren't the IDs a
+  library has.
+  Those left are looked up by title, 50 a request: `where slug = (…) |
+  name ~ "…" | …`. `=` on a name minds the case and doesn't find names with
+  quotes in them; `~` without `*` is the whole name in any case. Slugs keep
+  the numerals as written (`baldurs-gate-iii`), so both are asked for; of
+  same-named games all but one end in `--1`, `--2`… (past 20 for common
+  words). A run asks about 500 games (some 14 requests); one IGDB didn't
+  know is asked about again after a month. `/game_types` lists the
+  `game_type`s: 0 main, 1 DLC, 2 expansion, 3 bundle, 4 standalone
+  expansion, 5 mod, 6 episode, 7 season, 8 remake, 9 remaster, 10 expanded
+  game, 11 port, 12 fork, 13 pack, 14 update. A port's `parent_game` is the
+  game, and `version_parent` the one an edition is of (some big editions
+  have none, and are games of their own).
 - `first_release_date` is always a day (Unix seconds, UTC): for a game
   announced for a month, quarter or year, its last one. The
   `release_dates` with that same `date` say which, by `date_format`: 0 a

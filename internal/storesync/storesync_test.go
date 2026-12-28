@@ -1,0 +1,752 @@
+package storesync
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"image/png"
+	"io"
+	"log/slog"
+	"maps"
+	"net/http"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mechie/butaca/internal/covers"
+	"github.com/mechie/butaca/internal/db/dbtest"
+	"github.com/mechie/butaca/internal/jobs"
+	"github.com/mechie/butaca/internal/provider/igdb"
+	"github.com/mechie/butaca/internal/store"
+)
+
+const imageBase = "https://images.igdb.com/igdb/image/upload/t_cover_big_2x/"
+
+// IGDB's image host, answered in this process: good.jpg is a picture,
+// bad.jpg isn't one, down.jpg fails, moved.jpg is a picture once whileMoved
+// has run, and anything else is missing.
+func init() { http.DefaultTransport = imageHost{next: http.DefaultTransport} }
+
+type imageHost struct{ next http.RoundTripper }
+
+var whileMoved func() // TestCover's alone
+
+func (h imageHost) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Host != "images.igdb.com" {
+		return h.next.RoundTrip(r)
+	}
+	res := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Request: r, Body: http.NoBody}
+	name := filepath.Base(r.URL.Path)
+	if name == "moved.jpg" {
+		whileMoved()
+	}
+	switch name {
+	case "down.jpg":
+		res.StatusCode = http.StatusForbidden
+	case "good.jpg", "moved.jpg":
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 264, 352))); err != nil {
+			return nil, err
+		}
+		res.Body = io.NopCloser(&buf)
+	case "bad.jpg":
+		res.Body = io.NopCloser(strings.NewReader("not a picture"))
+	default:
+		res.StatusCode = http.StatusNotFound
+	}
+	return res, nil
+}
+
+type fakeAccount struct {
+	service   string
+	games     []Game
+	err       error
+	renews    string // the secret it's replaced with on use
+	secrets   []string
+	limit     time.Duration // how long it was given
+	meanwhile func()        // while the store lists the games
+}
+
+func (f *fakeAccount) Service() string { return f.service }
+
+func (f *fakeAccount) Connect(_ context.Context, input string) (Credentials, error) {
+	switch input {
+	case "bad":
+		return Credentials{}, fmt.Errorf("reading it: %w", ErrInput)
+	case "down":
+		return Credentials{}, errors.New("no route")
+	case "nothing":
+		return Credentials{}, nil
+	}
+	name, secret, _ := strings.Cut(input, ":")
+	return Credentials{Name: name, Secret: secret}, nil
+}
+
+func (f *fakeAccount) Games(ctx context.Context, secret string, renewed func(string) error) ([]Game, error) {
+	if at, ok := ctx.Deadline(); ok {
+		f.limit = time.Until(at)
+	}
+	f.secrets = append(f.secrets, secret)
+	if f.meanwhile != nil {
+		f.meanwhile()
+	}
+	if f.renews != "" {
+		if err := renewed(f.renews); err != nil {
+			return nil, err
+		}
+	}
+	return f.games, f.err
+}
+
+type fakeFile struct{}
+
+func (fakeFile) Service() string { return "battlenet" }
+
+func (fakeFile) Read(data []byte) ([]Game, error) {
+	if string(data) == "bad" {
+		return nil, ErrInput
+	}
+	var out []Game
+	for _, id := range strings.Fields(string(data)) {
+		out = append(out, Game{ID: id, Name: "Game " + id, IGDBID: 7100})
+	}
+	return out, nil
+}
+
+type fakeIGDB struct {
+	byUID   map[string]igdb.StoreGame
+	byTitle map[string]igdb.StoreGame
+	asked   []string
+	err     error
+}
+
+func (f *fakeIGDB) StoreGames(_ context.Context, source int, uids []string) (map[string]igdb.StoreGame, error) {
+	f.asked = append(f.asked, fmt.Sprintf("%d: %s", source, strings.Join(uids, ",")))
+	return f.byUID, f.err
+}
+
+func (f *fakeIGDB) GamesByTitle(_ context.Context, titles []string, source int) (map[string]igdb.StoreGame, error) {
+	if len(titles) > 5 {
+		titles = titles[:1]
+	}
+	f.asked = append(f.asked, fmt.Sprintf("titles at %d: %s", source, strings.Join(titles, ",")))
+	return f.byTitle, f.err
+}
+
+func (f *fakeIGDB) Covers(_ context.Context, ids []int64) (map[int64]igdb.StoreGame, error) {
+	f.asked = append(f.asked, fmt.Sprint("covers ", ids))
+	return map[int64]igdb.StoreGame{7100: {ID: 7100, CoverURL: imageBase + "good.jpg"}}, f.err
+}
+
+type world struct {
+	*Syncer
+	t         *testing.T
+	gog, itch *fakeAccount
+	igdb      *fakeIGDB
+	runner    *jobs.Runner
+	log       *bytes.Buffer
+	u         int64
+	clock     time.Time
+}
+
+func setup(t *testing.T) *world {
+	t.Helper()
+	d := dbtest.Migrated(t)
+	w := &world{t: t, gog: &fakeAccount{service: "gog"}, itch: &fakeAccount{service: "itch"}, igdb: &fakeIGDB{}, log: &bytes.Buffer{},
+		clock: time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC)}
+	now := func() time.Time { return w.clock }
+	log := slog.New(slog.NewTextHandler(w.log, nil))
+	q := &jobs.Queue{DB: d, Now: now}
+	w.Syncer = &Syncer{Store: &store.Store{DB: d}, Shared: &store.Shared{DB: d}, Queue: q, Accounts: []Account{w.gog, w.itch}, Files: []File{fakeFile{}},
+		IGDB: w.igdb, Covers: covers.New(t.TempDir(), "test", log), Log: log, Now: now}
+	w.runner = &jobs.Runner{Queue: q, Handlers: w.Handlers(), Log: log}
+	w.u = w.user("alex@example.com")
+	return w
+}
+
+func (w *world) user(login string) int64 {
+	w.t.Helper()
+	u, err := w.Shared.EnsureUser(w.t.Context(), login, "")
+	w.ok(err)
+	return u.ID
+}
+
+func (w *world) ok(err error) {
+	w.t.Helper()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// run runs what's due now.
+func (w *world) run() {
+	w.t.Helper()
+	for {
+		ran, err := w.runner.RunOne(w.t.Context())
+		w.ok(err)
+		if !ran {
+			return
+		}
+	}
+}
+
+func (w *world) status(service string) Status {
+	w.t.Helper()
+	list, err := w.Statuses(w.t.Context(), w.u)
+	w.ok(err)
+	i := slices.IndexFunc(list, func(s Status) bool { return s.Service == service })
+	if i < 0 {
+		w.t.Fatalf("no status for %s in %+v", service, list)
+	}
+	return list[i]
+}
+
+func (w *world) state(what string, want State) {
+	w.t.Helper()
+	if got := w.status("gog").State; got != want {
+		w.t.Errorf("%s: %s, want %s", what, got, want)
+	}
+}
+
+func (w *world) secret() string {
+	secret, _ := w.Store.StoreSecret(w.t.Context(), w.u, "gog")
+	return secret
+}
+
+func TestSync(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	ctx := t.Context()
+	if l, err := w.Statuses(ctx, w.u); err != nil || len(l) != 3 || l[0] != (Status{Service: "gog", State: None}) || l[1].Service != "itch" || l[2].Service != "battlenet" {
+		t.Errorf("statuses %+v, %v", l, err)
+	}
+	played := w.clock.Add(-48 * time.Hour)
+	w.gog.games = []Game{{ID: "1", Name: "Fog Lamp", Minutes: 90, LastPlayed: played, IGDBUIDs: []string{"u1", "u2"}}, {ID: "2", Name: "Moss Circuit", IGDBUIDs: []string{"u3"}},
+		{ID: "3", Name: "Kite Season", IGDBID: 7100}, {ID: "4", Name: "Dune Post"}}
+	w.igdb.byUID = map[string]igdb.StoreGame{"u2": {ID: 7001, CoverURL: imageBase + "good.jpg"}}
+	w.igdb.byTitle = map[string]igdb.StoreGame{"Moss Circuit": {ID: 7002, CoverURL: imageBase + "bad.jpg"}}
+	w.ok(w.Connect(ctx, w.u, "gog", "alex:one"))
+	w.state("just connected", Syncing)
+	w.run()
+	if st := w.status("gog"); st.State != OK || !st.Account || st.Name != "alex" || !st.Synced.Equal(w.clock) || st.StoreCounts != (store.StoreCounts{Games: 4, Untracked: 4}) {
+		t.Errorf("status %+v", st)
+	}
+	if want := []string{"covers [7100]", "5: u1,u2,u3", "titles at 5: Dune Post,Moss Circuit"}; !slices.Equal(w.igdb.asked, want) {
+		t.Errorf("asked %q, want %q", w.igdb.asked, want)
+	}
+	if w.gog.limit.Round(time.Minute) != 30*time.Minute {
+		t.Errorf("the store had %s to answer", w.gog.limit)
+	}
+	if !strings.Contains(w.log.String(), "asked=4 matched=3") {
+		t.Errorf("logged %s", w.log)
+	}
+	w.clock = w.clock.Add(time.Minute)
+	w.run() // the covers, spread out
+	games, err := w.Store.UntrackedGames(ctx, w.u, "gog")
+	w.ok(err)
+	got := map[string]int64{}
+	for _, g := range games {
+		got[g.Name] = g.IGDBID
+		if (g.Cover != "") != (g.Name == "Fog Lamp" || g.Name == "Kite Season") {
+			t.Errorf("%s has cover %q", g.Name, g.Cover)
+		}
+	}
+	if !maps.Equal(got, map[string]int64{"Fog Lamp": 7001, "Moss Circuit": 7002, "Kite Season": 7100, "Dune Post": 0}) {
+		t.Errorf("matched %v", got)
+	}
+	if g := games[0]; g.Name != "Fog Lamp" || g.Minutes != 90 || !g.LastPlayed.Equal(played) {
+		t.Errorf("first %+v", g)
+	}
+
+	// Not again the same day; the next, and IGDB only about what's new.
+	w.ok(w.Schedule(ctx))
+	w.clock = w.clock.Add(spread)
+	w.run()
+	if len(w.gog.secrets) != 1 {
+		t.Errorf("read %d times in a day", len(w.gog.secrets))
+	}
+	w.igdb.asked = nil
+	w.log.Reset()
+	w.gog.games = nil
+	w.clock = w.clock.Add(staleAfter)
+	w.ok(w.Schedule(ctx))
+	w.state("scheduled", OK)
+	w.clock = w.clock.Add(spread)
+	w.run()
+	if st := w.status("gog"); len(w.gog.secrets) != 2 || st.State != OK || st.Games != 0 {
+		t.Errorf("read %d times; an emptied library %+v", len(w.gog.secrets), st)
+	}
+	if len(w.igdb.asked) != 0 || strings.Contains(w.log.String(), "matched") {
+		t.Errorf("asked again %q, logged %s", w.igdb.asked, w.log)
+	}
+}
+
+// Every account and user due is queued, no other, and no matching without
+// IGDB.
+func TestSchedule(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	ctx := t.Context()
+	other := w.user("robin@example.com")
+	queued := func(what, want string) {
+		t.Helper()
+		w.ok(w.Schedule(ctx))
+		var got string
+		w.ok(w.Queue.DB.QueryRowContext(ctx, `SELECT coalesce(group_concat(kind || ' ' || key, ', ' ORDER BY kind, key), '') FROM jobs WHERE done_at IS NULL`).Scan(&got))
+		if got != want {
+			t.Errorf("%s: queued %q, want %q", what, got, want)
+		}
+		_, err := w.Queue.DB.ExecContext(ctx, `DELETE FROM jobs`)
+		w.ok(err)
+	}
+	for _, u := range []int64{w.u, other} {
+		w.ok(w.Store.ImportStoreGames(ctx, u, "battlenet", []store.StoreOwned{{ID: "a", Name: "Fog Lamp"}}, w.clock))
+	}
+	one, two := userKey(w.u), userKey(other)
+	queued("files IGDB wasn't asked about", "store_match "+one+", store_match "+two)
+	for _, u := range []int64{w.u, other} {
+		games, err := w.Store.StoreToMatch(ctx, u, w.clock, 10)
+		w.ok(err)
+		w.ok(w.Store.SetStoreMatches(ctx, u, []store.StoreMatch{{Asked: games[0]}}, w.clock))
+	}
+	w.clock = w.clock.Add(29 * 24 * time.Hour)
+	queued("asked a month ago but a day", "")
+	w.clock = w.clock.Add(25 * time.Hour)
+	queued("asked a month ago", "store_match "+one+", store_match "+two)
+
+	w.Syncer.IGDB = nil
+	w.ok(w.Store.ConnectStore(ctx, w.u, "gog", "", "one"))
+	w.ok(w.Store.ConnectStore(ctx, w.u, "itch", "", "one"))
+	w.ok(w.Store.ConnectStore(ctx, w.u, "epic", "", "one")) // its connector is gone
+	queued("accounts, without IGDB", "store_sync "+one+":gog, store_sync "+one+":itch")
+
+	_, err := w.Queue.DB.ExecContext(ctx, `ALTER TABLE jobs RENAME TO jobs_gone`)
+	w.ok(err)
+	if err := w.Schedule(ctx); err == nil {
+		t.Error("accounts that couldn't be queued weren't an error")
+	}
+	w.Syncer.IGDB, w.Syncer.Accounts = w.igdb, nil
+	if err := w.Schedule(ctx); err == nil {
+		t.Error("matching that couldn't be queued wasn't an error")
+	}
+}
+
+// A signed-out account isn't tried again; one whose state the database
+// couldn't say or keep is.
+func TestFailedSync(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, breaks string
+		err          error
+		permanent    bool
+	}{
+		{"signed out", "", ErrSignedOut, true},
+		{"signed out, not kept", `CREATE TRIGGER broken BEFORE UPDATE OF signed_out_at ON store_accounts BEGIN SELECT raise(ABORT, 'broken'); END`, ErrSignedOut, false},
+		{"private", "", ErrPrivate, true},
+		{"private, the account unreadable", `ALTER TABLE store_accounts RENAME TO store_accounts_gone`, ErrPrivate, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			w := setup(t)
+			w.ok(w.Store.ConnectStore(t.Context(), w.u, "gog", "alex", "one"))
+			w.gog.err = c.err
+			w.gog.meanwhile = func() {
+				_, err := w.Queue.DB.ExecContext(t.Context(), c.breaks)
+				w.ok(err)
+			}
+			err := w.sync(t.Context(), fmt.Appendf(nil, `{"user_id":%d,"service":"gog"}`, w.u))
+			if err == nil || errors.Is(err, c.err) != c.permanent {
+				t.Errorf("ended with %v", err)
+			}
+		})
+	}
+}
+
+func TestConnect(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	ctx := t.Context()
+	w.ok(w.Connect(ctx, w.u, "gog", "alex:one"))
+	w.run()
+	if err := w.Connect(ctx, w.u, "gog", "bad"); err != ErrInput {
+		t.Errorf("bad input: %v", err)
+	}
+	if err := w.Connect(ctx, w.u, "gog", "down"); err == nil || errors.Is(err, ErrInput) {
+		t.Errorf("no answer: %v", err)
+	}
+	if err := w.Connect(ctx, w.u, "gog", "nothing"); err == nil {
+		t.Error("connected without a secret")
+	}
+	if w.secret() != "one" || w.status("gog").State != OK {
+		t.Errorf("a failed connect changed the account: %q, %+v", w.secret(), w.status("gog"))
+	}
+	for _, err := range []error{w.Connect(ctx, w.u, "battlenet", "x:y"), w.SyncNow(ctx, w.u, "epic"), func() error { _, err := w.Import(ctx, w.u, "gog", nil); return err }()} {
+		if err != ErrService {
+			t.Errorf("a store without it: %v", err)
+		}
+	}
+	late, cancel := context.WithCancel(ctx)
+	cancel()
+	w.ok(w.Connect(late, w.u, "gog", "alex:two")) // the store answered just in time
+	if w.secret() != "two" || w.status("gog").State != Syncing {
+		t.Errorf("connected late: %q, %+v", w.secret(), w.status("gog"))
+	}
+	w.ok(w.Disconnect(ctx, w.u, "gog"))
+	if st := w.status("gog"); st.State != None || st.Name != "" || w.secret() != "" {
+		t.Errorf("disconnected %+v", st)
+	}
+}
+
+func TestFailures(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	ctx := t.Context()
+	w.gog.games = []Game{{ID: "1", Name: "Fog Lamp"}}
+	w.ok(w.Connect(ctx, w.u, "gog", "alex:one"))
+	w.run()
+	good := w.clock
+	again := func(err error) {
+		t.Helper()
+		w.gog.err, w.gog.secrets = err, nil
+		w.clock = w.clock.Add(time.Hour)
+		w.ok(w.SyncNow(ctx, w.u, "gog"))
+		w.state("asked for", Syncing)
+		w.run()
+		if st := w.status("gog"); !st.Synced.Equal(good) || st.Games != 1 {
+			t.Errorf("after %v: %+v", err, st)
+		}
+	}
+	again(errors.New("gog: no route"))
+	w.state("no answer", Failed)
+	var kept string
+	w.ok(w.Queue.DB.QueryRowContext(ctx, `SELECT last_error FROM jobs WHERE kind = ? AND done_at IS NULL`, Kind).Scan(&kept))
+	if kept != "gog: no route" {
+		t.Errorf("kept %q", kept)
+	}
+	w.gog.err = nil
+	w.clock = w.clock.Add(time.Minute)
+	w.run()
+	w.state("tried again by itself", OK)
+	good = w.clock
+
+	again(fmt.Errorf("listing: %w", ErrPrivate))
+	w.state("private", Private)
+	w.clock = w.clock.Add(24 * time.Hour)
+	w.run()
+	if len(w.gog.secrets) != 1 {
+		t.Errorf("a private account was read %d times", len(w.gog.secrets))
+	}
+	w.ok(w.Schedule(ctx))
+	w.clock = w.clock.Add(spread)
+	w.run()
+	if len(w.gog.secrets) != 2 {
+		t.Error("a private account isn't looked at the next day")
+	}
+
+	again(fmt.Errorf("renewing: %w", ErrSignedOut))
+	w.state("signed out", SignedOut)
+	w.clock = w.clock.Add(48 * time.Hour)
+	w.ok(w.Schedule(ctx))
+	w.clock = w.clock.Add(spread)
+	w.run()
+	if len(w.gog.secrets) != 1 {
+		t.Errorf("a signed-out account was read %d times", len(w.gog.secrets))
+	}
+	w.gog.err = nil
+	w.ok(w.Connect(ctx, w.u, "gog", "alex:two"))
+	w.state("signed in again", Syncing)
+	w.run()
+	w.state("read again", OK)
+}
+
+// What the user does while the store answers wins over the answer.
+func TestSyncMeanwhile(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name   string
+		do     func(w *world) error
+		renews string
+		err    error
+		secret string
+		state  State
+	}{
+		{"disconnected", func(w *world) error { return w.Disconnect(t.Context(), w.u, "gog") }, "", nil, "", None},
+		{"disconnected, then renewed", func(w *world) error { return w.Disconnect(t.Context(), w.u, "gog") }, "new", nil, "", None},
+		{"disconnected, then signed out", func(w *world) error { return w.Disconnect(t.Context(), w.u, "gog") }, "", ErrSignedOut, "", None},
+		{"another account", func(w *world) error { return w.Store.ConnectStore(t.Context(), w.u, "gog", "sam", "sams") }, "", nil, "sams", OK},
+		{"another account, then renewed", func(w *world) error { return w.Store.ConnectStore(t.Context(), w.u, "gog", "sam", "sams") }, "new", nil, "sams", OK},
+		{"another account, then signed out", func(w *world) error { return w.Store.ConnectStore(t.Context(), w.u, "gog", "sam", "sams") }, "", ErrSignedOut, "sams", OK},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			w := setup(t)
+			w.gog.games, w.gog.err, w.gog.renews = []Game{{ID: "1", Name: "Fog Lamp"}}, c.err, c.renews
+			w.gog.meanwhile = func() { w.ok(c.do(w)) }
+			w.ok(w.Connect(t.Context(), w.u, "gog", "alex:one"))
+			w.run()
+			if st := w.status("gog"); w.secret() != c.secret || st.State != c.state || st.Games != 0 || !st.Synced.IsZero() {
+				t.Errorf("secret %q, status %+v", w.secret(), st)
+			}
+		})
+	}
+}
+
+// A secret the store replaced is kept whatever happens next, the server
+// stopping included.
+func TestRenewedSecret(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	ctx := t.Context()
+	w.gog.renews = "two"
+	w.ok(w.Connect(ctx, w.u, "gog", "alex:one"))
+	w.run()
+	if w.secret() != "two" || w.status("gog").State != OK {
+		t.Errorf("secret %q, %+v", w.secret(), w.status("gog"))
+	}
+	w.gog.renews, w.gog.err = "three", errors.New("then it broke")
+	w.ok(w.SyncNow(ctx, w.u, "gog"))
+	w.run()
+	if w.secret() != "three" {
+		t.Errorf("secret %q after a failed sync", w.secret())
+	}
+	w.gog.renews, w.gog.err = "four", ErrSignedOut
+	w.ok(w.SyncNow(ctx, w.u, "gog"))
+	w.run()
+	w.state("signed out after renewing", SignedOut)
+
+	stopping, stop := context.WithCancel(ctx)
+	w.gog.renews, w.gog.err, w.gog.meanwhile = "five", nil, stop
+	w.ok(w.SyncNow(ctx, w.u, "gog"))
+	if _, err := w.runner.RunOne(stopping); !errors.Is(err, context.Canceled) {
+		t.Errorf("stopped: %v", err)
+	}
+	if w.secret() != "five" {
+		t.Errorf("secret %q after stopping", w.secret())
+	}
+	if last := w.gog.secrets[len(w.gog.secrets)-1]; last != "four" {
+		t.Errorf("read with %q", last)
+	}
+	w.gog.meanwhile = nil
+	w.run()
+	w.state("started again", OK)
+}
+
+func TestImport(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	ctx := t.Context()
+	for _, data := range []string{"bad", ""} {
+		if _, err := w.Import(ctx, w.u, "battlenet", []byte(data)); err != ErrInput {
+			t.Errorf("imported %q: %v", data, err)
+		}
+	}
+	if st := w.status("battlenet"); st.State != None {
+		t.Errorf("after a refused file %+v", st)
+	}
+	n, err := w.Import(ctx, w.u, "battlenet", []byte("a b"))
+	if err != nil || n != 2 {
+		t.Errorf("imported %d, %v", n, err)
+	}
+	_, err = w.Import(ctx, w.u, "battlenet", []byte("c"))
+	w.ok(err)
+	w.run()
+	w.clock = w.clock.Add(time.Minute)
+	w.run()
+	if st := w.status("battlenet"); st.State != OK || st.Account || !st.Synced.Equal(w.clock.Add(-time.Minute)) || st.Untracked != 1 {
+		t.Errorf("status %+v", st) // all three are one IGDB game
+	}
+	if !slices.Equal(w.igdb.asked, []string{"covers [7100]"}) {
+		t.Errorf("asked %q", w.igdb.asked)
+	}
+	if g, err := w.Store.UntrackedGames(ctx, w.u, ""); err != nil || len(g) != 1 || g[0].Cover == "" {
+		t.Errorf("games %+v, %v", g, err)
+	}
+	w.ok(w.Schedule(ctx))
+	w.ok(w.Disconnect(ctx, w.u, "battlenet"))
+	if st := w.status("battlenet"); st.State != None || st.Games != 0 {
+		t.Errorf("removed %+v", st)
+	}
+}
+
+func TestMatch(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	ctx := t.Context()
+	w.itch.games = []Game{{ID: "1", Name: "Fog Lamp", IGDBUIDs: []string{"1"}}}
+	w.igdb.err = errors.New("IGDB is down")
+	w.ok(w.Connect(ctx, w.u, "itch", "alex:one"))
+	w.run()
+	// IGDB failing isn't the store's sync failing.
+	if st := w.status("itch"); st.State != OK || st.Games != 1 {
+		t.Errorf("status %+v", st)
+	}
+	w.igdb.err, w.igdb.asked = nil, nil
+	w.clock = w.clock.Add(time.Minute)
+	w.run()
+	// On itch.io a title says nothing the ID didn't.
+	if want := []string{"30: 1"}; !slices.Equal(w.igdb.asked, want) {
+		t.Errorf("asked %q, want %q", w.igdb.asked, want)
+	}
+	w.igdb.asked = nil
+	w.clock = w.clock.Add(30*24*time.Hour + time.Second)
+	w.ok(w.Schedule(ctx))
+	w.clock = w.clock.Add(spread)
+	w.run()
+	if len(w.igdb.asked) != 1 {
+		t.Errorf("asked %q a month later", w.igdb.asked)
+	}
+
+	// A large library takes several jobs.
+	w.igdb.asked, w.gog.games = nil, nil
+	for i := range matchBatch + 1 {
+		w.gog.games = append(w.gog.games, Game{ID: fmt.Sprint("g", i), Name: fmt.Sprint("Game ", i)})
+	}
+	w.ok(w.Connect(ctx, w.u, "gog", "alex:one"))
+	w.run()
+	if len(w.igdb.asked) != 2 {
+		t.Errorf("asked %q", w.igdb.asked)
+	}
+	if due, err := w.Store.StoreToMatch(ctx, w.u, w.clock.Add(-recheck), 10); err != nil || len(due) != 0 {
+		t.Errorf("%d games left, %v", len(due), err)
+	}
+}
+
+// A game's own ID wins over what others of its title are.
+func TestMatchByIDFirst(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	ctx := t.Context()
+	w.gog.games = []Game{{ID: "1", Name: "Fog Lamp", IGDBUIDs: []string{"u1"}}, {ID: "2", Name: "Fog Lamp"}}
+	w.igdb.byUID = map[string]igdb.StoreGame{"u1": {ID: 7001}}
+	w.igdb.byTitle = map[string]igdb.StoreGame{"Fog Lamp": {ID: 7002}}
+	w.ok(w.Connect(ctx, w.u, "gog", "alex:one"))
+	w.run()
+	games, err := w.Store.UntrackedGames(ctx, w.u, "")
+	w.ok(err)
+	got := map[string]int64{}
+	for _, g := range games {
+		got[g.Copies[0].GameID] = g.IGDBID
+	}
+	if !maps.Equal(got, map[string]int64{"1": 7001, "2": 7002}) {
+		t.Errorf("matched %v", got)
+	}
+}
+
+// Covers are fetched apart, one that can't be had isn't tried again, and
+// no file is left that no game has.
+func TestCover(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	ctx := t.Context()
+	w.Syncer.IGDB = nil
+	for i, u := range []string{imageBase + "good.jpg", imageBase + "bad.jpg", imageBase + "missing.jpg", "https://elsewhere.example/a.jpg", imageBase + "down.jpg", imageBase + "moved.jpg"} {
+		w.gog.games = append(w.gog.games, Game{ID: fmt.Sprint(i), Name: fmt.Sprint("Game ", i), CoverURL: u})
+	}
+	w.ok(w.Connect(ctx, w.u, "gog", "alex:one"))
+	ran, err := w.runner.RunOne(ctx)
+	if err != nil || !ran {
+		t.Fatalf("synced %v, %v", ran, err)
+	}
+	var apart int
+	w.ok(w.Queue.DB.QueryRowContext(ctx, `SELECT unixepoch(max(run_after)) - unixepoch(min(run_after)) FROM jobs WHERE kind = ?`, KindCover).Scan(&apart))
+	if apart != 5*2 {
+		t.Errorf("6 covers over %d s", apart)
+	}
+	todo, err := w.Store.StoreCoversToFetch(ctx, w.u)
+	w.ok(err)
+	if len(todo) != 6 {
+		t.Fatalf("%d covers to fetch", len(todo))
+	}
+	fetch := func(i int) error { return w.cover(ctx, fmt.Appendf(nil, `{"user_id":%d,"game":%d}`, w.u, todo[i].ID)) }
+	files := func(want int) string {
+		t.Helper()
+		var name string
+		w.ok(w.Queue.DB.QueryRowContext(ctx, `SELECT coalesce(max(cover_path), '') FROM store_games WHERE id = ?`, todo[0].ID).Scan(&name))
+		got, err := filepath.Glob(filepath.Join(w.Covers.Dir, "*.jpg"))
+		w.ok(err)
+		got = slices.DeleteFunc(got, func(f string) bool { return strings.HasSuffix(f, "-t.jpg") })
+		if len(got) != want || want == 1 && filepath.Base(got[0]) != name {
+			t.Errorf("files %q, want %d, the game's %q", got, want, name)
+		}
+		return name
+	}
+	for i := range 4 {
+		w.ok(fetch(i))
+	}
+	first := files(1)
+	if err := fetch(4); err == nil {
+		t.Error("a host that refused for now wasn't an error")
+	}
+	left, err := w.Store.StoreCoversToFetch(ctx, w.u)
+	if err != nil || !slices.Equal(left, todo[4:]) {
+		t.Errorf("left %+v, %v", left, err)
+	}
+	// Another cover takes the place of the file, unless it's another yet
+	// by the time it's here.
+	again := func(url string) {
+		w.ok(w.Store.SetStoreMatches(ctx, w.u, []store.StoreMatch{{Asked: store.StoreUnmatched{ID: todo[0].ID, Name: "Game 0"}, CoverURL: url}}, w.clock))
+	}
+	again(imageBase + "b/good.jpg")
+	w.ok(fetch(0))
+	if second := files(1); second == first {
+		t.Error("the new cover isn't the game's")
+	}
+	whileMoved = func() { again(imageBase + "c/good.jpg") }
+	again(imageBase + "moved.jpg")
+	if err := fetch(0); !errors.Is(err, store.ErrStale) {
+		t.Errorf("a cover that changed meanwhile: %v", err)
+	}
+	files(1)
+}
+
+// Without IGDB, games keep the store's covers and wait to be asked about.
+func TestWithoutIGDB(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	ctx := t.Context()
+	w.Syncer.IGDB = nil
+	w.gog.games = []Game{{ID: "1", Name: "Fog Lamp", CoverURL: imageBase + "good.jpg"}, {ID: "2", Name: "Dune Post", CoverURL: "https://elsewhere.example/a.jpg"},
+		{ID: "3", Name: "Kite", CoverURL: imageBase + "good.jpg", Bundled: true}}
+	w.ok(w.Connect(ctx, w.u, "gog", "alex:one"))
+	w.run()
+	w.clock = w.clock.Add(time.Minute)
+	w.run()
+	games, err := w.Store.UntrackedGames(ctx, w.u, "")
+	if err != nil || len(games) != 2 || games[0].Cover != "" || games[1].Cover == "" || games[1].Matched {
+		t.Errorf("games %+v, %v", games, err)
+	}
+	w.ok(w.Schedule(ctx))
+	// A job left from when there was IGDB still sees to the covers.
+	other := w.user("robin@example.com")
+	w.ok(w.Store.ImportStoreGames(ctx, other, "battlenet", []store.StoreOwned{{ID: "a", Name: "Kite", CoverURL: imageBase + "good.jpg"}}, w.clock))
+	w.ok(w.match(ctx, fmt.Appendf(nil, `{"user_id":%d}`, other)))
+	var queued int
+	w.ok(w.Queue.DB.QueryRowContext(ctx, `SELECT count(*) FROM jobs WHERE kind = ? AND done_at IS NULL`, KindCover).Scan(&queued))
+	if queued != 1 {
+		t.Errorf("%d covers queued", queued)
+	}
+	w.Syncer.Covers = nil
+	w.ok(w.SyncNow(ctx, w.u, "gog"))
+	w.run()
+	w.state("without covers", OK)
+}
+
+// Two users' accounts at a store are apart.
+func TestUsers(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	ctx := t.Context()
+	other := w.user("robin@example.com")
+	w.ok(w.Connect(ctx, w.u, "gog", "alex:one"))
+	w.ok(w.Connect(ctx, other, "gog", "robin:two"))
+	w.run()
+	if !slices.Equal(w.gog.secrets, []string{"one", "two"}) {
+		t.Errorf("read with %q", w.gog.secrets)
+	}
+	w.ok(w.Disconnect(ctx, other, "gog"))
+	w.state("the other left", OK)
+}

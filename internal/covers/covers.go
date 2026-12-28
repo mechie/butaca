@@ -25,7 +25,6 @@ import (
 
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/registry"
-	"github.com/mechie/butaca/internal/provider/steam"
 	"golang.org/x/sync/semaphore"
 )
 
@@ -38,7 +37,7 @@ func allowed(u *url.URL, redirect bool) bool {
 		return false
 	}
 	h := u.Hostname()
-	if h == steam.CoverHost {
+	if slices.Contains(registry.StoreCoverHosts, h) {
 		return true
 	}
 	for _, p := range registry.All {
@@ -174,7 +173,7 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 // refuses non-public addresses.
 func checkOpenRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 3 || req.URL.Scheme != "https" {
-		return fmt.Errorf("%w: redirect to %s", provider.ErrRefused, req.URL.Redacted())
+		return fmt.Errorf("%w: redirect to %s", provider.ErrRefused, req.URL.Hostname())
 	}
 	return nil
 }

@@ -185,3 +185,25 @@ func TestAccentBehindSpacingMark(t *testing.T) {
 		t.Errorf("Fold dropped the spacing mark: %q", got)
 	}
 }
+
+func TestNumbered(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"The Room":               "the room",
+		"Café™ Orbit: Part  VII": "cafe orbit part 7",
+		"L'Hivern II":            "lhivern 2",
+		"Mega X":                 "mega x",
+		"???":                    "",
+	} {
+		if got := Numbered(in); got != want {
+			t.Errorf("Numbered(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestRoman(t *testing.T) {
+	t.Parallel()
+	if got := Roman("orbit 2 part 14 of 21 in 5"); got != "orbit ii part xiv of 21 in 5" {
+		t.Errorf("Roman = %q", got)
+	}
+}

@@ -47,8 +47,8 @@ func (s *Store) SetCustomCover(ctx context.Context, userID, entryID int64, file 
 // CoverVisible says whether the user may see a cover: it belongs to the
 // work (or a season of the work) of one of their live entries, or to a
 // work in a shared collection they can see (visibleCollection), whose
-// works they're shown anyway, or to a game they own or wish for on
-// Steam. Achievements' icons are served the same way. Every page that shows a
+// works they're shown anyway, or to a game they own on a store or
+// wish for on Steam. Achievements' icons are served the same way. Every page that shows a
 // cover shows one of those.
 func (s *Store) CoverVisible(ctx context.Context, userID int64, file string) (bool, error) {
 	var ok bool
@@ -59,6 +59,7 @@ func (s *Store) CoverVisible(ctx context.Context, userID int64, file string) (bo
 				WHERE cw.work_id = w.id AND c.user_id IS NULL AND c.deleted_at IS NULL AND `+visibleCollection+`)))
 		OR EXISTS (SELECT 1 FROM steam_games WHERE user_id = ?1 AND cover_path = ?2)
 		OR EXISTS (SELECT 1 FROM steam_wishlist WHERE user_id = ?1 AND cover_path = ?2)
+		OR EXISTS (SELECT 1 FROM store_games WHERE user_id = ?1 AND cover_path = ?2)
 		OR EXISTS (SELECT 1 FROM steam_achievements a JOIN steam_games g ON g.app_id = a.app_id AND g.user_id = ?1 WHERE a.icon_path = ?2 AND a.icon_path <> '')`, userID, file).Scan(&ok)
 	return ok, err
 }

@@ -116,6 +116,7 @@ func TestSteamInbox(t *testing.T) {
 	u, other := user(t, s, "alex@example.com"), user(t, s, "sam@example.com")
 	day1 := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 	played := time.Date(2026, 9, 30, 20, 0, 0, 0, time.UTC)
+	check(t, s.SetSteamID(ctx, u, "76561190000000001"))
 	check(t, s.SaveSteamGames(ctx, u, []SteamOwned{
 		{AppID: 10, Name: "Lantern Drift", Minutes: 90, LastPlayed: played},
 		{AppID: 20, Name: "Moss Circuit"},

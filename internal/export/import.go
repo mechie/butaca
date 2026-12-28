@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/pid"
@@ -45,6 +46,7 @@ var importOmit = map[string]map[string]bool{
 	"steam_games": {"cover_path": true, "cover_url": true},
 	// Asked again with its details.
 	"steam_wishlist": {"cover_path": true, "cover_url": true, "asked_at": true},
+	"store_games":    {"cover_path": true, "cover_from": true, "igdb_cover": true, "matched_at": true},
 	"collections":    {"synced_at": true},
 }
 
@@ -196,6 +198,13 @@ func importInto(ctx context.Context, d *sql.DB, userID int64, login string, data
 		if err := im.table(t.name); err != nil {
 			return Report{Rows: map[string]int{}}, err
 		}
+	}
+	// The accounts store games came from aren't in an export: without one
+	// they'd count as owned with no way to see or remove them.
+	if _, err := tx.ExecContext(ctx, `INSERT INTO store_accounts (user_id, service, synced_at)
+		SELECT DISTINCT user_id, service, ? FROM store_games WHERE user_id = ? AND gone_at IS NULL ON CONFLICT DO NOTHING`,
+		db.Time(time.Now()), userID); err != nil {
+		return rep, err
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM matches WHERE user_id = ? AND status = 'pending'`,
 		userID).Scan(&rep.PendingMatches); err != nil {

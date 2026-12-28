@@ -1,6 +1,7 @@
 package web
 
 import (
+	"database/sql"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -16,6 +17,7 @@ import (
 // sync before the last, with the playthroughs given.
 type playedApp struct {
 	*client
+	db     *sql.DB
 	entry  string
 	passes []string // latest first, as the game's page lists them
 }
@@ -48,7 +50,7 @@ func newPlayedApp(t *testing.T, passes ...store.PassInput) playedApp {
 		at := at.Add(time.Duration(i) * time.Hour)
 		fatal(s.SaveSteamGames(ctx, u, []store.SteamOwned{{AppID: 10, Name: "Orbit Gardener", Minutes: m, LastPlayed: at}}, at))
 	}
-	a := playedApp{client: c, entry: "/entries/" + c.id(id)}
+	a := playedApp{client: c, db: d, entry: "/entries/" + c.id(id)}
 	for _, m := range regexp.MustCompile(`id="pass-(\w+)"`).FindAllStringSubmatch(c.get(a.entry), -1) {
 		a.passes = append(a.passes, m[1])
 	}
@@ -81,7 +83,7 @@ func TestPlayOfferPages(t *testing.T) {
 		inbox, page := a.get("/inbox"), a.get(a.entry)
 		contains(t, tc.name+", searched", a.get("/inbox?show=played&q=orbit"), "<h2>Played again</h2>", "&#43;40min since")
 		lacks(t, tc.name+", searched for another", a.get("/inbox?show=played&q=moss"), "Played again")
-		contains(t, tc.name, inbox, "<h2>Played again</h2>", "&#43;40min since", tc.meta, `<a href="/inbox?show=played">Steam <span class="n">1</span></a>`)
+		contains(t, tc.name, inbox, "<h2>Played again</h2>", "&#43;40min since", tc.meta, `<a href="/inbox?show=played">Games <span class="n">1</span></a>`)
 		contains(t, tc.name, page, playWaits, "Played 40min more on Steam")
 		button := regexp.MustCompile(`(?s)<button[^>]*name="(?:to|resume)"[^>]*>([^<]*)</button>`)
 		for where, html := range map[string]string{"inbox": inbox, "page": page} {
@@ -101,12 +103,33 @@ func TestPlayOfferPages(t *testing.T) {
 	}
 }
 
+// Play to place counts beside untracked games, and is Steam's.
+func TestPlayOfferTab(t *testing.T) {
+	t.Parallel()
+	a := newPlayedApp(t, store.PassInput{Status: "paused", Service: "steam", Hours: 5})
+	var u int64
+	if err := a.db.QueryRowContext(t.Context(), `SELECT id FROM users ORDER BY id LIMIT 1`).Scan(&u); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().Add(3 * time.Hour)
+	if err := (&store.Store{DB: a.db}).SaveSteamGames(t.Context(), u, []store.SteamOwned{
+		{AppID: 10, Name: "Orbit Gardener", Minutes: 640, LastPlayed: at.Add(-time.Hour)}, {AppID: 20, Name: "Moss Circuit", Minutes: 95, LastPlayed: at}}, at); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"", "&store=steam"} {
+		contains(t, "played"+q, a.get("/inbox?show=played"+q), "Played again", "Orbit Gardener", "Moss Circuit", `Played <span class="n">2</span>`)
+	}
+	ofGOG := a.get("/inbox?show=played&store=gog")
+	contains(t, "GOG's", ofGOG, `Played <span class="n">0</span>`)
+	lacks(t, "GOG's", ofGOG, "Played again", "Orbit Gardener", "Moss Circuit")
+}
+
 func TestPlayOfUnloggedGame(t *testing.T) {
 	t.Parallel()
 	a := newPlayedApp(t)
 	for _, path := range []string{"/inbox", "/inbox?show=played"} {
 		page := a.get(path)
-		contains(t, path, page, "<h2>From Steam</h2>", "11h · in your library", `action="/inbox/steam/10/track"`)
+		contains(t, path, page, "<h2>Games you&#39;ve played</h2>", "11h · in your library", `action="/inbox/steam/10/track"`)
 		lacks(t, path, page, "Played again")
 	}
 	contains(t, "Steam's own tabs", a.get("/inbox?show=played"), `<a aria-current="page" href="/inbox?show=played">Played <span class="n">1</span></a>`)

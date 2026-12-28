@@ -21,6 +21,7 @@ import (
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/demostores"
 	"github.com/mechie/butaca/internal/health"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/match"
@@ -33,6 +34,7 @@ import (
 	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/steamsync"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/storesync"
 	"github.com/mechie/butaca/internal/web"
 	"github.com/mechie/butaca/kit/oauth"
 )
@@ -153,19 +155,22 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	if steamSync != nil {
 		maps.Copy(handlers, steamSync.Handlers())
 	}
+	storeSync := storeSyncer(cfg, d, queue, sources, coverStore, log)
+	maps.Copy(handlers, storeSync.Handlers())
 	matcher := &match.Matcher{Store: &store.Store{DB: d}, Shared: shared, Queue: queue, Sources: sources, Refresh: refresher,
 		Wikidata: refresher.Wikidata, Log: log}
 	refresher.AnimeMoves = matcher.QueueAnimeMoves
 	maps.Copy(handlers, matcher.Handlers())
-	runner := &jobs.Runner{Queue: queue, Handlers: handlers, Log: log}
+	runner := &jobs.Runner{Queue: queue, Handlers: handlers, Slow: storesync.SlowKinds, Log: log}
 	background.Go(func() { runner.Run(ctx) })
 	background.Go(func() { maintain(ctx, d, queue, refresher, log) })
 	if steamSync != nil {
 		background.Go(func() { syncSteam(ctx, steamSync, log) })
 	}
+	background.Go(func() { syncStores(ctx, storeSync, log) })
 	app := web.Config{
 		DB: d, Changes: changes, AllowedLogins: cfg.AllowedLogins, Log: log, Version: version,
-		Sources: sources, Wikidata: refresher.Wikidata, Covers: coverStore, Refresh: refresher, Steam: steamSync,
+		Sources: sources, Wikidata: refresher.Wikidata, Covers: coverStore, Refresh: refresher, Steam: steamSync, Stores: storeSync,
 		Matcher: matcher, OAuth: mcpRemote.authServer(), IDs: ids, ListBatch: cfg.ListBatch,
 		Health: healthChecks(cfg, runner, log).Failing,
 	}
@@ -300,6 +305,39 @@ func steamSyncer(cfg config, d *sql.DB, queue *jobs.Queue, sources []provider.So
 	}
 	log.Info("steam sync enabled", "igdb_matching", s.IGDB != nil)
 	return s
+}
+
+// storeSyncer returns the sync of the stores but Steam, with those that
+// can be connected or whose files can be brought. It matches games through
+// IGDB when IGDB is configured.
+func storeSyncer(cfg config, d *sql.DB, queue *jobs.Queue, sources []provider.Source, cs *covers.Store, log *slog.Logger) *storesync.Syncer {
+	s := &storesync.Syncer{Store: &store.Store{DB: d}, Shared: &store.Shared{DB: d}, Queue: queue, Covers: cs, Log: log}
+	for _, src := range sources {
+		if m, ok := src.(storesync.Matcher); ok {
+			s.IGDB = m
+		}
+	}
+	if cfg.DemoStores {
+		s.Accounts, s.Files = demostores.Connectors()
+	}
+	return s
+}
+
+// syncStores queues the accounts at stores that are due, at startup and
+// every storesync.Every after.
+func syncStores(ctx context.Context, s *storesync.Syncer, log *slog.Logger) {
+	t := time.NewTicker(storesync.Every)
+	defer t.Stop()
+	for {
+		if err := s.Schedule(ctx); err != nil && ctx.Err() == nil {
+			log.Error("scheduling store syncs", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // maintain runs the daily chores, at startup and every day after: the

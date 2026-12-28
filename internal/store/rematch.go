@@ -85,8 +85,22 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 			}
 			res.EntryID, res.Merged = other, true
 		case errors.Is(err, ErrNotFound):
+			var were string
+			if err := tx.QueryRowContext(ctx, `SELECT json_group_array(json_array(g.id, g.igdb_id, g.igdb_picked))
+				FROM v_store_copies c JOIN store_games g USING (user_id, service, game_id) WHERE c.entry_id = ?`, entryID).Scan(&were); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, storeGamesFollowSQL(`?1`, `?2`), entryID, res.WorkID); err != nil {
+				return err
+			}
 			if _, err := tx.ExecContext(ctx, `UPDATE library_entries SET work_id = ?, updated_at = `+nowSQL+` WHERE id = ?`,
 				res.WorkID, entryID); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO store_game_moves (change_id, store_game_id, was_igdb_id, was_picked, igdb_id)
+				SELECT `+lastEntryChangeSQL+`, g.id, j.value ->> 1, j.value ->> 2, g.igdb_id
+				FROM json_each(?2) j JOIN store_games g ON g.id = j.value ->> 0
+				WHERE g.igdb_id IS NOT j.value ->> 1 OR g.igdb_picked <> j.value ->> 2`, entryID, were); err != nil {
 				return err
 			}
 		default:
@@ -113,6 +127,47 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 		return needsCover(ctx, tx, res.WorkID, &res.NeedsCover)
 	})
 	return res, err
+}
+
+// lastEntryChangeSQL is the latest change of the entry ?1's own row.
+const lastEntryChangeSQL = `(SELECT max(id) FROM change_log WHERE table_name = 'library_entries' AND row_id = ?1)`
+
+// storeGamesFollowed lists the games on stores that followed the entry in a
+// change of work, as a JSON array: those that haven't changed game since and
+// aren't another entry's by now. It's asked before the entry moves back,
+// which can make one look like another's.
+func storeGamesFollowed(ctx context.Context, tx *sql.Tx, entryID, changeID int64) (list string, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT json_group_array(g.id) FROM store_game_moves m
+		JOIN store_games g ON g.id = m.store_game_id AND g.igdb_id IS m.igdb_id
+		WHERE m.change_id = ? AND NOT EXISTS (SELECT 1 FROM v_store_copies c
+			WHERE c.user_id = g.user_id AND c.service = g.service AND c.game_id = g.game_id AND c.entry_id <> ?)`, changeID, entryID).Scan(&list)
+	return list, err
+}
+
+// storeGamesGoBack puts games as they were before a change of work, now
+// undone by the entry's latest change. Undoing that one moves them again.
+func storeGamesGoBack(ctx context.Context, tx *sql.Tx, entryID, changeID int64, games string) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO store_game_moves (change_id, store_game_id, was_igdb_id, was_picked, igdb_id)
+		SELECT `+lastEntryChangeSQL+`, g.id, g.igdb_id, g.igdb_picked, m.was_igdb_id
+		FROM store_game_moves m JOIN store_games g ON g.id = m.store_game_id
+		WHERE m.change_id = ?2 AND g.id IN (SELECT value FROM json_each(?3))`, entryID, changeID, games); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE store_games SET matched_at = iif(m.was_igdb_id IS NULL, NULL, `+nowSQL+`),
+			igdb_cover = iif(store_games.igdb_id IS m.was_igdb_id, igdb_cover, NULL), igdb_id = m.was_igdb_id, igdb_picked = m.was_picked
+		FROM store_game_moves m WHERE m.change_id = ? AND store_games.id = m.store_game_id
+			AND store_games.id IN (SELECT value FROM json_each(?))`, changeID, games)
+	return err
+}
+
+// storeGamesFollowSQL makes an entry's games on stores the IGDB game of the
+// work it's about to move to, so that it still owns them: those that left
+// the account too, for when they're back. The expressions give the entry
+// and the work.
+func storeGamesFollowSQL(entry, work string) string {
+	return `UPDATE store_games SET matched_at = ` + nowSQL + `, igdb_cover = iif(igdb_id IS w.igdb, igdb_cover, NULL), igdb_id = w.igdb, igdb_picked = 1
+		FROM (SELECT CAST(external_ids ->> '$.igdb' AS INTEGER) AS igdb FROM works WHERE id = ` + work + ` AND type = 'game') AS w
+		WHERE w.igdb IS NOT NULL AND (user_id, service, game_id) IN (SELECT user_id, service, game_id FROM v_store_copies WHERE entry_id = ` + entry + `)`
 }
 
 // rematchCustom makes the user's custom work old, the work of their

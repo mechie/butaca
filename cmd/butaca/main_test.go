@@ -87,6 +87,7 @@ func TestLoadConfig(t *testing.T) {
 		"BUTACA_TMDB_MAX_AGE_DAYS":   "-1",
 		"BUTACA_HEALTH_BACKUP_HOURS": "-1",
 		"BUTACA_HEALTH_MIN_FREE_MB":  "lots",
+		"BUTACA_DEMO_STORES":         "maybe",
 	} {
 		if _, err := loadConfig(func(key string) string {
 			if key == k {

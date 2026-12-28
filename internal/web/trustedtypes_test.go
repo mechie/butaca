@@ -160,7 +160,7 @@ func TestScriptsBuildElements(t *testing.T) {
 		}
 	}
 	if parsed != 2 {
-		t.Errorf("%d pages parsed through the policy, want 2 (post's document.write, fetchPage's DOMParser)", parsed)
+		t.Errorf("%d pages parsed through the policy, want 2 (post's document.write, parsePage's DOMParser)", parsed)
 	}
 	if policies != 1 {
 		t.Errorf("%d Trusted Types policies made, want 1", policies)

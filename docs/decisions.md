@@ -706,18 +706,17 @@ Stats and Wrapped count the time on a year's games the same way
 - **A game is owned on any number of stores**, kept apart from its
   playthroughs: owning says where it can be played, a playthrough where
   it was.
-- **Most of it is worked out, not stored** (`v_owned`): Steam's list as
-  last synced, and any store with a playthrough on it. Only what the user
+- **Most of it is worked out, not stored** (`v_owned`): the lists of
+  Steam and the other stores as last read, and any store with a
+  playthrough on it. Only what the user
   says besides is a row (`entry_owned`), so games logged before this
   needed no migration, and a game that leaves Steam's list leaves here too.
 - **A playthrough counts as owning.** Unticking its store says otherwise
   (`not_owned`: sold, borrowed), until another playthrough goes on it.
   Adding one somewhere new says so in its toast.
 - **What a store says itself is locked** in the sheet: the next sync would
-  bring it back.
-- **Another store that can be asked** what a user owns is one more branch
-  of `v_owned`, `via` `sync`, over its own synced table, as Steam's is.
-  Pages and tools read the view, so they need no change.
+  bring it back. What a file says isn't (decision "Libraries on other
+  stores").
 - **A subscription isn't owning** (Game Pass, a monthly vault): what it
   offers changes, and nothing says when. `state` has no fixed list, so
   "available" can join `owned` later.
@@ -727,6 +726,58 @@ Stats and Wrapped count the time on a year's games the same way
   rows. The log form lists the stores it's owned on first.
 - **Library's filter is any of the stores ticked**, with None for games
   owned nowhere. Its chip names two at most, then counts.
+
+### Libraries on other stores (2026-12-26)
+- **One pair of tables for every store but Steam** (`store_accounts`,
+  `store_games`), with no list of services: a new store is a connector
+  (`storesync.Account`, or `File`) and no migration. Steam keeps its own,
+  for its play by date, achievements and wishlist.
+- **An account's list is whole; a file's may be a part.** A sync takes away
+  what's no longer listed, down to nothing, and a failed one changes
+  nothing. An import only adds, as Battle.net's games are on two pages;
+  the user can untick any, which later imports leave so.
+- **No read-only connection can read a secret** (`readOnlyAuthorizer`), so
+  no assistant with SQL ends up with one.
+- **Games in an export come back as if brought in a file**, since how to
+  sign in isn't in it: they can be removed, or the account connected.
+- **Disconnecting drops the secret and the games**, from Owned on and the
+  inbox: nothing would keep them right. What was ignored is remembered.
+  An account with another name starts afresh.
+- **Signed out is a state, not an error to retry**: only the user can sign
+  in again. Secrets that stores replace on use are saved before anything
+  else happens, even as the server stops.
+- **A game is matched by the store's ID at IGDB, else by title**, and by
+  title only when one whole game for computers is called exactly that, or
+  one of them is listed at that store. A wrong match says the user owns a
+  game they don't; an unmatched one can still be added. Fixing one from
+  its entry moves the store's copy too, for good (`igdb_picked`). Undoing
+  that puts back the copies it moved, as they were (`store_game_moves`). On
+  itch.io, where anyone publishes, only the ID counts. An edition is its
+  base game.
+- **The same game on several stores is one untracked game**: by IGDB game,
+  or by title when IGDB has none. Steam's apps keep IGDB's editions, as
+  they always did, so an edition on both shows twice: joining by title
+  would make one of any two games called the same. Ignoring it ignores it
+  everywhere, on stores connected later too. Two Steam apps stay two, as before.
+- **Games owned only in a bundle count as owned but aren't offered**: a
+  charity bundle has a thousand nobody chose.
+- **Playtime is offered when logging, never recorded.** These stores give a
+  total at best, not when it was played.
+- **Syncs run beside other jobs** (`jobs.Runner.Slow`): a store that has to
+  be asked game by game takes minutes.
+- **A row per store in Settings, and a page each** (`/settings/stores/…`),
+  Steam's too: signing in leaves the app, and a phone that drops it
+  meanwhile comes back to a page, where a sheet would be gone. Rejected:
+  five forms on one page, folded or not.
+- **One plain form, that stores add words to** (`storeForms`): the pages to
+  open, one field, and with JavaScript the paste sends it. Connecting asks
+  the store first, so a bad paste is refused where it was made.
+- **What's typed is taken for a secret** unless the store's form says it
+  isn't (`Shown`): a refused form comes back without it, and a store that
+  doesn't answer leaves it in the page that sent it.
+- **Demos never call a store**: `BUTACA_DEMO_STORES` and the demo site put
+  the sample library's own accounts (`internal/demostores`) in place of
+  every connector.
 
 ### Library finds what's missing (2026-12-26)
 - **None sits next to Any** for a pass's service, platform, completion,
@@ -966,7 +1017,7 @@ or person) is named, never shown as an ID.
 
 ### The inbox (2026-11-28)
 `/inbox` holds news from outside Butaca: Steam play to place,
-untracked Steam games, wishlist games, new seasons, new series entries. The review queue and quick rating stay in
+untracked games from Steam and the other stores, wishlist games, new seasons, new series entries. The review queue and quick rating stay in
 More: chores, not news.
 - **New seasons are derived** for shows whose latest pass is done and
   that aren't on the backlog: only seasons that came out after the show
@@ -977,6 +1028,14 @@ More: chores, not news.
   date when the show's snapshot says it isn't out. Announced seasons wait
   under Upcoming, and the entry page dashes them. Only a series' next
   unreleased entry shows (Hardcover lists placeholders years ahead).
+- **Games a store knows were played wait; the rest are only listed**
+  (2026-12-26), under Others: hundreds nobody means to log would bury the
+  news, so they're in no count and never under All. Others, not Never
+  played: some stores don't say. Their rows are one line with Backlog in
+  one tap. Rejected: a tab per store, which would show a game owned on two
+  twice; a store's page leads to its own instead (`store=`).
+- **A store that signed the user out says so on top**, as its sync would
+  otherwise stop without a word.
 - **Skip** hides the news until a later season. Skip and Stop following
   have no Undo: they change no entry.
 - **Rejected: push notifications**: Web Push needs VAPID keys, payload

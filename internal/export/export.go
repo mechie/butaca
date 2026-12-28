@@ -107,6 +107,9 @@ var tables = []table{
 	// Steam can't say again when something was played.
 	{"steam_playtime", "t.user_id = ?1"},
 	{"steam_months", "t.user_id = ?1"},
+	// The other stores' mirror, for what the user ignored, and
+	// as a file they brought isn't read again.
+	{"store_games", "t.user_id = ?1"},
 	// Matching imported works to providers: what the user decided (picked,
 	// kept custom) and the import's hints, which leave works.metadata when
 	// a work is matched. The candidates and an anime show's proposed
@@ -135,6 +138,12 @@ var internal = map[string]bool{
 	"steam_achievements": true,
 	// Which years' Replays were asked for, asked again.
 	"steam_years": true,
+	// Sign-ins at stores: secrets.
+	"store_accounts": true,
+	// What undoing a change of work puts back: the change log isn't here.
+	"store_game_moves": true,
+	// The store IDs in works.external_ids, which triggers keep.
+	"work_store_ids": true,
 	// The genre vocabulary, which migrations write.
 	"genre_names": true,
 	// Genre counts per user, which triggers keep from entries.
@@ -174,6 +183,7 @@ var jsonColumns = map[string]bool{
 	"metadata":      true,
 	"hints":         true,
 	"custom_genres": true,
+	"igdb_uids":     true,
 }
 
 type Column struct {

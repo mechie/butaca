@@ -89,6 +89,8 @@ environment:
   BUTACA_OPENLIBRARY_API_BASE  Open Library base URL (default https://openlibrary.org; for tests)
   BUTACA_WIKIDATA_API_BASE  Wikidata SPARQL endpoint (default https://query.wikidata.org/sparql; for tests)
   BUTACA_LIST_BATCH      rows a long list loads at a time (default 50; for tests)
+  BUTACA_DEMO_STORES     1 to answer for the game stores with the demo library's accounts,
+                         and call none of them (for demos and tests)
 `
 
 type config struct {
@@ -109,6 +111,7 @@ type config struct {
 	MCPURL, AppURL  string
 	MCPRedirectURIs []string
 	ListBatch       int // 0: the app's default
+	DemoStores      bool
 	// What /healthz holds against: the newest snapshot's age and free
 	// disk space. 0: not checked.
 	HealthBackupAge time.Duration
@@ -182,6 +185,9 @@ func loadConfig(getenv func(string) string) (config, error) {
 		}
 	} else if _, _, err := net.SplitHostPort(c.Addr); err != nil {
 		return c, fmt.Errorf("BUTACA_ADDR: %w", err)
+	}
+	if c.DemoStores, err = strconv.ParseBool(get("BUTACA_DEMO_STORES", "false")); err != nil {
+		return c, fmt.Errorf("BUTACA_DEMO_STORES: want 1 or 0")
 	}
 	insecure, err := strconv.ParseBool(get("BUTACA_INSECURE_TCP", "false"))
 	if err != nil {

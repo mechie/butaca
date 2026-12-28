@@ -180,7 +180,7 @@ func TestNotRetried(t *testing.T) {
 		t.Errorf("malformed URL: %v, %d calls", err, calls.Load())
 	}
 	if _, err := c.Do(t.Context(), Request{URL: "https://api.example.com/x?key=SECRET"}); !errors.Is(err, ErrRefused) || calls.Load() != 1 ||
-		err.Error() != "test: Get api.example.com/x: blocked: request refused" {
+		err.Error() != "test: Get api.example.com: blocked: request refused" {
 		t.Errorf("refused: %v, %d calls", err, calls.Load())
 	}
 

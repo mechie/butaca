@@ -513,3 +513,32 @@ func TestForbidden(t *testing.T) {
 		}
 	}
 }
+
+// Keys in a query and names in a path stay out of what's logged and kept.
+func TestErrorsNameOnlyTheHost(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, url string
+		fails     error
+		want      string
+	}{
+		{"no connection", "https://api.example/u/alex/games?key=hunter2", errors.New("no route"), "test: Get api.example: no route"},
+		{"a refused redirect", "https://api.example/u/alex?key=hunter2", ErrRefused, "test: Get api.example: request refused"},
+		{"not a URL", "https://api.example/u/alex/%zz?key=hunter2", nil, `test: parse ?: invalid URL escape "%zz"`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			var log strings.Builder
+			cl, _ := testClient(t, Limits{}, nil)
+			cl.Log = slog.New(slog.NewTextHandler(&log, nil))
+			cl.HTTP = &http.Client{Transport: roundTripper(func(*http.Request) (*http.Response, error) { return nil, c.fails })}
+			_, err := cl.Do(t.Context(), Request{URL: c.url})
+			if err == nil || err.Error() != c.want || c.fails != nil && !errors.Is(err, c.fails) {
+				t.Errorf("error %v, want %s", err, c.want)
+			}
+			if strings.Contains(log.String(), "alex") || strings.Contains(log.String(), "hunter2") || c.name == "no connection" && !strings.Contains(log.String(), "api.example: no route") {
+				t.Errorf("logged %s", log.String())
+			}
+		})
+	}
+}

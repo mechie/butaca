@@ -1,8 +1,6 @@
 package web
 
 import (
-	"cmp"
-	"context"
 	"net/http"
 	"net/url"
 	"slices"
@@ -10,7 +8,6 @@ import (
 
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/i18n"
-	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -65,10 +62,10 @@ func (s *server) steamWishlistSave(w http.ResponseWriter, r *http.Request) {
 		s.steamSyncNow(w, r)
 		return
 	}
-	seeOther(w, r, "/settings#steam")
+	seeOther(w, r, storeURL(store.ServiceSteam))
 }
 
-// wishTrack adds a wishlist game to the library, as steamTrack does an
+// wishTrack adds a wishlist game to the library, as gameTrack does an
 // owned one.
 func (s *server) wishTrack(w http.ResponseWriter, r *http.Request) {
 	app, ok := pathInt(r, "app")
@@ -86,7 +83,8 @@ func (s *server) wishTrack(w http.ResponseWriter, r *http.Request) {
 	backlog := then == afterBacklog
 	entryID := g.EntryID
 	if entryID == 0 {
-		if entryID, ok = s.addSteamGame(w, r, app, g.IGDBID, g.CoverURL, store.NewEntry{Title: g.Name, ReleaseDate: g.Release, Backlog: backlog}); !ok {
+		if entryID, ok = s.addGame(w, r, g.IGDBID, g.CoverURL, store.NewEntry{Title: g.Name, ReleaseDate: g.Release, Backlog: backlog,
+			ExternalIDs: map[string]any{store.ServiceSteam: strconv.FormatInt(app, 10)}}); !ok {
 			return
 		}
 	}
@@ -94,63 +92,7 @@ func (s *server) wishTrack(w http.ResponseWriter, r *http.Request) {
 		seeOther(w, r, s.sheetURL(entryID, then, url.Values{"service": {store.ServiceSteam}, "platform": {store.SteamPlatform}}))
 		return
 	}
-	// One that was in the library already isn't on the backlog for it.
-	if err := s.store.SetBacklog(ctx, u, entryID, true); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	e, err := s.store.Entry(ctx, u, entryID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.setToast(w, toast{Msg: "toast.backlogged", Title: e.Work.Shown()})
-	redirect(w, r, s.steamTabURL(r.PostForm))
-}
-
-// addSteamGame adds a Steam app to the library: the IGDB game when there
-// is one, else a custom game like own that remembers the app. Not ok, it
-// has answered the request.
-func (s *server) addSteamGame(w http.ResponseWriter, r *http.Request, app, igdbID int64, cover string, own store.NewEntry) (entryID int64, ok bool) {
-	ctx, u := r.Context(), userID(r)
-	appID := strconv.FormatInt(app, 10)
-	src := s.source("igdb")
-	if src == nil || igdbID == 0 {
-		own.Type, own.ExternalIDs = "game", map[string]any{"steam": appID}
-		entryID, err := s.store.AddEntry(ctx, u, own)
-		if err != nil {
-			s.fail(w, r, err)
-			return 0, false
-		}
-		e, err := s.store.Entry(ctx, u, entryID)
-		if err != nil {
-			s.fail(w, r, err)
-			return 0, false
-		}
-		s.fetchCovers(ctx, store.Added{WorkID: e.Work.ID}, &provider.Work{Source: "steam", CoverURL: cover})
-		return entryID, true
-	}
-	fctx, cancel := context.WithTimeout(ctx, searchTimeout)
-	defer cancel()
-	work, err := src.Fetch(fctx, "game", strconv.FormatInt(igdbID, 10))
-	if err != nil {
-		s.Log.Warn("provider fetch failed", "provider", src.ID(), "err", err)
-		s.renderInbox(w, r, http.StatusBadGateway, providerProblem(err))
-		return 0, false
-	}
-	if work.ExternalIDs["steam"] == nil {
-		work.ExternalIDs["steam"] = appID
-	}
-	added, err := s.store.AddFromCatalog(ctx, u, store.CatalogFrom("game", src.ID(), work), own.Backlog)
-	if err != nil {
-		s.fail(w, r, err)
-		return 0, false
-	}
-	if !added.Existed {
-		work.CoverURL = cmp.Or(work.CoverURL, cover)
-		s.fetchCovers(ctx, added, work)
-	}
-	return added.EntryID, true
+	s.gameBacklogged(w, r, entryID)
 }
 
 // wishSkip hides a wishlist game from the inbox for good, or brings it
@@ -175,5 +117,5 @@ func (s *server) wishSkip(w http.ResponseWriter, r *http.Request) {
 	if skip {
 		s.setToast(w, toast{Msg: "toast.wish_skipped", Title: g.Name, Wish: app})
 	}
-	redirect(w, r, s.steamTabURL(r.PostForm))
+	redirect(w, r, s.gamesTabURL(r.PostForm))
 }

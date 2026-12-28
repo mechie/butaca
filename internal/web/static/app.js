@@ -45,6 +45,7 @@
 //                      (data-needs-msg says so)
 //   data-count="url"   a filter sheet's button counts what it would show   library
 //   data-autosave      form sent on each change; its data-save buttons hide settings, rate
+//   data-paste-send    field whose form is sent once something is pasted    store
 //   data-reorder       list whose rows (data-id) drag, posting to data-move backlog, ranking
 //   data-reveal        tile grid: first tap on a cover reveals, second opens home
 //   data-today="date"  Today switch that fills and locks its date picker   date fields
@@ -463,6 +464,13 @@
       }, 0);
     });
   });
+  document.addEventListener("paste", function (ev) {
+    var field = ev.target;
+    if (!field.matches || !field.matches("[data-paste-send]")) return;
+    setTimeout(function () {
+      if (field.value.trim() && !field.form.dataset.sent) field.form.requestSubmit();
+    }, 0);
+  });
   // A folded section (<details>: a description's More and Less, Add's
   // by-hand form, filters…) slides open and shut instead of jumping. The
   // menu drops down over the page, so CSS fades it in instead.
@@ -638,8 +646,8 @@
   // itself is drawn again where it was, and one whose form is done with
   // (data-task) gives way to the page it led to. Any other answer (a
   // field to fix, something gone) is a page, shown in place, but for a
-  // server's error, or an answer that isn't a page: the form stays, as it
-  // holds the only copy of what was typed.
+  // server's error, which says why if it can, or an answer that isn't a
+  // page: the form stays, as it holds the only copy of what was typed.
   function post(form, button) {
     var task = form.dataset.task !== undefined && !form.closest(".sheet");
     var data = new FormData(form);
@@ -681,7 +689,13 @@
       each(form.querySelectorAll("[data-save]"), function (b) {
         b.hidden = false;
       });
-      say(document.body.dataset[err instanceof Response ? "failed" : "offline"]);
+      if (!(err instanceof Response)) return say(document.body.dataset.offline);
+      return err.text().then(function (page) {
+        var why = parsePage(page).querySelector("main > .error[role=alert]");
+        say(why ? why.textContent : document.body.dataset.failed);
+      }).catch(function () {
+        say(document.body.dataset.failed);
+      });
     });
   }
 
@@ -939,9 +953,11 @@
         throw new Error("moved");
       }
       return r.text();
-    }).then(function (text) {
-      return new DOMParser().parseFromString(pages.createHTML(text), "text/html");
-    });
+    }).then(parsePage);
+  }
+
+  function parsePage(text) {
+    return new DOMParser().parseFromString(pages.createHTML(text), "text/html");
   }
 
   // redraw puts the regions (by id) of a fetched page in place of this
