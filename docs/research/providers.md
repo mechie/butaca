@@ -406,8 +406,7 @@ one account's answers a day later.
   project site's `/landing/connect/`. `profile:me` reads `/profile` and
   `profile:owned` `owned-keys`, and bundles too (seen). Tokens
   don't expire. Signing in again gives the same one.
-- Not used: the API keys users make at
-  [their settings](https://itch.io/user/settings/api-keys), which are
+- Not used: the API keys users make in their settings, which are
   unscoped: they can do anything the account can.
 - `GET https://api.itch.io/profile/owned-keys?page=1&per_page=500` (500 is
   the most): `owned_keys[]` with `id`, `game_id` and `game` (`title`,

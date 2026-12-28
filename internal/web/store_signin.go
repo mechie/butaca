@@ -113,7 +113,7 @@ func (s *server) storeCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case errors.Is(err, storesync.ErrInput):
-		s.renderStore(w, r, http.StatusBadRequest, service, p.T("stores.expired"), "", "")
+		s.renderStore(w, r, http.StatusBadRequest, service, p.T("stores.sign_in_failed"), "", "")
 	case err != nil:
 		s.Log.Warn("signing in to a store", "service", service, "user", u, "err", err)
 		s.renderStore(w, r, http.StatusBadGateway, service, p.T("stores.no_answer", serviceName(p, service)), "", "")

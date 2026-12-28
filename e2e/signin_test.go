@@ -31,6 +31,6 @@ func TestStoreSignIn(t *testing.T) {
 	step(s, "an old sign-in", chromedp.NavigateResponse(s.base+page+"/callback?code=abc&state=old"))
 	s.settle()
 	s.wantStatus(http.StatusBadRequest)
-	s.shot("sign-in-expired")
-	s.wantContains("main > .error[role=alert]", "expired")
+	s.shot("sign-in-failed")
+	s.wantContains("main > .error[role=alert]", "sign in")
 }

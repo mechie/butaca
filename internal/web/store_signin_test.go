@@ -78,7 +78,7 @@ func TestStoreSignIn(t *testing.T) {
 	when := strings.Split(state, ".")
 	refused := func(what string, w *httptest.ResponseRecorder, asked int) {
 		t.Helper()
-		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "This sign-in has expired. Try again.") {
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "Couldn&#39;t sign in. Try again.") {
 			t.Errorf("%s: %d", what, w.Code)
 		}
 		if n := itch.asked + epic.asked; n != asked {
