@@ -14,6 +14,7 @@ import (
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/kit/mcp"
+	"github.com/ncruces/go-sqlite3"
 )
 
 // Library is one user's library, read through a connection from
@@ -164,13 +165,27 @@ func (l *Library) NewRemoteServer(version string, writes []mcp.Tool) *mcp.Server
 find_work looks works up at providers, to add one; it changes nothing. The other tools change it, each in one step the user can undo: a call that changed something answers with what and its action id (undo_action takes it back), one that changed nothing says so.
 Act only on what the user asked for. A tool that can't tell which entry, pass or person is meant lists the candidates: ask the user rather than guess.`
 	}
-	return &mcp.Server{
+	srv := &mcp.Server{
 		Name: "butaca", Title: "Butaca", Version: version,
 		Instructions: fmt.Sprintf(`Butaca is %s's personal record of what they watched, read, played and listened to, %s.
 search_library, entry, year_summary, person and backlog answer questions about it; each reads only this user's library.%s
 Scores are 1-10. Dates are fuzzy: YYYY, YYYY-MM or YYYY-MM-DD. "dropped" means the user gave up.`, l.User.DisplayName, access, more),
 		Tools: append(tools, writes...),
 	}
+	// The database's own errors say nothing an assistant can act on, and
+	// the server's log only that a call failed.
+	for i, t := range srv.Tools {
+		srv.Tools[i].Call = func(ctx context.Context, args json.RawMessage) (string, error) {
+			out, err := t.Call(ctx, args)
+			var broken *sqlite3.Error
+			if errors.As(err, &broken) && ctx.Err() == nil {
+				srv.Log.Error("mcp tool", "tool", t.Name, "err", err)
+				return "", errors.New("something broke in Butaca; its log says what")
+			}
+			return out, err
+		}
+	}
+	return srv
 }
 
 func (l *Library) instructions() string {
