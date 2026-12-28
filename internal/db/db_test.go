@@ -255,6 +255,16 @@ func TestQuery(t *testing.T) {
 	if _, err := Query(t.Context(), ro, `VACUUM INTO '`+filepath.Join(t.TempDir(), "x.db")+`'`); err == nil {
 		t.Error("VACUUM INTO accepted")
 	}
+	// Nor does it leave a transaction open for the connection's next user.
+	ro.SetMaxOpenConns(1)
+	for _, q := range []string{`BEGIN`, `BEGIN DEFERRED`, `SAVEPOINT s`} {
+		if res, err := Query(t.Context(), ro, q); res != nil || !errors.Is(err, ErrNotReadOnly) {
+			t.Errorf("%s: %v, %v", q, res, err)
+		}
+		if _, err := ro.ExecContext(t.Context(), `ROLLBACK`); err == nil {
+			t.Errorf("%s left its transaction open", q)
+		}
+	}
 
 	for _, tc := range []struct {
 		limit, rows int
@@ -269,7 +279,7 @@ func TestQuery(t *testing.T) {
 
 func TestCellText(t *testing.T) {
 	for v, want := range map[any]string{
-		nil: "NULL", int64(-3): "-3", 1.5: "1.5", "a\tb\nc\\": `a\tb\nc\\`, "x": "x",
+		nil: "NULL", int64(-3): "-3", 1.5: "1.5", "a\tb\nc\\": `a\tb\nc\\`, "a\fb\vc\rd": `a\fb\vc\rd`, "x": "x",
 	} {
 		if got := CellText(v); got != want {
 			t.Errorf("CellText(%#v) = %q, want %q", v, got, want)
