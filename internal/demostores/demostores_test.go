@@ -22,10 +22,20 @@ func TestConnectors(t *testing.T) {
 		}
 	}
 	for _, a := range accounts {
-		if _, err := a.Connect(t.Context(), " ? "); !errors.Is(err, storesync.ErrInput) {
-			t.Errorf("%s took nothing at all: %v", a.Service(), err)
+		var c storesync.Credentials
+		var err error
+		switch a := a.(type) {
+		case storesync.SignIn:
+			if to := a.SignInURL("https://butaca.example", "s", "c"); a.Service() != "itch" || to != "/settings/stores/itch/callback?code=demo&state=s" {
+				t.Errorf("%s signs in at %s", a.Service(), to)
+			}
+			c, err = a.SignedIn(t.Context(), Secret, "v")
+		case storesync.Typed:
+			if _, err := a.Connect(t.Context(), " ? "); !errors.Is(err, storesync.ErrInput) {
+				t.Errorf("%s took nothing at all: %v", a.Service(), err)
+			}
+			c, err = a.Connect(t.Context(), "what a visitor typed")
 		}
-		c, err := a.Connect(t.Context(), "what a visitor typed")
 		if err != nil || c.Secret != Secret || c.Name == "" {
 			t.Errorf("%s: %+v, %v", a.Service(), c, err)
 		}

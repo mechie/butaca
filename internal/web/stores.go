@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -45,6 +46,7 @@ type storeLine struct {
 	Class   string // the dot's: status-…; "": none
 	Text    string
 	Action  string // a message ID: what a store not in use offers
+	URL     string // where Action goes
 }
 
 // storeData is a store's page: Steam's own settings, or the account there
@@ -73,6 +75,7 @@ type storeFields struct {
 	Area, File           bool
 	Sends                bool // a paste is all there is to bring
 	Value                string
+	SignIn               string // where to sign in on the store's site, in place of the fields; "": nowhere
 }
 
 func (f storeForm) fields(p *i18n.Printer, name string, file bool, value string) *storeFields {
@@ -107,7 +110,7 @@ func (s *server) storeStatuses(ctx context.Context, userID int64) ([]storesync.S
 	return s.Stores.Statuses(ctx, userID)
 }
 
-// storeLines are the stores as Settings lists them, Steam first.
+// storeLines are the stores as Settings lists them, by name.
 func (s *server) storeLines(r *http.Request) ([]storeLine, error) {
 	ctx, u := r.Context(), userID(r)
 	steam, err := s.steamLine(ctx, reqCtx(ctx).printer, u)
@@ -122,6 +125,8 @@ func (s *server) storeLines(r *http.Request) ([]storeLine, error) {
 	for _, st := range list {
 		lines = append(lines, s.storeLine(r, st))
 	}
+	name := func(l storeLine) string { return strings.ToLower(serviceName(reqCtx(ctx).printer, l.Service)) }
+	slices.SortFunc(lines, func(a, b storeLine) int { return strings.Compare(name(a), name(b)) })
 	return lines, nil
 }
 
@@ -136,7 +141,7 @@ func (s *server) steamLine(ctx context.Context, p *i18n.Printer, userID int64) (
 		return l, err
 	}
 	if id == "" {
-		l.Action = "stores.connect"
+		l.Action, l.URL = "stores.connect", storeURL(l.Service)
 		return l, nil
 	}
 	st, err := s.Steam.Status(ctx, userID)
@@ -168,10 +173,13 @@ func (s *server) storeLine(r *http.Request, st storesync.Status) storeLine {
 	l := storeLine{Service: st.Service}
 	switch {
 	case st.State == storesync.None && s.Stores.CanImport(st.Service):
-		l.Action = "import.action"
+		l.Action, l.URL = "import.action", storeURL(st.Service)
 		return l
 	case st.State == storesync.None:
-		l.Action = "stores.connect"
+		l.Action, l.URL = "stores.connect", storeURL(st.Service)
+		if s.signIn(st.Service) != nil { // its page would only have the same button
+			l.URL += signInPath
+		}
 		return l
 	}
 	l.Class, l.Text = stateWords(p, st.State)
@@ -264,6 +272,9 @@ func (s *server) storeData(r *http.Request, service, typed string, refused bool)
 	d.Again = file && state != storesync.None
 	if file || refused || !d.Status.Account || state == storesync.SignedOut {
 		d.Form = form.fields(p, d.Name, file, typed)
+		if s.signIn(service) != nil {
+			d.Form.SignIn = storeURL(service) + signInPath
+		}
 	}
 	if d.Status.Untracked > 0 {
 		games, err := s.store.UntrackedGames(ctx, u, service)
@@ -297,7 +308,7 @@ func (s *server) storeSave(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
-	case s.Stores != nil && s.Stores.CanConnect(service):
+	case s.Stores != nil && s.Stores.CanType(service):
 		err = storesync.ErrInput
 		if input != "" {
 			limited, cancel := context.WithTimeout(ctx, connectTimeout)

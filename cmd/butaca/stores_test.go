@@ -52,3 +52,12 @@ func TestDemoStoresAreNeverCalled(t *testing.T) {
 		t.Errorf("connectors besides the demo's: %v, %v", s.Accounts, s.Files)
 	}
 }
+
+func TestStoreConnectors(t *testing.T) {
+	s := storeSyncer(config{}, nil, nil, nil, nil, slog.New(slog.DiscardHandler))
+	for _, service := range []string{"itch"} {
+		if !s.CanConnect(service) {
+			t.Errorf("%s can't be connected", service)
+		}
+	}
+}

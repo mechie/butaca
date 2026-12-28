@@ -767,7 +767,9 @@ Stats and Wrapped count the time on a year's games the same way
   be asked game by game takes minutes.
 - **A row per store in Settings, and a page each** (`/settings/stores/…`),
   Steam's too: signing in leaves the app, and a phone that drops it
-  meanwhile comes back to a page, where a sheet would be gone. Rejected:
+  meanwhile comes back to a page, where a sheet would be gone. Connect
+  skips the page of a store that's signed in to on its own site, which
+  would only have the same button. Rejected:
   five forms on one page, folded or not.
 - **One plain form, that stores add words to** (`storeForms`): the pages to
   open, one field, and with JavaScript the paste sends it. Connecting asks
@@ -775,6 +777,13 @@ Stats and Wrapped count the time on a year's games the same way
 - **What's typed is taken for a secret** unless the store's form says it
   isn't (`Shown`): a refused form comes back without it, and a store that
   doesn't answer leaves it in the page that sent it.
+- **itch.io is signed in to on its own site**, for a token that only reads
+  the profile and the games owned. A sign-in keeps nothing here: its state
+  and PKCE verifier are made from the server's key and the user
+  (`store_signin.go`). Rejected: an API key as a second way in, which can do
+  anything the account can; the project's site being down only delays
+  connecting, not syncs. Only games come, not the assets, tools and books
+  itch.io also sells; a bundle's unclaimed ones come as bundled.
 - **Demos never call a store**: `BUTACA_DEMO_STORES` and the demo site put
   the sample library's own accounts (`internal/demostores`) in place of
   every connector.

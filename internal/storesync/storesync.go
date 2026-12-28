@@ -108,6 +108,15 @@ func (s *Syncer) file(service string) File {
 func (s *Syncer) CanConnect(service string) bool { return s.account(service) != nil }
 func (s *Syncer) CanImport(service string) bool  { return s.file(service) != nil }
 
+// typed is an account connected with what the user types; nil: it isn't.
+func (s *Syncer) typed(service string) Typed {
+	a, _ := s.account(service).(Typed)
+	return a
+}
+
+// CanType says whether typing something connects a store's account.
+func (s *Syncer) CanType(service string) bool { return s.typed(service) != nil }
+
 type job struct {
 	UserID  int64  `json:"user_id"`
 	Service string `json:"service,omitempty"`
@@ -164,11 +173,32 @@ var ErrService = errors.New("no such store to connect")
 // Butaca's own in saving the account or queuing the sync; only after the
 // last does the account stay, for the next scheduled one.
 func (s *Syncer) Connect(ctx context.Context, userID int64, service, input string) error {
-	a := s.account(service)
+	a := s.typed(service)
 	if a == nil {
 		return ErrService
 	}
 	c, err := a.Connect(ctx, input)
+	return s.connect(ctx, userID, service, c, err)
+}
+
+// SignIn is the store's sign-in on its own site; nil: it has none.
+func (s *Syncer) SignIn(service string) SignIn {
+	a, _ := s.account(service).(SignIn)
+	return a
+}
+
+// SignedIn is Connect for a user back from the store's own site.
+func (s *Syncer) SignedIn(ctx context.Context, userID int64, service, code, verifier string) error {
+	a := s.SignIn(service)
+	if a == nil {
+		return ErrService
+	}
+	c, err := a.SignedIn(ctx, code, verifier)
+	return s.connect(ctx, userID, service, c, err)
+}
+
+// connect saves what connecting to a store gave.
+func (s *Syncer) connect(ctx context.Context, userID int64, service string, c Credentials, err error) error {
 	if err != nil {
 		return plain(err, ErrInput)
 	}

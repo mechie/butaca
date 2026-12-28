@@ -16,6 +16,7 @@ package pid
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base32"
@@ -65,6 +66,14 @@ func (c *Codec) round(i byte, half uint32) uint32 {
 	binary.BigEndian.PutUint32(in[33:], half)
 	sum := sha256.Sum256(in[:])
 	return binary.BigEndian.Uint32(sum[:4])
+}
+
+// Token is what only this app can make for a user and a purpose, to know a
+// link of its own when it comes back from outside.
+func (c *Codec) Token(purpose string, userID int64) string {
+	mac := hmac.New(sha256.New, c.key[:])
+	fmt.Fprintf(mac, "%s:%d", purpose, userID)
+	return enc.EncodeToString(mac.Sum(nil)[:20])
 }
 
 func (c *Codec) Encode(id int64) string {

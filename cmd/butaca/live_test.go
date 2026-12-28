@@ -18,6 +18,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"os"
@@ -33,6 +34,7 @@ import (
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
 	"github.com/mechie/butaca/internal/provider/igdb"
+	"github.com/mechie/butaca/internal/provider/itch"
 	"github.com/mechie/butaca/internal/provider/registry"
 	"github.com/mechie/butaca/internal/provider/steam"
 	"github.com/mechie/butaca/internal/provider/tmdb"
@@ -331,6 +333,18 @@ func TestLiveIGDBStores(t *testing.T) {
 	}
 }
 
+// TestLiveItch checks that itch.io still refuses a token and a sign-in as
+// the client expects; what it answers good ones takes an account.
+func TestLiveItch(t *testing.T) {
+	a := itch.New(provider.NewClient("itch", userAgent(), itch.Limits, nil, slog.New(slog.DiscardHandler)))
+	if _, err := a.Games(t.Context(), strings.Repeat("notoken", 6), nil); !errors.Is(err, storesync.ErrSignedOut) {
+		t.Errorf("an invented token: %v", err)
+	}
+	if _, err := a.SignedIn(t.Context(), "nocode", strings.Repeat("v", 43)); !errors.Is(err, storesync.ErrInput) {
+		t.Errorf("an invented sign-in: %v", err)
+	}
+}
+
 // TestLiveSteam reads a public profile's library, as the sync does.
 func TestLiveSteam(t *testing.T) {
 	cfg, _ := liveSetup(t)
@@ -345,7 +359,7 @@ func TestLiveSteam(t *testing.T) {
 	ctx := t.Context()
 	games, err := api.OwnedGames(ctx, id)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal(accountErr(err))
 	}
 	if len(games) == 0 {
 		t.Fatal("no games: is the profile's game list public?")
@@ -359,20 +373,19 @@ func TestLiveSteam(t *testing.T) {
 	if !slices.ContainsFunc(games, func(g steam.Game) bool { return g.Name != "" }) {
 		t.Error("no game has a name")
 	}
-	t.Logf("%d games, read at %s", len(games), time.Now().Format(time.RFC3339))
 
 	// The game played most, then its achievements, as the sync reads them.
 	most := slices.MaxFunc(games, func(a, b steam.Game) int { return cmp.Compare(a.Minutes, b.Minutes) })
 	progress, err := api.Progress(ctx, id, []int64{most.AppID})
 	if err != nil || len(progress) != 1 || progress[0].AppID != most.AppID {
-		t.Fatalf("progress %d games, %v", len(progress), err)
+		t.Fatalf("the progress of a game: %s", accountErr(err))
 	}
 	unlocks, err := api.Unlocks(ctx, id, most.AppID)
 	if err != nil && !errors.Is(err, steam.ErrPrivate) && !errors.Is(err, steam.ErrNoAchievements) {
-		t.Errorf("unlocks: %v", err)
+		t.Errorf("unlocks: %s", accountErr(err))
 	}
 	if err == nil && len(unlocks) != len(progress[0].Unlocked) {
-		t.Errorf("%d unlocks, %d counted", len(unlocks), len(progress[0].Unlocked))
+		t.Error("a game's unlocks aren't as many as counted")
 	}
 }
 
@@ -391,7 +404,7 @@ func TestLiveSteamReplay(t *testing.T) {
 	// The last whole year whose Replay is surely out.
 	y, err := api.Replay(t.Context(), id, time.Now().UTC().Year()-1)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal(accountErr(err))
 	}
 	var sum time.Duration
 	sessions := 0
@@ -424,7 +437,7 @@ func TestLiveSteamWishlist(t *testing.T) {
 	if errors.Is(err, steam.ErrNoWishlist) {
 		t.Error("no wishlist: is it public and not empty, or has the answer changed?")
 	} else if err != nil {
-		t.Error(err)
+		t.Error(accountErr(err))
 	} else if !slices.ContainsFunc(wishes, func(w steam.Wish) bool { return !w.Added.IsZero() }) {
 		t.Error("no game says when it was added")
 	}
@@ -445,7 +458,7 @@ func TestLiveSteamWishlist(t *testing.T) {
 		return
 	}
 	if items, err = api.StoreItems(t.Context(), apps); err != nil || len(items) == 0 {
-		t.Errorf("the store has none of the wishlist: %v", err)
+		t.Errorf("the store has none of the wishlist: %s", accountErr(err))
 	}
 	coming := slices.DeleteFunc(items, func(it steam.StoreItem) bool { return !it.Coming })
 	if len(coming) >= 5 && !slices.ContainsFunc(coming, func(it steam.StoreItem) bool { return it.Release != "" }) {
@@ -478,5 +491,66 @@ func TestLiveSteamAchievements(t *testing.T) {
 	}
 	if _, err := covers.SavePhoto(t.TempDir(), body, nil); err != nil {
 		t.Errorf("icon: %v", err)
+	}
+}
+
+// accountErr is an error from reading an account, for a test's output. CI's
+// logs are public, and Butaca's own errors can tell what the account has:
+// there it's only the kind.
+func accountErr(err error) string {
+	if err == nil {
+		return "not as expected"
+	}
+	if os.Getenv("CI") == "" {
+		return err.Error()
+	}
+	for _, kind := range []error{storesync.ErrSignedOut, storesync.ErrPrivate, storesync.ErrInput, provider.ErrUnavailable,
+		provider.ErrRateLimited, provider.ErrNotFound, provider.ErrTooLarge, provider.ErrRefused} {
+		if errors.Is(err, kind) {
+			return kind.Error()
+		}
+	}
+	var status *provider.StatusError
+	if errors.As(err, &status) {
+		return status.Error()
+	}
+	return "an error (run it by hand to see it)"
+}
+
+// liveGames checks a store account's list, as a sync would read it: it has
+// games, each with an ID and a name, and some with covers.
+func liveGames(t *testing.T, games []storesync.Game, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(accountErr(err))
+	}
+	if len(games) == 0 || slices.ContainsFunc(games, func(g storesync.Game) bool { return g.ID == "" || g.Name == "" }) ||
+		!slices.ContainsFunc(games, func(g storesync.Game) bool { return g.CoverURL != "" }) {
+		t.Fatal("the account's games aren't as expected: some, all with IDs and names, and covers")
+	}
+}
+
+// TestLiveItchLibrary reads an account's games. The token is what a sign-in
+// saves: it only reads, and doesn't expire.
+func TestLiveItchLibrary(t *testing.T) {
+	token := os.Getenv("BUTACA_LIVE_ITCH_TOKEN")
+	if token == "" {
+		t.Skip("needs BUTACA_LIVE_ITCH_TOKEN")
+	}
+	a := itch.New(provider.NewClient("itch", userAgent(), itch.Limits, nil, slog.New(slog.DiscardHandler)))
+	games, err := a.Games(t.Context(), token, func(string) error { return nil })
+	liveGames(t, games, err)
+}
+
+func TestLiveAccountErr(t *testing.T) {
+	t.Setenv("CI", "true")
+	for want, err := range map[string]error{
+		storesync.ErrPrivate.Error():          fmt.Errorf("page 3 of 12: %w", storesync.ErrPrivate),
+		"gog: HTTP 500":                       fmt.Errorf("page 3 of 12: %w", &provider.StatusError{Provider: "gog", Status: 500}),
+		"an error (run it by hand to see it)": errors.New("none of the 12 games were listed"),
+	} {
+		if got := accountErr(err); got != want {
+			t.Errorf("%v: %q, want %q", err, got, want)
+		}
 	}
 }

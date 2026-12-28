@@ -86,3 +86,18 @@ func TestNeighboursLookUnrelated(t *testing.T) {
 		t.Errorf("%q and %q share %d of %d characters", a, b, same, Len-1)
 	}
 }
+
+func TestToken(t *testing.T) {
+	a := codec(t, 1)
+	got := a.Token("bookmark", 1)
+	if len(got) != 32 || got != a.Token("bookmark", 1) {
+		t.Errorf("token %q isn't 32 characters, the same each time", got)
+	}
+	for name, other := range map[string]string{
+		"user": a.Token("bookmark", 2), "purpose": a.Token("other", 1), "key": codec(t, 2).Token("bookmark", 1),
+	} {
+		if other == got {
+			t.Errorf("another %s has the same token", name)
+		}
+	}
+}

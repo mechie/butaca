@@ -40,6 +40,7 @@ var tourSkip = []string{
 	"/manifest.webmanifest", "/sw.js", "/covers/{name}", "/photos/{name}", "/export/{format}",
 	"/stats/{year}/wrapped/{card}", "/stats/{year}/wrapped.zip", "/stats/{year}/wrapped.css",
 	"/oauth/authorize", "/add/thumb", "/settings/tokens/{id}",
+	"/settings/stores/{service}/sign-in", "/settings/stores/{service}/callback",
 }
 
 // tourExtra are pages the crawl wouldn't reach from links alone. It
@@ -289,7 +290,7 @@ func (tr *tour) errorPage(s *session, path, label string, status int64) {
 func (tr *tour) empty() {
 	s := tr.s.as(emptyLogin)
 	tr.prepare(s)
-	for _, p := range []string{"/", "/library", "/backlog", "/people", "/collections", "/inbox", "/health", "/trash", "/review", "/rate", "/stats", "/settings", "/settings/stores/epic", "/settings/stores/battlenet", "/import"} {
+	for _, p := range []string{"/", "/library", "/backlog", "/people", "/collections", "/inbox", "/health", "/trash", "/review", "/rate", "/stats", "/settings", "/settings/stores/epic", "/settings/stores/itch", "/settings/stores/battlenet", "/import"} {
 		s.open(p)
 		tr.audit(s, "empty:"+p, "", nil)
 	}

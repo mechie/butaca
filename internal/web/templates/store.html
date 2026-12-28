@@ -17,8 +17,13 @@
 {{end}}
 {{end}}
 
-{{/* A store's form: the pages to open there, and what to bring back. */}}
-{{define "store_form"}}{{$d := .Data}}{{with $d.Form}}
+{{/* A store's form: its sign-in, or the pages to open there and what to
+   bring back. */}}
+{{define "store_form"}}{{with .Data.Form}}{{if .SignIn}}
+<div class="card group"><a class="button primary step" href="{{.SignIn}}">{{t "stores.connect"}}</a></div>
+{{else}}{{template "store_fields" $}}{{end}}{{end}}{{end}}
+
+{{define "store_fields"}}{{$d := .Data}}{{with $d.Form}}
 <form method="post" action="/settings/stores/{{$d.Service}}" class="card group store-form"{{if .File}} enctype="multipart/form-data"{{end}}>
   {{range .Open}}<a class="button step" href="{{.URL}}" target="_blank" rel="noreferrer">{{.Label}}</a>{{end}}
   {{with .Privacy}}<a class="button step" href="{{.}}" target="_blank" rel="noreferrer">{{t "stores.privacy" $d.Name}}</a>{{end}}

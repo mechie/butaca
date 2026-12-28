@@ -384,7 +384,7 @@ func TestConnect(t *testing.T) {
 	if w.secret() != "one" || w.status("gog").State != OK {
 		t.Errorf("a failed connect changed the account: %q, %+v", w.secret(), w.status("gog"))
 	}
-	for _, err := range []error{w.Connect(ctx, w.u, "battlenet", "x:y"), w.SyncNow(ctx, w.u, "epic"), func() error { _, err := w.Import(ctx, w.u, "gog", nil); return err }()} {
+	for _, err := range []error{w.Connect(ctx, w.u, "battlenet", "x:y"), w.SignedIn(ctx, w.u, "gog", "code", "verifier"), w.SyncNow(ctx, w.u, "epic"), func() error { _, err := w.Import(ctx, w.u, "gog", nil); return err }()} {
 		if err != ErrService {
 			t.Errorf("a store without it: %v", err)
 		}

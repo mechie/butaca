@@ -28,8 +28,13 @@ var Sources = []provider.Info{
 var All = append(Sources[:len(Sources):len(Sources)], wikidata.Info)
 
 // StoreCoverHosts are the image hosts of game stores, whose covers stand
-// in for IGDB's.
-var StoreCoverHosts = []string{steam.CoverHost}
+// in for IGDB's. The packages internal/storesync builds on can't import a
+// store's connector, which imports it: a connector's host is written out,
+// and its tests check it's here.
+var StoreCoverHosts = []string{
+	steam.CoverHost,
+	"img.itch.zone",
+}
 
 // Lookup returns the provider with the ID, or the zero Info.
 func Lookup(id string) provider.Info {

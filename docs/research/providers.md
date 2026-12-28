@@ -19,6 +19,7 @@ import) takes minutes at these rates, as a background job.
 | Podcast Index | no published number; ToS reserves the right to limit | 1 req/s | `X-Auth-Key`, `X-Auth-Date`, `Authorization: sha1(key+secret+date)`, `User-Agent` |
 | BoardGameGeek | no official number; usage visible per app at /applications; 202 = queued (collections), 429/503 = back off | 1 per 5 s, 1 in flight; a search is `search` + one batched `thing` (10 IDs) | `Authorization: Bearer <app token>` (registration + approval) |
 | Steam Web API | 100,000 calls/day | 1 req/s, 1 in flight; a sync is 1 call per user, 1 per 100 played games, 1 per game with something new unlocked and, with the wishlist on, 1 for it and 1 per 100 games IGDB can't name or date. Icons (a CDN): 10 req/s | `key` query param + SteamID64 |
+| itch.io | none published; its own client keeps to 8 req/s | 1 per 2 s, 1 in flight; a sync is 1 call per 500 keys and per 500 games of a bundle, an empty page for each list and 1 for the bundles, about daily. Covers: `img.itch.zone` | `Authorization: Bearer <token>`, each user's own |
 | Wikidata query service (SPARQL) | 60 s of query time per 60 s per User-Agent and IP, 5 parallel, 30 errors/min; 429 + `Retry-After`, then a temporary ban | 1 query per 5 s, 1 in flight; a linking run is 1 query per ≤ 200 AniList IDs | none; a User-Agent with a contact (403 without) |
 
 ## Rules every client follows
@@ -41,7 +42,7 @@ What isn't in the code:
   visitor. Both, and the cover hosts behind every redirect, allow
   cross-origin requests (checked 2026-12-10).
 - **Covers are a separate budget** per image host (image.tmdb.org,
-  images.igdb.com, shared.akamai.steamstatic.com, assets.hardcover.app, covers.openlibrary.org,
+  images.igdb.com, shared.akamai.steamstatic.com, img.itch.zone, assets.hardcover.app, covers.openlibrary.org,
   s4.anilist.co, comicvine.gamespot.com, cf.geekdo-images.com):
   2 req/s each, downloaded once, stored on disk. What each one serves
   (formats, sizes, placeholders for missing covers): `covers.md`.
@@ -392,6 +393,45 @@ boardgamegeek.com blocks non-browser fetches of its pages, not of the API.
   Its genres are its `link type="boardgamecategory"` values (Economic,
   Nautical, Napoleonic, …), kept in the snapshot's `links`; mechanics
   (`boardgamemechanic`) aren't genres.
+
+## itch.io
+
+Checked 2026-12-26 against the
+[server-side API](https://itch.io/docs/api/serverside) and itch.io's own
+client, [go-itchio](https://github.com/itchio/go-itchio), and compared with
+one account's answers a day later.
+
+- Auth: a token from [OAuth](https://itch.io/docs/api/oauth) (code and PKCE,
+  no secret), through Butaca's one app there, whose registered address is the
+  project site's `/landing/connect/`. `profile:me` reads `/profile` and
+  `profile:owned` `owned-keys`, and bundles too (seen). Tokens
+  don't expire. Signing in again gives the same one.
+- Not used: the API keys users make in their settings, which are
+  unscoped: they can do anything the account can.
+- `GET https://api.itch.io/profile/owned-keys?page=1&per_page=500` (500 is
+  the most): `owned_keys[]` with `id`, `game_id` and `game` (`title`,
+  `classification`, `cover_url`), newest first. **A short page isn't the
+  last**: only an empty one is. itch.io sends some empty lists as `{}`
+  ([itch#1549](https://github.com/itchio/itch/issues/1549)).
+- The keys are from purchases, claims and gifts, for **published
+  games only**: one that's taken down leaves the list. A game can have several.
+  Free downloads have none (seen).
+- A row without its IDs or `game` fails the sync; one whose `game` is null is
+  left out (never seen).
+- **A bundle's games have no key until claimed** (seen). They're at
+  `/profile/owned-bundles` (`bundle_keys[]`: `bundle_id`; it ignores
+  `page`) and
+  `/bundles/<id>/bundle-games` (`bundle_games[]`: `game_id`, `game`),
+  paged as the keys are (seen), both undocumented.
+- `classification` (from go-itchio): `game`, `tool`, `assets`, `game_mod`,
+  `physical_game`, `soundtrack`, `other`, `comic`, `book`. Butaca keeps `game`, and
+  a key with none.
+- A bad key gets 403 with `{"errors": ["invalid key"]}`, none at all 401
+  (seen). A 403 that isn't JSON is taken for Cloudflare's, not the key's.
+- IGDB's `uid` is `game_id`: all of 200 rows looked at were numbers, and two
+  compared with itch.io were the same game. IGDB had 25,021 (2026-12-26).
+- Covers are 315 by 250 in the public pages' data, and can be GIFs, of
+  which the first frame is kept.
 
 ## Steam Web API
 

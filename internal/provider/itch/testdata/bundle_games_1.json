@@ -1,0 +1,42 @@
+{
+  "bundle_games": [
+    {
+      "bundle_id": 77,
+      "position": 1,
+      "game_id": 880001,
+      "game": {
+        "id": 880001,
+        "title": "Lantern Drift",
+        "classification": "game",
+        "cover_url": "https://img.itch.zone/invented/880001.png",
+        "type": "default"
+      }
+    },
+    {
+      "bundle_id": 77,
+      "position": 21,
+      "game_id": 880021,
+      "game": {
+        "id": 880021,
+        "title": "Paper Comet",
+        "classification": "game",
+        "cover_url": "https://img.itch.zone/invented/880021.png",
+        "type": "default"
+      }
+    },
+    {
+      "bundle_id": 77,
+      "position": 22,
+      "game_id": 880022,
+      "game": {
+        "id": 880022,
+        "title": "Dice of the Marsh",
+        "classification": "physical_game",
+        "cover_url": null,
+        "type": "default"
+      }
+    }
+  ],
+  "page": 1,
+  "per_page": 500
+}

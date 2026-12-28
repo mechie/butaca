@@ -256,6 +256,8 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /settings/steam/wishlist", form: "wishlist=1"},
 	{pattern: "GET /settings/stores/{service}", ids: `SELECT 'gog' AS service WHERE ?1`},
 	{pattern: "POST /settings/stores/{service}", ids: `SELECT 'epic' AS service WHERE ?1`, form: "input=abc", invalid: "input="},
+	{pattern: "GET /settings/stores/{service}/sign-in", ids: `SELECT 'itch' AS service WHERE ?1`, want: http.StatusSeeOther},
+	{pattern: "GET /settings/stores/{service}/callback", ids: `SELECT 'itch' AS service WHERE ?1`, form: "code=abc&state=a.1.b", want: http.StatusBadRequest},
 	{pattern: "POST /settings/stores/{service}/sync", ids: `SELECT 'gog' AS service WHERE ?1`},
 	{pattern: "POST /settings/stores/{service}/disconnect", ids: `SELECT 'gog' AS service WHERE ?1`},
 	{pattern: "GET /settings/connections/{id}", ids: writeGrant},
