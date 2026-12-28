@@ -1,0 +1,22 @@
+[
+  {
+    "accountId": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+    "artifactId": "Barnacle",
+    "totalTime": 3600
+  },
+  {
+    "accountId": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+    "artifactId": "BarnacleMac",
+    "totalTime": 119
+  },
+  {
+    "accountId": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+    "artifactId": "Fern",
+    "totalTime": 59
+  },
+  {
+    "accountId": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+    "artifactId": "Uninvolved",
+    "totalTime": 900
+  }
+]

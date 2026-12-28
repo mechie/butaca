@@ -792,6 +792,12 @@ Stats and Wrapped count the time on a year's games the same way
   everyone, which GOG doesn't start with, so a private profile connects and
   its page links to the setting. Rejected: Galaxy's sign-in, a token to the
   whole account for games the profile already lists.
+- **Epic is read as its own launcher would**, for want of an API: the user
+  brings the code its sign-in page shows, once. The form says it's
+  unofficial; the terms, the risk to the account and what's only guessed
+  are in `research/providers.md`. Rejected: the code to type at
+  epicgames.com/activate, easier on a phone, but only given to game
+  consoles' clients, which would mean posing as a second app.
 
 ### Library finds what's missing (2026-12-26)
 - **None sits next to Any** for a pass's service, platform, completion,
