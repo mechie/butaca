@@ -265,26 +265,37 @@ func (s *Store) UndoRefused(ctx context.Context, userID int64, a Action, entries
 // one field; an entry of it merged into another since
 // (its data lives on there); an entry it added, still live, edited since (laterEdits);
 // or an entry it trashed, restored and trashed again since.
+//
+// It starts from the action's own changes and looks up the later ones by
+// row and by pass, so its cost is what happened to those, not everything
+// the user changed since. CROSS JOIN keeps SQLite to that order, and the
+// indexes are named, here and in laterEdits: with statistics from when
+// the log was nearly empty (db.Optimize gathers them once a day), SQLite
+// reads all of it instead.
 func undoRefused(ctx context.Context, tx querier, userID int64, a Action, entries []ActionEntry) (bool, error) {
-	var later int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM change_log l WHERE l.id > :last AND l.user_id = :user AND (
-			(l.table_name NOT IN ('library_entries', 'works') AND EXISTS (SELECT 1 FROM change_log r
-				WHERE r.id BETWEEN :first AND :last AND r.op = 'insert' AND r.table_name = l.table_name AND r.row_id = l.row_id))
-			OR EXISTS (SELECT 1 FROM change_log r WHERE r.id BETWEEN :first AND :last AND (
-				(r.op = 'insert' AND r.table_name = 'passes' AND r.row_id IN (l.before ->> 'pass_id', l.after ->> 'pass_id'))
-				OR (r.table_name = l.table_name AND r.table_name NOT IN ('library_entries', 'works', 'passes')
-					AND coalesce(r.before ->> 'pass_id', r.after ->> 'pass_id') IN (l.before ->> 'pass_id', l.after ->> 'pass_id'))))
-			OR EXISTS (SELECT 1 FROM change_log r, json_each(r.after) f
-				WHERE r.id BETWEEN :first AND :last AND r.op <> 'insert' AND r.table_name = l.table_name AND r.row_id = l.row_id
-				AND r.table_name <> 'works' AND f.key NOT IN ('deleted_at', 'merged_into', 'backlog_rank')
-				AND r.before -> f.fullkey IS NOT r.after -> f.fullkey AND l.before -> f.fullkey IS NOT l.after -> f.fullkey)
-			OR EXISTS (SELECT 1 FROM change_log r
-				WHERE r.id BETWEEN :first AND :last AND r.op <> 'insert' AND r.table_name = l.table_name AND r.row_id = l.row_id
-				AND r.table_name IN ('library_entries', 'passes')
-				AND (r.before ->> 'score', r.before ->> 'score_declined') IS NOT (r.after ->> 'score', r.after ->> 'score_declined')
-				AND (l.before ->> 'score', l.before ->> 'score_declined') IS NOT (l.after ->> 'score', l.after ->> 'score_declined')))`,
-		sql.Named("first", a.First), sql.Named("last", a.Last), sql.Named("user", userID)).Scan(&later); err != nil || later > 0 {
-		return later > 0, err
+	var later bool
+	if err := tx.QueryRowContext(ctx, `WITH
+		did AS MATERIALIZED (SELECT table_name, row_id, op, before, after FROM change_log
+			WHERE id BETWEEN :first AND :last AND table_name <> 'works'),
+		-- The passes it added, whose rows of any table count, and those it
+		-- changed rows of, whose rows of that table do.
+		on_pass (pass_id, of_table) AS MATERIALIZED (
+			SELECT row_id, NULL FROM did WHERE op = 'insert' AND table_name = 'passes'
+			UNION SELECT coalesce(before ->> 'pass_id', after ->> 'pass_id'), table_name FROM did
+				WHERE coalesce(before ->> 'pass_id', after ->> 'pass_id') IS NOT NULL)
+		SELECT EXISTS (SELECT 1 FROM did r CROSS JOIN change_log l INDEXED BY change_log_row ON l.table_name = r.table_name AND l.row_id = r.row_id
+				WHERE l.id > :last AND l.user_id = :user AND CASE r.op WHEN 'insert' THEN r.table_name <> 'library_entries' ELSE
+					EXISTS (SELECT 1 FROM json_each(r.after) f WHERE f.key NOT IN ('deleted_at', 'merged_into', 'backlog_rank')
+						AND r.before -> f.fullkey IS NOT r.after -> f.fullkey AND l.before -> f.fullkey IS NOT l.after -> f.fullkey)
+					OR r.table_name IN ('library_entries', 'passes')
+						AND (r.before ->> 'score', r.before ->> 'score_declined') IS NOT (r.after ->> 'score', r.after ->> 'score_declined')
+						AND (l.before ->> 'score', l.before ->> 'score_declined') IS NOT (l.after ->> 'score', l.after ->> 'score_declined') END)
+			OR EXISTS (SELECT 1 FROM on_pass p CROSS JOIN change_log l INDEXED BY change_log_pass_before ON l.before ->> 'pass_id' = p.pass_id
+				WHERE l.id > :last AND l.user_id = :user AND l.table_name = coalesce(p.of_table, l.table_name))
+			OR EXISTS (SELECT 1 FROM on_pass p CROSS JOIN change_log l INDEXED BY change_log_pass_after ON l.after ->> 'pass_id' = p.pass_id
+				WHERE l.id > :last AND l.user_id = :user AND l.table_name = coalesce(p.of_table, l.table_name))`,
+		sql.Named("first", a.First), sql.Named("last", a.Last), sql.Named("user", userID)).Scan(&later); err != nil || later {
+		return later, err
 	}
 	for _, e := range entries {
 		var merged bool
@@ -300,7 +311,7 @@ func undoRefused(ctx context.Context, tx querier, userID int64, a Action, entrie
 		case e.Added && e.Live:
 			refused, err = laterEdits(ctx, tx, userID, e.EntryID, a.Last)
 		case e.Trashed && !e.Live:
-			err = tx.QueryRowContext(ctx, `SELECT count(*) > 0 FROM change_log WHERE id > ? AND table_name = 'library_entries'
+			err = tx.QueryRowContext(ctx, `SELECT count(*) > 0 FROM change_log INDEXED BY change_log_row WHERE id > ? AND table_name = 'library_entries'
 				AND row_id = ? AND op IN ('delete', 'restore')`, a.Last, e.EntryID).Scan(&refused)
 		}
 		if err != nil || refused {
@@ -315,17 +326,20 @@ func undoRefused(ctx context.Context, tx querier, userID int64, a Action, entrie
 // notes, trashed or restored it, or another entry was merged into it. Reordering the backlog doesn't
 // count, nor matching its work.
 func laterEdits(ctx context.Context, tx querier, userID, entryID, after int64) (bool, error) {
-	var n int
-	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM change_log WHERE id > :after AND user_id = :user
-		AND (entry_id = :entry AND (table_name NOT IN ('library_entries', 'works')
-			OR (table_name = 'library_entries' AND op IN ('delete', 'restore'))
-			OR (table_name = 'library_entries' AND op = 'update' AND (
-				before ->> 'in_backlog' IS NOT after ->> 'in_backlog' OR before ->> 'score' IS NOT after ->> 'score'
-				OR before ->> 'score_declined' IS NOT after ->> 'score_declined'
-				OR before ->> 'notes' IS NOT after ->> 'notes')))
-		OR table_name = 'library_entries' AND after ->> 'merged_into' = :entry AND before ->> 'merged_into' IS NULL)`,
-		sql.Named("after", after), sql.Named("user", userID), sql.Named("entry", entryID)).Scan(&n)
-	return n > 0, err
+	var edited bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM change_log INDEXED BY change_log_entry WHERE id > :after AND user_id = :user AND entry_id = :entry
+			AND (table_name NOT IN ('library_entries', 'works')
+				OR (table_name = 'library_entries' AND op IN ('delete', 'restore'))
+				OR (table_name = 'library_entries' AND op = 'update' AND (
+					before ->> 'in_backlog' IS NOT after ->> 'in_backlog' OR before ->> 'score' IS NOT after ->> 'score'
+					OR before ->> 'score_declined' IS NOT after ->> 'score_declined'
+					OR before ->> 'notes' IS NOT after ->> 'notes'))))
+		OR EXISTS (SELECT 1 FROM library_entries m INDEXED BY library_entries_merged
+			CROSS JOIN change_log l INDEXED BY change_log_row ON l.table_name = 'library_entries' AND l.row_id = m.id
+			WHERE m.merged_into = :entry AND l.id > :after AND l.user_id = :user
+				AND l.after ->> 'merged_into' = :entry AND l.before ->> 'merged_into' IS NULL)`,
+		sql.Named("after", after), sql.Named("user", userID), sql.Named("entry", entryID)).Scan(&edited)
+	return edited, err
 }
 
 // ActionBy is which assistant made the changes from First to Last.

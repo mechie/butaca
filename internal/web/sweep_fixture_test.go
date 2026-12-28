@@ -224,8 +224,8 @@ func sweepCover(ctx context.Context, d *sql.DB, dir string, userID int64) error 
 }
 
 // moveIDs gives each table's rows IDs in a range of their own, from
-// idBase on, and follows them in every foreign key, in change_log, and
-// in the JSON that holds row IDs (a column that starts holding them
+// idBase on, and follows them in every foreign key, in change_log, in the
+// changes agent_actions names, and in the JSON that holds row IDs (a column that starts holding them
 // needs a line here, or the sweep's requests go stale).
 // The triggers are dropped while it runs, so the move isn't logged.
 func moveIDs(ctx context.Context, d *sql.DB) error {
@@ -314,6 +314,9 @@ func moveIDs(ctx context.Context, d *sql.DB) error {
 	}
 	stmts = append(stmts, fmt.Sprintf(`UPDATE change_log SET user_id = user_id + %d WHERE user_id IS NOT NULL`, offset["users"]),
 		fmt.Sprintf(`UPDATE change_log SET entry_id = entry_id + %d WHERE entry_id IS NOT NULL`, offset["library_entries"]))
+	// The changes each action of an assistant's names, without a foreign key.
+	stmts = append(stmts, fmt.Sprintf(`UPDATE agent_actions SET first_change = first_change + %[1]d, last_change = last_change + %[1]d,
+		undo_first = undo_first + %[1]d, undo_last = undo_last + %[1]d`, offset["change_log"]))
 	// Row IDs inside JSON: an anime match's proposed season mapping.
 	stmts = append(stmts, fmt.Sprintf(`UPDATE matches SET proposal = json_set(proposal, '$.seasons', json((
 		SELECT json_group_array(json_set(value, '$.work_id', json_extract(value, '$.work_id') + %d))

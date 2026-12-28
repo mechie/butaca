@@ -25,14 +25,14 @@ import (
 )
 
 // Large libraries: the demo's first user (alex) with years of logging
-// added (growLibrary), for BenchmarkLargeLibrary's timings and
-// TestPagesStayIndexed's query plans.
+// added (growLibrary), for BenchmarkLargeLibrary's timings,
+// TestPagesStayIndexed's query plans and TestConnectionPageStaysFast.
 
 const (
 	// benchBy is how many entries BenchmarkLargeLibrary adds: a library
 	// a few times the size of a heavy user's.
 	benchBy = 10_000
-	// plansBy is how many TestPagesStayIndexed adds: enough that reading
+	// plansBy is how many the tests below add: enough that reading
 	// them shows, few enough to seed in seconds.
 	plansBy = 2_000
 )
@@ -440,6 +440,47 @@ func TestPagesStayIndexed(t *testing.T) {
 		if !used[k.sql] {
 			t.Errorf("knownScans: no page scans with %q any more; remove it", k.sql)
 		}
+	}
+}
+
+// TestConnectionPageStaysFast opens an assistant's connection as alex, on
+// the demo database and again after plansBy more entries logged since its
+// actions, and fails when what it reads of the change log grew: what each
+// action can still undo depends on its own rows, not on all that changed
+// since.
+func TestConnectionPageStaysFast(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("seeds a large library")
+	}
+	f := loadSweepFixture(t)
+	const page = "GET /settings/connections/{id}"
+	measure := func(path string) (steps, stmts int) {
+		d, log := openLogged(t, path)
+		if err := db.Optimize(t.Context(), d); err != nil {
+			t.Fatal(err)
+		}
+		pages := getPages(t, f, d, alex)
+		i := slices.IndexFunc(pages, func(p getPage) bool { return p.name == page })
+		if i < 0 {
+			t.Fatalf("%s isn't among the pages", page)
+		}
+		h := New(fullConfig(t, d, f.ids, f.coversDir))
+		log.take()
+		get(t, h, alex, pages[i].path)
+		for _, r := range log.take() {
+			if strings.Contains(r.sql, "change_log") {
+				steps, stmts = steps+r.steps, stmts+1
+			}
+		}
+		return steps, stmts
+	}
+	small, stmts := measure(copyDB(t, f.golden))
+	if stmts == 0 {
+		t.Fatal("the page reads nothing of the change log: the demo's connection has no actions?")
+	}
+	if large, _ := measure(largeLibrary(t, plansBy)); large-small > 10*scanBudget {
+		t.Errorf("reading the change log took %d steps, %d on the demo library", large, small)
 	}
 }
 
