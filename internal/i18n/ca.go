@@ -1456,7 +1456,7 @@ var ca = map[string]string{
 	"stores.gog.label":       "Nom d'usuari o enllaç del perfil",
 	"stores.gog.hint":        "La teva biblioteca de jocs completa ha de ser visible per a tots els visitants",
 	"stores.gog.invalid":     "GOG no té cap perfil així",
-	"stores.gog.no_wishlist": "GOG no ha retornat cap llista de desitjos. És públic, el teu perfil?",
+	"stores.gog.no_wishlist": "No s'ha pogut llegir la llista de desitjos. És públic, el teu perfil de GOG?",
 	"stores.gog.gone":        "GOG ja no té aquest perfil",
 	"stores.epic.label":      "Enganxa la pàgina on arribes",
 	"stores.epic.hint":       "No oficial: hi entra com el llançador d'Epic",

@@ -1321,7 +1321,7 @@ var en = map[string]string{
 	"stores.gog.label":       "Username or profile link",
 	"stores.gog.hint":        "Your full game library must be visible to all visitors",
 	"stores.gog.invalid":     "GOG has no such profile",
-	"stores.gog.no_wishlist": "GOG returned no wishlist. Is your profile public?",
+	"stores.gog.no_wishlist": "The wishlist couldn't be read. Is your GOG profile public?",
 	"stores.gog.gone":        "GOG no longer has this profile",
 	"stores.epic.label":      "Paste the page you land on",
 	"stores.epic.hint":       "Unofficial: signs in as Epic's launcher",

@@ -81,7 +81,7 @@ func TestStoreWishlist(t *testing.T) {
 func TestStoreWishlistUnread(t *testing.T) {
 	t.Parallel()
 	c, gog, _, r := newStoresClient(t)
-	const path, problem = "/settings/stores/gog", "GOG returned no wishlist"
+	const path, problem = "/settings/stores/gog", "Is your GOG profile public?"
 	c.post(path, form("input", "s3cret-key"))
 	runJobs(t, r)
 	lacks(t, "off", c.get(path), problem)
