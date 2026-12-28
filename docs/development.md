@@ -54,7 +54,8 @@ pull request adds. lychee checks the links in the Markdown files and the heading
 on a 500 or on a refused form that wrote anything, `FuzzUndo`, random
 taps undone, and `FuzzSteamPlay`, random Steam play and answers to it) runs nightly for 10 minutes in its own job, carrying on from the inputs
 earlier nights found (`fuzz.yml`; a failing input lands in the
-package's `testdata/fuzz/`, to commit with the fix). `make mutate` runs weekly, each package in its own job, and reports the changes to the code no test notices (`mutation.yml`). `make live` runs
+package's `testdata/fuzz/`, to commit with the fix). `make mutate` runs weekly, each package in its own job (`internal/store` in several, split by its files' first letter), and reports the changes to the code no test notices (`mutation.yml`).
+`make live` runs
 weekly (`live.yml`) with the providers' keys as repository secrets.
 CodeQL scans the Go, JavaScript and workflows on every pull request and
 push to `main`, and weekly (`codeql.yml`), OpenSSF Scorecard rates
