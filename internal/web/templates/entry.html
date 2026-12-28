@@ -77,6 +77,7 @@
     <h2 class="panel-title">{{t "plays.add"}}</h2>
     {{/* Won toggles show only for a competitive play (app.css, :has). */}}
     <form method="post" action="{{$here}}/plays" class="play-form">
+      {{template "once"}}
       <div class="panel-body stack">
       {{template "play_fields" .}}
       </div>
@@ -199,7 +200,7 @@
     </li>
     {{end}}
   </ul>
-  <form method="post" action="{{$here}}/seasons" class="add-row"><button class="chip add">{{t "seasons.add"}}</button></form>
+  <form method="post" action="{{$here}}/seasons" class="add-row">{{template "once"}}<button class="chip add">{{t "seasons.add"}}</button></form>
 </section>
 {{end}}
 
@@ -437,6 +438,7 @@
 <details class="add-inline">
   <summary class="chip add">{{.Label}}</summary>
   <form method="post" action="{{.F.Here}}/activity" class="stack">
+    {{template "once"}}
     {{template "date_input" dict "Name" "date" "Label" "activity.date" "Form" .F.Page.Form "Page" .F.Page}}
     <label>{{t "form.note"}} <input name="note" autocomplete="off"></label>
     <button class="primary">{{t "action.add"}}</button>

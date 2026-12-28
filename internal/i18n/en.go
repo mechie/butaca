@@ -486,6 +486,7 @@ var en = map[string]string{
 	"toast.store_not_ended":        "Disconnected %s, but its sign-in may still work. Sign out everywhere on its site.",
 	"toast.store_not_revoked":      "Disconnected %s, but its access may still work. Revoke Butaca in your API keys settings there.",
 	"toast.skipped":                "Skipped the new seasons of %s",
+	"toast.saved_before":           "The first try was saved, so this one wasn't",
 	"toast.series_skipped":         "Skipped what's new in %s",
 	"toast.unfollowed":             "Stopped following %s",
 	"toast.followed":               "Following %s again",

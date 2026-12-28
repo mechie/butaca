@@ -44,9 +44,11 @@ const (
 	backlog2    = `SELECT a.id, b.id AS before FROM library_entries a JOIN works aw ON aw.id = a.work_id
 		JOIN library_entries b ON b.user_id = a.user_id AND b.in_backlog = 1 AND b.deleted_at IS NULL AND b.id <> a.id JOIN works bw ON bw.id = b.work_id AND bw.type = aw.type
 		WHERE a.user_id = ?1 AND a.in_backlog = 1 AND a.deleted_at IS NULL ORDER BY a.id, b.id LIMIT 1`
-	anyPass   = `SELECT p.id FROM passes p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = ?1 AND p.deleted_at IS NULL AND e.deleted_at IS NULL ORDER BY p.id LIMIT 1`
-	openPass  = `SELECT p.id FROM passes p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = ?1 AND p.deleted_at IS NULL AND e.deleted_at IS NULL AND p.status = 'in_progress' ORDER BY p.id LIMIT 1`
-	wholePass = `SELECT p.id FROM passes p JOIN library_entries e ON e.id = p.entry_id JOIN works w ON w.id = e.work_id
+	// The first of a backlog of more than two.
+	backlogFirst = `SELECT id FROM library_entries WHERE user_id = ?1 AND in_backlog = 1 AND deleted_at IS NULL ORDER BY backlog_rank LIMIT 1`
+	anyPass      = `SELECT p.id FROM passes p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = ?1 AND p.deleted_at IS NULL AND e.deleted_at IS NULL ORDER BY p.id LIMIT 1`
+	openPass     = `SELECT p.id FROM passes p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = ?1 AND p.deleted_at IS NULL AND e.deleted_at IS NULL AND p.status = 'in_progress' ORDER BY p.id LIMIT 1`
+	wholePass    = `SELECT p.id FROM passes p JOIN library_entries e ON e.id = p.entry_id JOIN works w ON w.id = e.work_id
 		WHERE e.user_id = ?1 AND p.deleted_at IS NULL AND e.deleted_at IS NULL AND p.season_work_id IS NULL AND w.type = 'show'
 			AND EXISTS (SELECT 1 FROM works s WHERE s.parent_id = w.id AND s.deleted_at IS NULL) ORDER BY p.id LIMIT 1`
 	wholeSplit = `SELECT p.id, s.id AS season FROM passes p JOIN library_entries e ON e.id = p.entry_id JOIN works s ON s.parent_id = e.work_id AND s.deleted_at IS NULL
@@ -72,7 +74,10 @@ const (
 		WHERE c.user_id IS NULL AND c.name LIKE 'Sweep Saga %' AND cw.number = '2'
 		AND EXISTS (SELECT 1 FROM collection_works v JOIN library_entries e ON e.work_id = v.work_id WHERE v.collection_id = c.id AND e.user_id = ?1)
 		ORDER BY 1 LIMIT 1`
-	collWork  = `SELECT cw.collection_id AS id, cw.work_id AS work FROM collection_works cw JOIN collections c ON c.id = cw.collection_id JOIN works w ON w.id = cw.work_id WHERE c.user_id = ?1 AND c.deleted_at IS NULL AND w.created_by = ?1 ORDER BY 1, 2 LIMIT 1`
+	// A work with two or more after it, to move down twice (sweepCollection).
+	collWork = `SELECT cw.collection_id AS id, cw.work_id AS work FROM collection_works cw JOIN collections c ON c.id = cw.collection_id JOIN works w ON w.id = cw.work_id
+		WHERE c.user_id = ?1 AND c.deleted_at IS NULL AND w.created_by = ?1
+		AND (SELECT count(*) FROM collection_works o WHERE o.collection_id = c.id AND o.position > cw.position) >= 2 ORDER BY 1, 2 LIMIT 1`
 	twoPeople = `SELECT a.id, b.id AS "from" FROM people a JOIN people b ON b.user_id = a.user_id AND b.id <> a.id AND b.deleted_at IS NULL WHERE a.user_id = ?1 AND a.deleted_at IS NULL ORDER BY a.id, b.id LIMIT 1`
 	// A title the health page finds without a cover, and one the user
 	// said isn't a problem.
@@ -145,6 +150,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /entries/{id}/delete", ids: anyEntry},
 	{pattern: "POST /entries/{id}/backlog", ids: anyEntry, form: "on=1"},
 	{pattern: "POST /entries/{id}/move", ids: backlog2, form: "before={before}"},
+	{pattern: "POST /entries/{id}/move", ids: backlogFirst, form: "move=down", again: "a step from where it is, not a place"},
 	{pattern: "POST /entries/{id}/score", ids: gameEntry, form: "score=7", invalid: "score=11"},
 	{pattern: "POST /entries/{id}/seasons", ids: showEntry},
 	{pattern: "POST /entries/{id}/seasons/{season}/remove", ids: lastSeason},

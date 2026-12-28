@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"slices"
@@ -175,16 +176,18 @@ func (s *server) add(w http.ResponseWriter, r *http.Request) {
 		ReleaseDate: release, Seasons: formInt(f, "seasons"), Backlog: then == afterBacklog, Genres: f["genre"],
 		ExternalIDs: sharedExternalIDs(f.Get("shared")),
 	}
-	id, err := s.store.AddEntry(ctx, u, n)
+	var id int64
+	err = s.shared.Together(ctx, func(ctx context.Context) (err error) {
+		if id, err = s.store.AddEntry(ctx, u, n); err != nil {
+			return err
+		}
+		return s.addRecommender(r.WithContext(ctx), id)
+	})
 	if err != nil {
 		if similar, e := s.store.Similar(ctx, u, n.Type, n.Title, 3); e == nil {
 			data.Similar = similar
 		}
 		s.formError(w, r, err, "add", p)
-		return
-	}
-	if err := s.addRecommender(r, id); err != nil {
-		s.fail(w, r, err)
 		return
 	}
 	if then == afterStart || then == afterDone {

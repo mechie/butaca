@@ -55,6 +55,7 @@
    for more. */}}
 {{define "backlog_moves"}}
 <form method="post" action="/entries/{{pid .ID}}/move">
+  {{template "once"}}
   <input type="hidden" name="back" value="{{.Back}}">
   <input type="hidden" name="n" value="{{.Shown}}">
   {{with .Type}}<input type="hidden" name="type" value="{{.}}">{{end}}

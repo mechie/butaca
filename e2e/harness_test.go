@@ -303,7 +303,8 @@ func seedDemo(name, login string, args ...string) (string, error) {
 }
 
 // proxy returns the URL of a proxy in front of the app that signs
-// requests in as login, named name, and keeps those held back.
+// requests in as login, named name, keeps those held back and loses the
+// answers it's told to.
 func (a *app) proxy(t *testing.T, login, name string, held *holds) string {
 	t.Helper()
 	target := &url.URL{Scheme: "http", Host: "app"}
@@ -317,6 +318,10 @@ func (a *app) proxy(t *testing.T, login, name string, held *holds) string {
 	}}
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		held.wait(r)
+		if held.lost(r) {
+			rp.ServeHTTP(httptest.NewRecorder(), r)
+			panic(http.ErrAbortHandler) // hang up without an answer
+		}
 		rp.ServeHTTP(w, r)
 	}))
 	t.Cleanup(proxy.Close)
@@ -358,11 +363,32 @@ type session struct {
 	takeMu sync.Mutex // one coverage take at a time, kept before the next (flushJSCoverage)
 }
 
-// holds are the requests a session's proxy keeps from the app for now.
+// holds are the requests a session's proxy keeps from the app for now,
+// and those whose answer it keeps from the browser.
 type holds struct {
 	mu    sync.Mutex
 	match func(*http.Request) bool
 	done  chan struct{}
+	lose  func(*http.Request) bool
+}
+
+// lost says whether r's answer is to be lost.
+func (h *holds) lost(r *http.Request) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.lose != nil && h.lose(r)
+}
+
+// loseAnswers has the requests that match reach the app and be answered,
+// the answer lost on the way back, until the connection is back.
+func (s *session) loseAnswers(match func(*http.Request) bool) (back func()) {
+	set := func(f func(*http.Request) bool) {
+		s.held.mu.Lock()
+		defer s.held.mu.Unlock()
+		s.held.lose = f
+	}
+	set(match)
+	return func() { set(nil) }
 }
 
 // wait keeps r until its hold is released, if it's held.

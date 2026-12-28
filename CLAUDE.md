@@ -106,6 +106,9 @@ Use placeholders (`<host>`, `example.ts.net`) and invented data
   of its own (`entry_form`, `view_save`).
 - **Saved forms don't stay behind Back.** app.js sends POST forms; mark a
   page that is one form `data-task="page"` and its Cancel `data-leave`.
+- **A form sent again saves once.** One that changes something more each
+  time it's sent (adds it, moves it a step) has `{{template "once"}}` in it
+  (`internal/web/once.go`; `TestSentAgain` names the forms that need it).
 - **No hard-coded UI text.** Templates call `t "id"` / `tn "id" n`; add
   the English message to `internal/i18n/en.go` and its Catalan
   translation to `ca.go` (tests fail on unknown IDs, on an ID missing

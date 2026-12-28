@@ -265,7 +265,8 @@ func TestRouteSweep(t *testing.T) {
 					}
 				}
 				norm := func(w *httptest.ResponseRecorder, id string) string {
-					return strings.ReplaceAll(w.Body.String()+w.Header().Get("Location"), id, "ID")
+					page := onceRE.ReplaceAllString(w.Body.String(), "") // new on every page
+					return strings.ReplaceAll(page+w.Header().Get("Location"), id, "ID")
 				}
 				if norm(wt, theirs[col]) != norm(wm, missing) {
 					t.Errorf("alex's %s: the response differs from a missing one's", col)

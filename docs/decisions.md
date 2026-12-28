@@ -1016,6 +1016,27 @@ just behind (Navigation API; else the form's entry is replaced). Nothing
 is resent. Pages are `no-store`; one restored from the back/forward cache
 reloads if something was saved since.
 
+### A form sent again saves once (2026-12-28)
+On a bad connection a save can arrive and its answer not come back;
+app.js says to try again, and the same watch was logged twice. Chrome
+even resends a form by itself when a connection it had kept open drops.
+- **A form that changes something more each time it's sent carries a key
+  of its own** (`{{template "once"}}`). `internal/web/once.go` answers one
+  that has saved already as it did the first time, toast included. A page
+  drawn again has a new key, so logging the same twice on purpose works.
+- **Changed before it was sent again, it isn't saved**: it goes where the
+  first try led, with a toast that says so. Rejected: saving it as another
+  one, which is the duplicate again; making the change to what the first
+  try saved, which each form would need code for.
+- **Once saved, it's done with**: undone or deleted since, it doesn't come
+  back by sending the same form again.
+- **Kept in memory for a day**: a restart forgets them, so a save whose
+  answer was lost before one and is only tried again after it is saved
+  twice. Rejected: a table, whose rows would be in every backup, for that.
+- **Forms that leave the library the same when sent twice have none**:
+  `TestSentAgain` sends every route's form twice and names the ones that
+  need it.
+
 ### An item links back to its list (2026-11-07)
 An item's page starts with "‹ <list>", not an X, which reads as
 dismissing an overlay and doesn't say where it goes. app.js remembers the

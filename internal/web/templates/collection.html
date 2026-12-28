@@ -33,6 +33,7 @@
     {{if and $editing (not $c.Shared)}}
     <div class="actions">
       <form method="post" action="{{$here}}/works/{{pid $it.WorkID}}/move">
+        {{template "once"}}
         <button class="small" name="dir" value="up" aria-label="{{t "backlog.up"}}"{{if eq $i 0}} disabled{{end}}>↑</button>
         <button class="small" name="dir" value="down" aria-label="{{t "backlog.down"}}">↓</button>
       </form>

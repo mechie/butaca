@@ -508,6 +508,7 @@ var ca = map[string]string{
 	"toast.store_not_ended":        "%s, desconnectat, però la sessió pot seguir oberta. Tanca totes les sessions al seu web.",
 	"toast.store_not_revoked":      "%s, desconnectat, però l'accés pot seguir obert. Revoca Butaca a la configuració de claus API del seu web.",
 	"toast.skipped":                "Has omès les temporades noves de %s",
+	"toast.saved_before":           "El primer intent ja s'havia desat, així que aquest no",
 	"toast.series_skipped":         "Has omès les novetats de %s",
 	"toast.unfollowed":             "Ja no segueixes %s",
 	"toast.followed":               "Tornes a seguir %s",

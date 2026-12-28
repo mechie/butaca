@@ -127,6 +127,68 @@ func TestFormOffline(t *testing.T) {
 	}
 }
 
+// A save whose answer is lost on the way back is saved once, however
+// often it's tried again; logging the same again on purpose is another
+// time.
+func TestLostAnswer(t *testing.T) {
+	s := start(t)
+	// tryTwice taps a save button without the answer coming back, twice,
+	// and then with it.
+	tryTwice := func(button string) {
+		t.Helper()
+		back := s.loseAnswers(func(r *http.Request) bool { return r.Method == http.MethodPost })
+		for range 2 {
+			s.tap(button)
+			s.eventually("the message", func(context.Context) bool { return s.count(`[data-hook=toast][role=alert]`) == 1 })
+			// It floats over the button for a few seconds.
+			step(s, "put the message away", chromedp.Evaluate[bool](`(document.querySelector("[data-hook=toast]").remove(), true)`))
+		}
+		back()
+		s.tapToLoad(button)
+		for _, p := range s.takeProblems() {
+			if !strings.Contains(p, "ERR_EMPTY_RESPONSE") {
+				t.Errorf("browser: %s", p)
+			}
+		}
+	}
+
+	// A hand-typed title.
+	s.open("/add")
+	s.tap(`form[action="/add"] label:has(input[name=type][value=movie])`)
+	s.tap(`details:has(> ` + addForm + `) > summary`)
+	s.typeIn(addForm+` input[name=title]`, "Glass Orchard")
+	tryTwice(addForm + ` button[name=then][value=none]`)
+	here := s.path()
+	s.open("/library")
+	if got := s.texts(`main li [data-hook=title]`); len(got) != 1 {
+		t.Errorf("the library after adding one title: %q", got)
+	}
+
+	// A film watched, then watched again.
+	s.open(here + "/log?status=done")
+	tryTwice(saveForm)
+	if p, n := s.path(), s.count(`article[id^=pass-]`); p != here || n != 1 {
+		t.Errorf("%s after logging a film: %d passes, want 1", p, n)
+	}
+	s.open(here + "/log?status=done")
+	s.tapToLoad(saveForm)
+	if n := s.count(`article[id^=pass-]`); n != 2 {
+		t.Errorf("%d passes after a rewatch, want 2", n)
+	}
+
+	// A play from its game's own page, whose toast still undoes it.
+	s.addByHand("board_game", "Lighthouse Keepers", "none", "")
+	s.tap(`#log-play > summary`)
+	tryTwice(`#log-play [data-hook=save]`)
+	if n := s.count(`article[data-hook=play]`); n != 1 {
+		t.Errorf("%d plays after logging one", n)
+	}
+	s.tapToLoad(`[data-toast] form[action$="/undo"] button`)
+	if n := s.count(`article[data-hook=play]`); n != 0 {
+		t.Errorf("%d plays after undoing it", n)
+	}
+}
+
 // answerWith has the page's requests answered by a proxy while the app is
 // away.
 func (s *session) answerWith(status int, contentType string) {
