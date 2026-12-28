@@ -159,6 +159,12 @@ func (m *Matcher) runAnime(ctx context.Context, payload json.RawMessage) error {
 			}
 			continue
 		}
+		if m.userPicked(mt) {
+			if err := m.walkPick(ctx, j.UserID, mt.ID); err != nil {
+				return err
+			}
+			continue
+		}
 		todo = append(todo, mt)
 	}
 	return m.matchAnime(ctx, j.UserID, todo)
@@ -308,17 +314,40 @@ func (m *Matcher) propose(ctx context.Context, userID, matchID int64, id string,
 	if err != nil || seed <= 0 {
 		return fmt.Errorf("bad AniList ID %q: %w", id, store.ErrNotFound)
 	}
-	if err := m.Store.PickAnime(ctx, userID, matchID, seed, score, by); err != nil {
-		if errors.Is(err, store.ErrNotFound) && by == "auto" {
-			return nil // dealt with meanwhile
+	err = m.Shared.Together(ctx, func(ctx context.Context) error {
+		if err := m.Store.PickAnime(ctx, userID, matchID, seed, score, by); err != nil {
+			return err
 		}
-		return err
+		j := walkJob{UserID: userID, MatchID: matchID, Seed: seed}
+		if by == "user" {
+			return m.Queue.EnqueueNow(ctx, KindAnimeWalk, walkKey(matchID, seed), j)
+		}
+		return m.Queue.Enqueue(ctx, KindAnimeWalk, walkKey(matchID, seed), j, time.Time{})
+	})
+	if errors.Is(err, store.ErrNotFound) && by == "auto" {
+		return nil // dealt with meanwhile
 	}
-	j := walkJob{UserID: userID, MatchID: matchID, Seed: seed}
-	if by == "user" {
-		return m.Queue.EnqueueNow(ctx, KindAnimeWalk, walkKey(matchID, seed), j)
-	}
-	return m.Queue.Enqueue(ctx, KindAnimeWalk, walkKey(matchID, seed), j, time.Time{})
+	return err
+}
+
+// userPicked reports whether the user picked a pending match's AniList
+// entry: there's nothing to search for, only its walk still to run, or to
+// try again.
+func (m *Matcher) userPicked(mt store.Match) bool {
+	return mt.Type == "show" && mt.Proposal != nil && mt.Proposal.By == "user" && m.aniList() != nil
+}
+
+// walkPick queues the walk of the entry the user has picked for a pending
+// match by now.
+func (m *Matcher) walkPick(ctx context.Context, userID, matchID int64) error {
+	return m.Shared.Together(ctx, func(ctx context.Context) error {
+		mt, err := m.Store.Match(ctx, userID, matchID)
+		if err != nil || mt.Status != store.MatchPending || !m.userPicked(mt) {
+			return err // or dealt with meanwhile
+		}
+		j := walkJob{UserID: userID, MatchID: matchID, Seed: mt.Proposal.Seed}
+		return m.Queue.EnqueueNow(ctx, KindAnimeWalk, walkKey(matchID, j.Seed), j)
+	})
 }
 
 // Walking reports whether the walk of a match's picked entry is still to
@@ -465,17 +494,20 @@ func (m *Matcher) acceptAnime(ctx context.Context, userID, matchID int64, p stor
 	for _, sm := range p.Seasons {
 		seasons[sm.WorkID] = sm.AniList
 	}
-	res, applied, err := m.Store.AcceptAnimeMatch(ctx, userID, matchID, ac, seasons, p.Seed, by, p.Score)
+	var res store.AcceptResult
+	err = m.Shared.Together(ctx, func(ctx context.Context) error {
+		var applied store.ChainApplied
+		var err error
+		if res, applied, err = m.Store.AcceptAnimeMatch(ctx, userID, matchID, ac, seasons, p.Seed, by, p.Score); err != nil || m.Refresh == nil {
+			return err
+		}
+		return m.Refresh.AfterAnimeMatch(ctx, applied, &ch)
+	})
 	if err != nil {
 		return res, err
 	}
 	m.Log.Info("anime match accepted", "match", matchID, "anilist", p.Seed, "by", by, "show", res.WorkID, "merged", res.Merged)
 	m.removeCover(res)
-	if m.Refresh != nil {
-		if err := m.Refresh.AfterAnimeMatch(ctx, applied, &ch); err != nil {
-			m.Log.Error("queueing after an anime chain", "work", res.WorkID, "err", err)
-		}
-	}
 	return res, nil
 }
 

@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/mechie/butaca/internal/export"
+	"github.com/mechie/butaca/internal/jobs"
+	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/pid"
 )
 
@@ -26,8 +28,9 @@ need theirs again by hand. LOGIN's own settings are only filled where
 unset. docs/schema.md, "Import", says the rest.
 
 One transaction, after a snapshot (restoring it is the undo); -dry-run
-reports without writing anything, a new user included. Imported titles still waiting for a provider
-match are matched from /review (Match imported titles).
+reports without writing anything, a new user included. Imported titles
+still waiting for a provider match are matched by the server, in the
+background, once it runs.
 `
 
 func importExportCmd(ctx context.Context, cfg config, args []string, stdout, stderr io.Writer) error {
@@ -62,6 +65,11 @@ func importExportCmd(ctx context.Context, cfg config, args []string, stdout, std
 		return err
 	}
 	printImport(stdout, rep, *dry)
+	if rep.PendingMatches > 0 && !*dry {
+		if err := match.QueueStuck(ctx, &jobs.Queue{DB: d}); err != nil {
+			fmt.Fprintf(stderr, "imported, but the matching couldn't be queued (%v): the server does it within a day, or when it starts\n", err)
+		}
+	}
 	return nil
 }
 
@@ -127,6 +135,6 @@ func printImport(w io.Writer, rep export.Report, dry bool) {
 		fmt.Fprintf(w, "saved view filters dropped (tags or people from another server): %d\n", rep.FiltersDropped)
 	}
 	if rep.PendingMatches > 0 {
-		fmt.Fprintf(w, "titles waiting for a provider match (Match imported titles in /review): %d\n", rep.PendingMatches)
+		fmt.Fprintf(w, "titles waiting for a provider match (the server does it, in the background): %d\n", rep.PendingMatches)
 	}
 }

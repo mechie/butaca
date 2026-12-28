@@ -23,6 +23,7 @@ var sharedMethods = map[string]string{
 	"SetAnimeChainSnapshot":       "a shared AniList show's chain snapshot, from the background walk",
 	"AnimeShowsToWalk":            "the background chain walk's list of shared shows",
 	"QueueAnimeMoves":             "background: TMDB anime works to move to AniList, matched per user afterwards",
+	"StuckMatches":                "background: every user's pending matches no job is left for, each queued or failed as its own user's",
 	"SetCover":                    "a provider work's cover file, once downloaded: the work ID is the store's (from a catalog add or the background retry), never a request's",
 	"ProviderWorks":               "the background refresh's list of shared provider works",
 	"ExpiredWorks":                "the background refresh's list of shared provider works past the age limit",
