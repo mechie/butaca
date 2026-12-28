@@ -16,19 +16,13 @@ func wishes(elements ...string) string {
 	return `{"data":{"Wishlist":{"wishlistItems":{"elements":[` + strings.Join(elements, ",") + `]}}}}`
 }
 
-func onePage(elements ...string) func(int) string { return pages(elements) }
+func onePage(elements ...string) func(int) string { return pages(wishesPage, elements) }
 
-// pages answers with each page from where the ones before it end.
-func pages(all ...[]string) func(int) string {
+// pages answers with up to size of the elements, from where it's asked.
+func pages(size int, elements []string) func(int) string {
 	return func(start int) string {
-		at := 0
-		for _, p := range all {
-			if at == start {
-				return wishes(p...)
-			}
-			at += len(p)
-		}
-		return wishes()
+		start = min(start, len(elements))
+		return wishes(elements[start:min(start+size, len(elements))]...)
 	}
 }
 
@@ -138,16 +132,16 @@ func TestLongWishlist(t *testing.T) {
 		got, err := a.Wishes(t.Context(), refresh, func(string) error { return nil })
 		return len(got), f.count(wishesPath), err
 	}
-	// A page shorter than asked for isn't the end: an empty one is.
-	if n, asked, err := ask(t, pages(page(0, 100), page(100, 40), page(140, 3))); n != 143 || asked != 4 || err != nil {
+	// A page shorter than asked for isn't the end: one with nothing new is.
+	if n, asked, err := ask(t, pages(60, page(0, 143))); n != 143 || asked != 4 || err != nil {
 		t.Errorf("%d wishes in %d requests, %v", n, asked, err)
 	}
 	if n, _, err := ask(t, func(start int) string {
 		if start == maxWishPages {
-			return wishes()
+			return wishes(page(start, 1)...)
 		}
-		return wishes(page(start, 1)...)
-	}); n != maxWishPages || err != nil {
+		return wishes(page(start, 2)...)
+	}); n != maxWishPages+1 || err != nil {
 		t.Errorf("as long as can be: %d wishes, %v", n, err)
 	}
 	stalls := 0
@@ -155,7 +149,7 @@ func TestLongWishlist(t *testing.T) {
 		if stalls++; stalls == 1 {
 			return stalled
 		}
-		return pages(page(0, 2))(start)
+		return onePage(page(0, 2)...)(start)
 	}); n != 2 || asked != 3 || err != nil {
 		t.Errorf("stalled once: %d wishes in %d requests, %v", n, asked, err)
 	}
@@ -166,9 +160,14 @@ func TestLongWishlist(t *testing.T) {
 	}{
 		"always stalled": {func(int) string { return stalled }, 2, "Timed out"},
 		"refused":        {func(int) string { return `{"errors":[{"message":"notLoggedIn"}]}` }, 1, "notLoggedIn"},
-		"changed":        {pages(page(0, 3), page(2, 3)), 2, "changed while"},
-		"none known":     {onePage(offered("o1", "null"), offered("o2", "null")), 2, "have a name"},
-		"endless":        {func(start int) string { return wishes(page(start, 1)...) }, maxWishPages + 1, "past 100 pages"},
+		"one taken off":  {func(start int) string { return pages(3, page(start/2, 4-start/2))(start) }, 2, "changed while"},
+		"one added": {func(start int) string {
+			return pages(3, append([]string{offered("new", "null")}[:start/2], page(0, 4)...))(start)
+		}, 2, "changed while"},
+		"moved":      {func(start int) string { return wishes(append(page(start, 3-start), page(0, 1)[:start/2]...)...) }, 2, "changed while"},
+		"emptied":    {func(start int) string { return wishes(page(0, 2-start*2)...) }, 2, "changed while"},
+		"none known": {onePage(offered("o1", "null"), offered("o2", "null")), 2, "have a name"},
+		"endless":    {func(start int) string { return wishes(page(start, 2)...) }, maxWishPages + 1, "past 100 pages"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

@@ -51,9 +51,16 @@ func (a *API) Wishes(ctx context.Context, secret string, renewed func(secret str
 	var list []wish
 	seen := map[string]bool{}
 	for n := 0; ; n++ {
-		page, err := a.wishes(ctx, s, len(list))
+		// From the last game read, still there unless the list moved.
+		page, err := a.wishes(ctx, s, max(len(list)-1, 0))
 		if err != nil {
 			return nil, err
+		}
+		if n > 0 {
+			if len(page) == 0 || page[0].Offer != list[len(list)-1].Offer {
+				return nil, errWishes
+			}
+			page = page[1:]
 		}
 		if len(page) == 0 {
 			break
@@ -63,7 +70,7 @@ func (a *API) Wishes(ctx context.Context, secret string, renewed func(secret str
 		}
 		for _, w := range page {
 			if seen[w.Offer] {
-				return nil, errors.New("epic: the wishlist changed while it was read")
+				return nil, errWishes
 			}
 			seen[w.Offer] = true
 		}
@@ -86,6 +93,8 @@ func (a *API) Wishes(ctx context.Context, secret string, renewed func(secret str
 	}
 	return out, nil
 }
+
+var errWishes = errors.New("epic: the wishlist changed while it was read")
 
 // wishes returns the page of the wishlist from a game on: none, past its end.
 func (a *API) wishes(ctx context.Context, s session, start int) ([]wish, error) {
