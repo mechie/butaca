@@ -378,6 +378,177 @@ func TestUndoRefusedOverLaterChanges(t *testing.T) {
 	}
 }
 
+// What was done since is found by the row it was done to, or by its pass,
+// whichever table and entry logged it; anything else the user did, to
+// other fields of those rows included, doesn't count.
+func TestUndoRefusedByRowAndPass(t *testing.T) {
+	t.Parallel()
+	addPass := func(ctx context.Context, s *Store, u, e int64) (int64, error) {
+		return s.AddPass(ctx, u, e, PassInput{Status: "done", Finished: "2026-12"})
+	}
+	with := func(names ...string) PassInput {
+		return PassInput{Status: "done", Finished: "2026-12", Companions: names}
+	}
+	type library struct {
+		*Store
+		user, game, other int64 // other is another game's entry
+		pass, second      int64 // two passes of game
+	}
+	exec := func(ctx context.Context, l library, q string, args ...any) error {
+		_, err := l.q(ctx).ExecContext(ctx, q, args...) // in the action's transaction, when there's one
+		return err
+	}
+	giveTo := func(ctx context.Context, l library, entry, pass any) error {
+		return exec(ctx, l, `UPDATE steam_playtime SET state = 'included', entry_id = ?, pass_id = ?`, entry, pass)
+	}
+	dismiss := func(ctx context.Context, l library, pass int64) error {
+		return exec(ctx, l, `INSERT INTO health_dismissals (user_id, problem, fingerprint, pass_id) VALUES (?, 'dates', '', ?)`, l.user, pass)
+	}
+	retitle := func(ctx context.Context, l library, title string) error {
+		return exec(ctx, l, `UPDATE works SET title = ? WHERE id = (SELECT work_id FROM library_entries WHERE id = ?)`, title, l.game)
+	}
+	for _, tt := range []struct {
+		name string
+		// act is what the assistant does; it returns the pass it's about.
+		act func(ctx context.Context, l library) (int64, error)
+		// since is what the user does later.
+		since func(ctx context.Context, l library, pass int64) error
+		want  bool
+	}{
+		{"a problem of an added pass dismissed",
+			func(ctx context.Context, l library) (int64, error) { return addPass(ctx, l.Store, l.user, l.game) },
+			dismiss, true},
+		{"Steam play given to an added pass",
+			func(ctx context.Context, l library) (int64, error) { return addPass(ctx, l.Store, l.user, l.game) },
+			func(ctx context.Context, l library, pass int64) error { return giveTo(ctx, l, l.game, pass) }, true},
+		{"Steam play taken from an added pass to another entry's",
+			func(ctx context.Context, l library) (int64, error) {
+				pass, err := addPass(ctx, l.Store, l.user, l.game)
+				if err != nil {
+					return 0, err
+				}
+				return pass, giveTo(ctx, l, l.game, pass)
+			},
+			func(ctx context.Context, l library, _ int64) error { return giveTo(ctx, l, l.other, nil) }, true},
+		{"another companion on a pass it changed the companions of",
+			func(ctx context.Context, l library) (int64, error) {
+				return l.pass, l.UpdatePass(ctx, l.user, l.pass, with("Sam"))
+			},
+			func(ctx context.Context, l library, pass int64) error {
+				return l.UpdatePass(ctx, l.user, pass, with("Sam", "Robin"))
+			}, true},
+		{"a companion taken off a pass it took another off",
+			func(ctx context.Context, l library) (int64, error) {
+				return l.second, l.UpdatePass(ctx, l.user, l.second, with("Robin"))
+			},
+			func(ctx context.Context, l library, pass int64) error { return l.UpdatePass(ctx, l.user, pass, with()) }, true},
+		{"another companion once its entry merged away",
+			func(ctx context.Context, l library) (int64, error) {
+				return l.pass, l.UpdatePass(ctx, l.user, l.pass, with("Sam"))
+			},
+			func(ctx context.Context, l library, pass int64) error {
+				if err := l.tx(ctx, func(tx *sql.Tx) error { return mergeEntry(ctx, tx, l.other, l.game) }); err != nil {
+					return err
+				}
+				return l.UpdatePass(ctx, l.user, pass, with("Sam", "Robin"))
+			}, true},
+		{"more Steam play given to a pass it gave some to",
+			func(ctx context.Context, l library) (int64, error) {
+				return l.pass, exec(ctx, l, `UPDATE steam_playtime SET state = 'included', entry_id = ?, pass_id = ? WHERE app_id = 41`, l.game, l.pass)
+			},
+			func(ctx context.Context, l library, pass int64) error {
+				return exec(ctx, l, `UPDATE steam_playtime SET state = 'included', entry_id = ?, pass_id = ? WHERE app_id = 42`, l.game, pass)
+			}, true},
+		{"a problem of a pass it only edited dismissed",
+			func(ctx context.Context, l library) (int64, error) {
+				return l.pass, l.RatePass(ctx, l.user, l.pass, Rating{Score: 7}, "", "")
+			},
+			dismiss, false},
+		{"notes on a pass it rated",
+			func(ctx context.Context, l library) (int64, error) {
+				return l.pass, l.RatePass(ctx, l.user, l.pass, Rating{Score: 7}, "", "")
+			},
+			func(ctx context.Context, l library, pass int64) error {
+				in := with()
+				in.Score, in.Notes = 7, "with snacks"
+				return l.UpdatePass(ctx, l.user, pass, in)
+			}, false},
+		{"a pass it trashed, restored",
+			func(ctx context.Context, l library) (int64, error) {
+				return l.pass, l.TrashPass(ctx, l.user, l.pass)
+			},
+			func(ctx context.Context, l library, pass int64) error {
+				return l.Restore(ctx, l.user, "pass", pass)
+			}, false},
+		{"the entry it put on the backlog, moved there",
+			func(ctx context.Context, l library) (int64, error) {
+				if err := l.SetBacklog(ctx, l.user, l.other, true); err != nil {
+					return 0, err
+				}
+				return 0, l.SetBacklog(ctx, l.user, l.game, true)
+			},
+			func(ctx context.Context, l library, _ int64) error {
+				return errors.Join(l.MoveBacklog(ctx, l.user, l.game, "", MoveTop), l.MoveBacklog(ctx, l.user, l.game, "", MoveBottom))
+			}, false},
+		{"its work's title, which the action changed too",
+			func(ctx context.Context, l library) (int64, error) { return 0, retitle(ctx, l, "Orbit Gardner") },
+			func(ctx context.Context, l library, _ int64) error { return retitle(ctx, l, "Orbit Gardeners") }, false},
+		{"a companion on the entry's other pass",
+			func(ctx context.Context, l library) (int64, error) {
+				return l.pass, l.UpdatePass(ctx, l.user, l.pass, with("Sam"))
+			},
+			func(ctx context.Context, l library, _ int64) error {
+				return l.UpdatePass(ctx, l.user, l.second, with("Sam"))
+			}, false},
+		{"Steam play given to a pass it changed the companions of",
+			func(ctx context.Context, l library) (int64, error) {
+				return l.pass, l.UpdatePass(ctx, l.user, l.pass, with("Sam"))
+			},
+			func(ctx context.Context, l library, pass int64) error { return giveTo(ctx, l, l.game, pass) }, false},
+		{"notes on a pass it changed the companions of",
+			func(ctx context.Context, l library) (int64, error) {
+				return l.pass, l.UpdatePass(ctx, l.user, l.pass, with("Sam"))
+			},
+			func(ctx context.Context, l library, pass int64) error {
+				in := with("Sam")
+				in.Notes = "with snacks"
+				return l.UpdatePass(ctx, l.user, pass, in)
+			}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s := newStore(t)
+			l := library{Store: s, user: user(t, s, "alex@example.com")}
+			g := grant(t, s, l.user, "Pocket Assistant")
+			l.game = must[int64](t)(s.AddEntry(ctx, l.user, NewEntry{Type: "game", Title: "Orbit Gardener"}))
+			l.other = must[int64](t)(s.AddEntry(ctx, l.user, NewEntry{Type: "game", Title: "Tidebound"}))
+			must[int64](t)(s.AddPerson(ctx, l.user, "Robin"))
+			must[int64](t)(s.AddPerson(ctx, l.user, "Sam"))
+			l.pass = must[int64](t)(s.AddPass(ctx, l.user, l.game, with()))
+			l.second = must[int64](t)(s.AddPass(ctx, l.user, l.game, with("Robin", "Sam")))
+			check(t, exec(ctx, l, `INSERT INTO steam_playtime (user_id, steam_id, app_id, minutes, since, seen_at, state)
+				VALUES (?1, '76561190000000001', 41, 60, '2026-12-01T00:00:00Z', '2026-12-02T00:00:00Z', 'waiting'),
+				(?1, '76561190000000001', 42, 60, '2026-12-01T00:00:00Z', '2026-12-02T00:00:00Z', 'waiting')`, l.user))
+			var pass int64
+			id := must[int64](t)(s.Record(ctx, l.user, g, "edit_pass", func(ctx context.Context) (string, error) {
+				var err error
+				pass, err = tt.act(ctx, l)
+				return "Orbit Gardener", err
+			}))
+			a := must[Action](t)(s.Action(ctx, l.user, id))
+			// Without its entries: what was done to them is another check.
+			if must[bool](t)(s.UndoRefused(ctx, l.user, a, nil)) {
+				t.Fatal("refused with nothing done since")
+			}
+			check(t, tt.since(ctx, l, pass))
+			if got := must[bool](t)(s.UndoRefused(ctx, l.user, a, nil)); got != tt.want {
+				t.Errorf("refused %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestUndoActionAcrossEntries(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
@@ -426,6 +597,24 @@ func TestUndoActionAcrossEntries(t *testing.T) {
 	}
 	if !live(first) || !live(second) {
 		t.Error("a refused undo trashed entries")
+	}
+
+	// An entry merged into the one it added counts when the merge came since,
+	// not when the action made it (an import matched to a title the user had).
+	var survivor int64
+	old := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Pier Nine (old)"}))
+	merging := record(func(ctx context.Context) (err error) {
+		if survivor, err = s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Pier Nine"}); err != nil {
+			return err
+		}
+		return s.tx(ctx, func(tx *sql.Tx) error { return mergeEntry(ctx, tx, survivor, old) })
+	})
+	a := must[Action](t)(s.Action(ctx, u, merging))
+	if edited := must[bool](t)(laterEdits(ctx, s.DB, u, survivor, a.Last)); edited {
+		t.Error("the action's own merge counts as done since")
+	}
+	if edited := must[bool](t)(laterEdits(ctx, s.DB, u, survivor, a.First)); !edited {
+		t.Error("a merge into the entry since isn't seen")
 	}
 
 	// An entry the action added, which the user trashed since, has nothing left to undo.
