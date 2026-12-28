@@ -546,10 +546,9 @@ Butaca asks only for the profile its user named, slowly.
   a game never played has `[]` for its stats, and a missing time is year 0.
 - **Goodies** (wallpapers, soundtracks) are listed as games (seen); they're
   dropped by their titles.
-- **Refusals**: 403, games not public (source): the default is friends only
-  (staff, 2018). A 403 that's a web page is taken for the site turning the
-  server away: GOG's own 404 is JSON (seen), a private profile's 403 wasn't
-  seen. Only the library has to be open to all visitors, not the
+- **Refusals**: 403 in JSON, games not public (seen): the default is friends
+  only (staff, 2018). A 403 that's a web page is taken for the site turning
+  the server away. Only the library has to be open to all visitors, not the
   profile (seen). 404, no such name (seen); a renamed or switched-off profile
   too (guessed).
 - **IGDB's `uid`** is GOG's product ID (seen: 11 of 12 found). An edition

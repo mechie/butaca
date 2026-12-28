@@ -8,6 +8,7 @@ exclude = [
   # developer.themoviedb.org are still checked).
   '^https://boardgamegeek\.com/',
   '^https://www\.themoviedb\.org/',
+  '^https://support\.gog\.com/',
   # Needs a signed-in user.
   '^https://github\.com/mechie/butaca/security/advisories/new$',
   # Placeholders.
