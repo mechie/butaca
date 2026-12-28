@@ -13,7 +13,7 @@
   {{template "store_form" .}}
 </section>
 {{end}}
-{{if ne $d.Status.State "none"}}<form method="post" action="/settings/stores/{{$d.Service}}/disconnect" class="actions"><button class="small danger">{{if $d.Status.Account}}{{t "stores.disconnect"}}{{else}}{{t "stores.remove"}}{{end}}</button></form>{{end}}
+{{if ne $d.Status.State "none"}}<form method="post" action="/settings/stores/{{$d.Service}}/disconnect" class="actions">{{template "once"}}<button class="small danger">{{if $d.Status.Account}}{{t "stores.disconnect"}}{{else}}{{t "stores.remove"}}{{end}}</button></form>{{end}}
 {{end}}
 {{end}}
 

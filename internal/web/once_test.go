@@ -28,15 +28,24 @@ var replaced = map[string]string{
 	"POST /health/dismiss": "the dismissal takes the place of the one before",
 }
 
+// firstKnows are routes that change nothing more when they're sent again,
+// but whose first answer says something the second can't tell.
+var firstKnows = map[string]string{
+	"POST /settings/stores/{service}/disconnect": "whether the store ended the sign-in, which is gone by the second",
+}
+
 // TestSentAgain sends each route's form (sweepRoutes) twice. Where the
-// second changes something, every form that posts there has a key, and
+// second changes something, or can't tell what the first did, every form that posts there has a key, and
 // with it the second changes nothing and leads where the first did.
 func TestSentAgain(t *testing.T) {
 	t.Parallel()
 	f := loadSweepFixture(t)
 	read := f.app(t)
 	var mu sync.Mutex
-	adds := map[string]bool{} // the routes that save something more
+	adds := map[string]bool{} // the routes that save something more, or in firstKnows
+	for pattern := range firstKnows {
+		adds[pattern] = true
+	}
 	t.Run("routes", func(t *testing.T) {
 		for _, r := range sweepRoutes {
 			if !strings.HasPrefix(r.pattern, "POST ") || replaced[r.pattern] != "" {

@@ -181,9 +181,13 @@ func TestStoreDisconnectEnds(t *testing.T) {
 		c, _, epic, _ := newStoresClient(t)
 		epic.endErr = err
 		c.post("/settings/stores/epic", form("input", "s3cret-key"))
-		v := toastValues(t, c.req(http.MethodPost, "/settings/stores/epic/disconnect", nil))
-		if v.Get("m") != want || v.Get("t") != "Epic Games" {
-			t.Errorf("ending it: %v, toast %v", err, v)
+		// Sent again, as its answer was lost, it still says so.
+		key := form("once", c.key("/settings/stores/epic", "/settings/stores/epic/disconnect"))
+		for range 2 {
+			v := toastValues(t, c.req(http.MethodPost, "/settings/stores/epic/disconnect", key))
+			if v.Get("m") != want || v.Get("t") != "Epic Games" {
+				t.Errorf("ending it: %v, toast %v", err, v)
+			}
 		}
 		contains(t, want, c.storeRow("epic"), ">Connect<")
 	}

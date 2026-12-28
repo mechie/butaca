@@ -192,7 +192,8 @@ dict: Name, Label, Form, Page */}}
 {{define "was"}}{{with .Form.Get "was"}}<input type="hidden" name="was" value="{{.}}" autocomplete="off">{{end}}{{end}}
 
 {{/* A form's own key, in each form that would save something more if it
-were sent twice: one sent again saves once (once.go). */}}
+were sent twice, or whose first answer says what the second can't know:
+one sent again saves once (once.go). */}}
 {{define "once"}}<input type="hidden" name="once" value="{{newKey}}" autocomplete="off">{{end}}
 
 {{define "date_fields"}}

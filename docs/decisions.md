@@ -1035,7 +1035,8 @@ even resends a form by itself when a connection it had kept open drops.
   twice. Rejected: a table, whose rows would be in every backup, for that.
 - **Forms that leave the library the same when sent twice have none**:
   `TestSentAgain` sends every route's form twice and names the ones that
-  need it.
+  need it. A store's Disconnect has one all the same: only the first try
+  knows whether the sign-in may still work there.
 
 ### An item links back to its list (2026-11-07)
 An item's page starts with "‹ <list>", not an X, which reads as
