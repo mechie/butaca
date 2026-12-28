@@ -1039,18 +1039,24 @@ more.
 
 ### Searching a list finds words however they're typed (2026-12-28)
 Library, People, Collections, the inbox's games and the assistants'
-`search_library`, `entry` and `person` find "Història d'una Ànima" from
-"anima historia", with either apostrophe (`titles.Search`).
+`search_library` find "Història d'una Ànima" from "anima historia", with
+either apostrophe (`titles.Search`).
 - **Each word may be anywhere in the title**, inside another too ("anima"
   in "L'Ànima"), but all in the same title: the Catalan one or the
   original, not some in each.
 - **What's typed without a space stays together**: "x-men" isn't an "x"
   and a "men". Punctuation folds away as in matching; a search of nothing
   else ("?") looks for it as typed.
+- **The assistants' `entry` and `person` want the words together, in
+  order** (`titles.NewPhrase`): they answer with the one match they find,
+  and "The Thing" would have been "Something in the Water". The very same
+  title or name comes first (`titles.Same`), and an answer not written
+  just as asked says so: folding makes "Alien³" "Alien".
 - **A SQL function, `holds`, folds on the way** (`db.Functions`), rather
   than a folded column every write of a title would have to keep: with
-  10,000 entries a search took about 0.2 s, 0.08 s more than `LIKE`. Only
-  queries call it, so a snapshot still opens in any SQLite.
+  10,000 entries, Library's page for a search took about 0.2 s, 0.08 s
+  more than with `LIKE`. Only queries call it, so a snapshot still opens
+  in any SQLite.
 
 ### Pages' data is typed (2026-12-08)
 Each page's `Data` is the type `pageData` names: `writePage` refuses

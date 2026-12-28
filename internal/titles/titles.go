@@ -73,9 +73,16 @@ type Search struct {
 // NewSearch reads a search as typed. Its words are what stands between
 // spaces, each folded as Plain folds a title, but for a space at an end
 // where it has punctuation: "C++" ends a word there, as it does in a title.
-func NewSearch(q string) Search {
+func NewSearch(q string) Search { return search(q, strings.Fields(q)) }
+
+// NewPhrase is a search for all of q together, its words in the order
+// typed, for a lookup that takes the one title found as the one meant:
+// "The Thing" isn't "Something in the Water".
+func NewPhrase(q string) Search { return search(q, []string{strings.TrimSpace(q)}) }
+
+func search(q string, words []string) Search {
 	s := Search{raw: strings.TrimSpace(q)}
-	for w := range strings.FieldsSeq(q) {
+	for _, w := range words {
 		f := fold(lower(w), false)
 		p := strings.Join(strings.Fields(f), " ")
 		if p == "" {
@@ -101,6 +108,13 @@ func (s Search) In(title string) bool {
 	}
 	title = " " + Plain(title) + " "
 	return !slices.ContainsFunc(s.words, func(w string) bool { return !strings.Contains(title, w) })
+}
+
+// Same reports, for each title, whether it's q but for case, accents and
+// punctuation (Plain). Nothing is the same as only punctuation.
+func Same(q string) func(title string) bool {
+	q = Plain(q)
+	return func(title string) bool { return q != "" && Plain(title) == q }
 }
 
 // Names folds a list of people's names ("Ana Ruiz, Kim and Lee Ortega")

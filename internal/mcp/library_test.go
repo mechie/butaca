@@ -206,6 +206,18 @@ func TestEntry(t *testing.T) {
 
 	call(t, l, "entry", `{}`, true)
 	call(t, l, "entry", `{"title":"Nothing Like It"}`, true)
+	if got := call(t, l, "entry", `{"title":"long órbit"}`, false); !strings.HasPrefix(got, "No entry is titled exactly that; this is the closest. Check it's the one meant.\nThe Long Orbit (book, 2019), entry 1\n") {
+		t.Errorf("without its article, with an accent:\n%s", got)
+	}
+	_, original := seededWith(t, `UPDATE works SET original_title = 'Lunas de Papel' WHERE title = 'Paper Moons'`)
+	const closest = "No entry is titled exactly that; this is the closest. Check it's the one meant.\n"
+	for title, note := range map[string]string{"paper MOONS": "", "pàper moons": closest, "Paper Moons³": closest, "LUNAS de Papel": "", "lunas de papél": closest} {
+		if got := call(t, library(t, original, "alex@example.com"), "entry", `{"title":"`+title+`"}`, false); !strings.HasPrefix(got, note+"Paper Moons (show") {
+			t.Errorf("%s, the same title:\n%s", title, got)
+		}
+	}
+	// One title with the words apart isn't taken for the one asked for.
+	call(t, l, "entry", `{"title":"orbit long"}`, true)
 	// Robin's entry, by id: not Alex's.
 	call(t, l, "entry", `{"id":18}`, true)
 }
@@ -269,6 +281,10 @@ func TestYearSummary(t *testing.T) {
 	call(t, l, "year_summary", `{"year":2024,"type":"books"}`, true)
 }
 
+// notExactly is what person says first when no name or alias is written
+// as the one given.
+const notExactly = "Nobody is called exactly that; the closest:\n\n"
+
 func TestPerson(t *testing.T) {
 	t.Parallel()
 	_, d := seeded(t)
@@ -297,11 +313,20 @@ func TestPerson(t *testing.T) {
 		t.Errorf("group:\n%s", got)
 	}
 	got = call(t, l, "person", `{"name":"réw"}`, false) // part of its alias
-	if !strings.HasPrefix(got, "Jordan (person 2)\naliases: crew\n") || !strings.Contains(got, "\nRiley (person 3)\naliases: crew\n") {
+	if !strings.HasPrefix(got, notExactly+"Jordan (person 2)\naliases: crew\n") || !strings.Contains(got, "\nRiley (person 3)\naliases: crew\n") {
 		t.Errorf("part of an alias:\n%s", got)
 	}
+	call(t, l, "person", `{"name":"ew cr"}`, true)
+	// Someone named so, before a group whose alias has the name in it.
+	_, crewed := seededWith(t, `INSERT INTO person_aliases (user_id, alias, person_id) VALUES (1, 'Sam''s table', 2), (1, 'Sam''s table', 3), (1, 'Rí', 2)`)
+	for name, want := range map[string]string{"sa": notExactly + "Sam (person 1)\n", "ri": notExactly + "Jordan (person 2)\n", "table": notExactly + "Jordan (person 2)\n"} {
+		got := call(t, library(t, crewed, "alex@example.com"), "person", `{"name":"`+name+`"}`, false)
+		if !strings.HasPrefix(got, want) || name != "table" && strings.Count(got, " (person ") != 1 {
+			t.Errorf("%s:\n%s", name, got)
+		}
+	}
 	got = call(t, l, "person", `{"name":"SÁM"}`, false)
-	if !strings.HasPrefix(got, "Sam (person 1)\n") || strings.Contains(got, "(person 4)") {
+	if !strings.HasPrefix(got, notExactly+"Sam (person 1)\n") || strings.Contains(got, "(person 4)") {
 		t.Errorf("with an accent:\n%s", got)
 	}
 	// A name is one however its capitals are typed, accents apart.

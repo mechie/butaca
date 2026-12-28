@@ -40,19 +40,26 @@ func (l *Library) person(ctx context.Context, raw json.RawMessage) (string, erro
 			called = append(called, n.ID)
 		}
 	}
-	people, err := scan[person](ctx, l.DB, `
-		SELECT id, name, notes FROM people
-		WHERE user_id = ? AND deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))
-		ORDER BY name COLLATE NOCASE, id`, l.User.ID, "["+strings.Join(called, ",")+"]")
-	if err == nil && len(people) == 0 {
-		people, err = scan[person](ctx, l.DB, `
-			SELECT id, name, notes FROM people
-			WHERE user_id = ?1 AND deleted_at IS NULL AND (holds(name, ?2)
-			  OR id IN (SELECT person_id FROM person_aliases WHERE user_id = ?1 AND holds(alias, ?2)))
-			ORDER BY name COLLATE NOCASE, id`, l.User.ID, name)
-	}
-	if err != nil {
-		return "", err
+	// Closest first: "Marti" is who has "Martí" as an alias, not Martina.
+	// Part of a group's alias counts only when no name has it: "Morgan" is
+	// Morgan Reed, not everyone in "Morgan's crew".
+	var people []person
+	exact := true
+	for i, by := range []struct{ named, arg string }{
+		{`id IN (SELECT value FROM json_each(?2))`, "[" + strings.Join(called, ",") + "]"},
+		{`(same_title(name, ?2) OR id IN (SELECT person_id FROM person_aliases WHERE user_id = ?1 AND same_title(alias, ?2)))`, name},
+		{`holds_phrase(name, ?2)`, name},
+		{`id IN (SELECT person_id FROM person_aliases WHERE user_id = ?1 AND holds_phrase(alias, ?2))`, name},
+	} {
+		if people, err = scan[person](ctx, l.DB, `SELECT id, name, notes FROM people
+			WHERE user_id = ?1 AND deleted_at IS NULL AND `+by.named+`
+			ORDER BY name COLLATE NOCASE, id`, l.User.ID, by.arg); err != nil {
+			return "", err
+		}
+		if len(people) > 0 {
+			exact = i == 0
+			break
+		}
 	}
 	if len(people) == 0 {
 		known, err := column(ctx, l.DB, `SELECT name FROM people WHERE user_id = ? AND deleted_at IS NULL
@@ -71,6 +78,9 @@ func (l *Library) person(ctx context.Context, raw json.RawMessage) (string, erro
 	}
 	const maxPeople = 5
 	var b strings.Builder
+	if !exact {
+		b.WriteString("Nobody is called exactly that; the closest:\n\n")
+	}
 	if len(people) > maxPeople {
 		fmt.Fprintf(&b, "%d people match; showing the first %d. Use a full name.\n\n", len(people), maxPeople)
 		people = people[:maxPeople]

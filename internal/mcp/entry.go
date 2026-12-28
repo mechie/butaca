@@ -27,7 +27,7 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 	if err := mcp.DecodeArgs(raw, &a); err != nil {
 		return "", err
 	}
-	rows, err := l.findEntry(ctx, a.ID, a.Title)
+	rows, exact, err := l.findEntry(ctx, a.ID, a.Title)
 	if err != nil {
 		return "", err
 	}
@@ -39,6 +39,10 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 	}
 	e := rows[0]
 	var b strings.Builder
+	if !exact {
+		// "Mother!" may have found "Mother", or "How I Met Your Mother".
+		b.WriteString("No entry is titled exactly that; this is the closest. Check it's the one meant.\n")
+	}
 	writeEntryHeader(&b, l, e)
 	for _, write := range []func(context.Context, *strings.Builder, entryRow) error{
 		l.writeRecommendations, l.writeCollections, l.writeOwned, l.writeActivity, l.writePlays, l.writeSeasons, l.writePasses,
@@ -50,12 +54,15 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 	return b.String(), nil
 }
 
-func (l *Library) findEntry(ctx context.Context, rawID json.RawMessage, title string) ([]entryRow, error) {
+// findEntry returns the user's entry with this id, or those with this
+// title. When none is written so, exact is false, and they are those with
+// the same title however it's typed (titles.Same), else those with it as
+// part of theirs.
+func (l *Library) findEntry(ctx context.Context, rawID json.RawMessage, title string) (rows []entryRow, exact bool, err error) {
 	var entryID int64
 	if len(rawID) > 0 && string(rawID) != "null" {
-		var err error
 		if entryID, err = l.idArg(rawID); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 	cols := `l.entry_id, ` + l.title() + ` AS title, l.type, l.release_year, l.original_title, l.status, l.ongoing, l.score,
@@ -67,19 +74,26 @@ func (l *Library) findEntry(ctx context.Context, rawID json.RawMessage, title st
 		(SELECT score_declined FROM library_entries e WHERE e.id = l.entry_id) AS declined`
 	switch t := strings.TrimSpace(title); {
 	case entryID != 0:
-		return scan[entryRow](ctx, l.DB, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ? AND l.entry_id = ?`, l.User.ID, entryID)
+		rows, err = scan[entryRow](ctx, l.DB, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ? AND l.entry_id = ?`, l.User.ID, entryID)
+		return rows, true, err
 	case t != "":
-		rows, err := scan[entryRow](ctx, l.DB, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ?
-			AND (l.title = ? COLLATE NOCASE OR EXISTS (SELECT 1 FROM json_each(l.titles) WHERE value = ? COLLATE NOCASE))
-			ORDER BY l.entry_id LIMIT 21`, l.User.ID, t, t)
-		if err != nil || len(rows) > 0 {
-			return rows, err
+		for i, same := range []string{
+			`(l.title = ? COLLATE NOCASE OR l.original_title = ? COLLATE NOCASE
+				OR EXISTS (SELECT 1 FROM json_each(l.titles) WHERE value = ? COLLATE NOCASE))`,
+			titleHolds("same_title"),
+		} {
+			rows, err = scan[entryRow](ctx, l.DB, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ?
+				AND `+same+` ORDER BY l.entry_id LIMIT 21`, l.User.ID, t, t, t)
+			if err != nil || len(rows) > 0 {
+				return rows, i == 0, err
+			}
 		}
-		return scan[entryRow](ctx, l.DB, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ?
-			AND `+titleHolds+`
+		rows, err = scan[entryRow](ctx, l.DB, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ?
+			AND `+titleHolds("holds_phrase")+`
 			ORDER BY `+l.title()+` COLLATE NOCASE, l.entry_id LIMIT 21`, l.User.ID, t, t, t)
+		return rows, false, err
 	}
-	return nil, errors.New("give id or title")
+	return nil, false, errors.New("give id or title")
 }
 
 func (l *Library) ambiguousEntries(rows []entryRow) string {

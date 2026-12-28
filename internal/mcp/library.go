@@ -77,11 +77,14 @@ func (l *Library) title() string {
 	return "coalesce(l.titles ->> '$." + lang + "', l.title)"
 }
 
-// titleHolds finds a search (db.Functions) in any of row l's titles
-// (canonical, original, or another language's), in whatever language the
-// user types. It takes the search three times.
-const titleHolds = `(holds(l.title, ?) OR holds(l.original_title, ?)
-	OR EXISTS (SELECT 1 FROM json_each(l.titles) WHERE holds(value, ?)))`
+// titleHolds finds a search in any of row l's titles (canonical,
+// original, or another language's), in whatever language the user types.
+// It takes the search three times. fn is how (db.Functions): holds for a
+// list, same_title and then holds_phrase to look one entry up.
+func titleHolds(fn string) string {
+	return `(` + fn + `(l.title, ?) OR ` + fn + `(l.original_title, ?)
+	OR EXISTS (SELECT 1 FROM json_each(l.titles) WHERE ` + fn + `(value, ?)))`
+}
 
 // FindUser returns the user with this login (users.auth_subject), or with
 // no login the only user, if there is exactly one.
@@ -227,7 +230,7 @@ func (l *Library) Tools() []mcp.Tool {
 				"Give id (from another tool) or title; an ambiguous title lists the matches.",
 			InputSchema: mcp.Schema(map[string]any{
 				"id":    map[string]any{"type": "string", "description": "Entry id, as another tool showed it."},
-				"title": map[string]any{"type": "string", "description": "Exact title, or words from it."},
+				"title": map[string]any{"type": "string", "description": "Exact title, or part of it; case and accents don't matter."},
 			}),
 			Call: l.entry,
 		},
@@ -248,7 +251,7 @@ func (l *Library) Tools() []mcp.Tool {
 			Name:  "person",
 			Title: "A person's recommendations and shared passes",
 			Description: "What a person recommended (with the user's scores and their average) and what the user watched, read or played with them (and in which years). " +
-				"name matches a person's name or alias, or words from one; case and accents don't matter; an alias can name a group. Unknown names list the people known.",
+				"name matches a person's name or alias, or part of one; case and accents don't matter; an alias can name a group. Unknown names list the people known.",
 			InputSchema: mcp.Schema(map[string]any{
 				"name": map[string]any{"type": "string"},
 				"type": typeProp,

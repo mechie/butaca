@@ -106,6 +106,47 @@ func TestSearch(t *testing.T) {
 	}
 }
 
+// A phrase keeps its words together and in order.
+func TestPhrase(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		title, q string
+		want     bool
+	}{
+		{"Something in the Water", "the thing", false},
+		{"The Thing", " THE  thing ", true},
+		{"L'Ànima del Món", "anima del mon", true},
+		{"L'Ànima del Món", "mon anima", false},
+		{"Lighthouse Keeper’s Diary", "house keeper's", true},
+		{"Who?", "?", true},
+		{"Who", "?", false},
+		{"R.U.R. Again", "r.u.r. again", true},
+	} {
+		if got := NewPhrase(c.q).In(c.title); got != c.want {
+			t.Errorf("phrase %q in %q: %v", c.q, c.title, got)
+		}
+	}
+}
+
+func TestSame(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"marti", "Martí", true},
+		{"L’ÀNIMA!", "l'anima", true},
+		{"marti", "Martina", false},
+		{"", "", false},
+		{"!", "?", false},
+		{"!", "!", false},
+	} {
+		if got := Same(c.a)(c.b); got != c.want {
+			t.Errorf("%q the same as %q: %v", c.a, c.b, got)
+		}
+	}
+}
+
 func TestNames(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string][]string{

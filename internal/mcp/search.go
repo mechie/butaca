@@ -41,7 +41,7 @@ func (l *Library) searchLibrary(ctx context.Context, raw json.RawMessage) (strin
 		args = append(args, v...)
 	}
 	if t := strings.TrimSpace(a.Title); t != "" {
-		add(titleHolds, t, t, t)
+		add(titleHolds("holds"), t, t, t)
 	}
 	if a.Type != "" {
 		add("l.type = ?", a.Type)

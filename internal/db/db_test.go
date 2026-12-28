@@ -189,6 +189,12 @@ func TestHolds(t *testing.T) {
 			}
 		}
 	}
+	var together string
+	if err := ro.QueryRowContext(t.Context(), `SELECT holds('The Thing', 'thing the') || holds_phrase('The Thing', 'thing the')
+		|| holds_phrase('The Thing', 'the thing') || holds_phrase(NULL, 'the')
+		|| same_title('The Thing', 'thing') || same_title('The Thíng', 'the thing')`).Scan(&together); err != nil || together != "101001" {
+		t.Errorf("holds_phrase and same_title: %q, %v", together, err)
+	}
 	// Not from the schema: a snapshot must open in any SQLite.
 	mustExec(t, d, `CREATE VIEW v AS SELECT holds(title, 'dune') FROM items`)
 	if _, err := d.ExecContext(t.Context(), `SELECT * FROM v`); err == nil {

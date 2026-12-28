@@ -74,20 +74,32 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 // connection:
 //
 //   - holds(text, search): whether text holds what someone typed into a
-//     list's search (titles.Search); 0 for a NULL text.
+//     list's search (titles.NewSearch);
+//   - holds_phrase(text, phrase): whether it holds the words together
+//     (titles.NewPhrase);
+//   - same_title(text, title): whether it's that title or name, however
+//     it's typed (titles.Same).
 //
+// All are 0 for a NULL text.
 // Only queries may call them, not the schema: a snapshot must open in any
 // SQLite.
 func Functions(c *sqlite3.Conn) error {
-	return c.CreateFunction("holds", 2, sqlite3.DETERMINISTIC|sqlite3.DIRECTONLY, func(ctx sqlite3.Context, arg ...sqlite3.Value) {
-		// The search is the same on every row: read once per statement.
-		search, ok := ctx.GetAuxData(1).(titles.Search)
-		if !ok {
-			search = titles.NewSearch(arg[1].Text())
-			ctx.SetAuxData(1, search)
-		}
-		ctx.ResultBool(arg[0].Type() != sqlite3.NULL && search.In(arg[0].Text()))
-	})
+	find := func(name string, read func(string) func(string) bool) error {
+		return c.CreateFunction(name, 2, sqlite3.DETERMINISTIC|sqlite3.DIRECTONLY, func(ctx sqlite3.Context, arg ...sqlite3.Value) {
+			// The search is the same on every row: read once per statement.
+			in, ok := ctx.GetAuxData(1).(func(string) bool)
+			if !ok {
+				in = read(arg[1].Text())
+				ctx.SetAuxData(1, in)
+			}
+			ctx.ResultBool(arg[0].Type() != sqlite3.NULL && in(arg[0].Text()))
+		})
+	}
+	return errors.Join(
+		find("holds", func(q string) func(string) bool { return titles.NewSearch(q).In }),
+		find("holds_phrase", func(q string) func(string) bool { return titles.NewPhrase(q).In }),
+		find("same_title", titles.Same),
+	)
 }
 
 // Optimize refreshes the query planner's statistics (sqlite_stat1) of

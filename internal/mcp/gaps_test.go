@@ -115,7 +115,7 @@ func TestPersonEdges(t *testing.T) {
 		t.Errorf("bare person:\n%q", got)
 	}
 	// Part of a name finds them.
-	if got := call(t, alex, "person", `{"name":"ivefold 3"}`, false); !strings.HasPrefix(got, "Fivefold 3 (person 202)\n") {
+	if got := call(t, alex, "person", `{"name":"ivefold 3"}`, false); !strings.HasPrefix(got, notExactly+"Fivefold 3 (person 202)\n") {
 		t.Errorf("part of a name:\n%s", got)
 	}
 	// Five matches are all shown; a sixth is cut and said.
@@ -124,7 +124,7 @@ func TestPersonEdges(t *testing.T) {
 		t.Errorf("5 matches (%d shown):\n%s", n, got)
 	}
 	got = call(t, alex, "person", `{"name":"Sixfold"}`, false)
-	if n := strings.Count(got, "(person "); n != 5 || !strings.HasPrefix(got, "6 people match; showing the first 5. Use a full name.\n\n") {
+	if n := strings.Count(got, "(person "); n != 5 || !strings.HasPrefix(got, notExactly+"6 people match; showing the first 5. Use a full name.\n\n") {
 		t.Errorf("6 matches (%d shown):\n%s", n, got)
 	}
 
