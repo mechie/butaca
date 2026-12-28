@@ -42,7 +42,7 @@ RACE = -race -gcflags='github.com/ncruces/go-sqlite3-wasm/...=-race=false' \
 # new unless this is off, and memory another test had looks like a race.
 RACE_ENV = GOEXPERIMENT=nosizespecializedmalloc
 
-.PHONY: site site-test check lint test vuln secrets e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover jscover fuzz fuzz-targets mutate mutate-targets live dist release
+.PHONY: site site-test check lint test test-on vuln secrets e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover jscover fuzz fuzz-targets mutate mutate-targets live dist release
 
 # The app module: what CI's test job runs.
 check: lint test vuln
@@ -126,6 +126,14 @@ lint:
 
 test:
 	$(RACE_ENV) $(GOTEST) $(RACE) ./...
+
+# The tests with Go's clock on another DAY, anything GNU date takes: what
+# passes today and won't then. Weekly, .github/workflows/onday.yml runs next
+# 1 January and a year from now. -count=1: Go's test cache doesn't know
+# the day, and would repeat an old pass.
+DAY ?= 1 January next year
+test-on:
+	sh tools/onday.sh '$(DAY)' go test -count=1 ./...
 
 vuln:
 	$(GOVULNCHECK) ./...

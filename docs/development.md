@@ -24,6 +24,7 @@ make cover   # coverage of the unit and browser tests together, into coverage/; 
 make jscover # the lines of internal/web/static/*.js the browser tests run, and which tests, into coverage/js/
 make secrets # look for secrets in the git history, or in the commits after SINCE=<commit>
 make fuzz    # each fuzz target for FUZZTIME (default 1m), or the one FUZZ=<folder>/<name> names
+make test-on DAY=2027-01-01  # the tests with the clock on another day
 make mutate  # mutation testing: the changes to each MUTATE package's code its tests don't notice
 make live    # the real providers' APIs, with their keys in the environment or .env
 make site    # the demo site, the app built for the browser, into _site/
@@ -55,7 +56,7 @@ on a 500 or on a refused form that wrote anything, `FuzzUndo`, random
 taps undone, and `FuzzSteamPlay`, random Steam play and answers to it) runs nightly for 10 minutes in its own job, carrying on from the inputs
 earlier nights found (`fuzz.yml`; a failing input lands in the
 package's `testdata/fuzz/`, to commit with the fix). `make mutate` runs weekly, each package in its own job (`internal/store` in several, split by its files' first letter), and reports the changes to the code no test notices (`mutation.yml`).
-`make live` runs
+`make test-on` runs the tests weekly with the clock on next 1 January and a year ahead (`onday.yml`), so a test or the demo library that will break as time passes is found before that day. `make live` runs
 weekly (`live.yml`) with the providers' keys as repository secrets.
 CodeQL scans the Go, JavaScript and workflows on every pull request and
 push to `main`, and weekly (`codeql.yml`), OpenSSF Scorecard rates
