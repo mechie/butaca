@@ -3,6 +3,7 @@ package storesync
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -813,6 +814,18 @@ func TestWishlist(t *testing.T) {
 		t.Error("said to be missing before it's read")
 	}
 	w.run()
+	left := func() int {
+		todo, err := w.Store.StoreCoversToFetch(ctx, w.u)
+		w.ok(err)
+		return len(todo)
+	}
+	before := left()
+	none, err := json.Marshal(coverJob{UserID: w.u, Game: 999, Wish: true})
+	w.ok(err)
+	w.ok(w.cover(ctx, none))
+	if n := left(); n != before || n == 0 {
+		t.Errorf("a cover no longer needed fetched another's: %d left of %d", n, before)
+	}
 	w.clock = w.clock.Add(time.Minute)
 	w.run() // the covers
 	if !slices.Equal(w.gog.wished, []string{"two"}) || !w.status("gog").Wishlist {
@@ -909,5 +922,16 @@ func TestLongWishlist(t *testing.T) {
 	w.run()
 	if len(w.igdb.asked) != 2 {
 		t.Errorf("asked %q", w.igdb.asked)
+	}
+	// Just asked about, none is again.
+	w.ok(w.Schedule(ctx))
+	w.clock = w.clock.Add(spread)
+	w.run()
+	if len(w.igdb.asked) != 2 {
+		t.Errorf("asked again at once: %q", w.igdb.asked)
+	}
+	w.ok(w.Connect(ctx, w.u, "itch", "alex:one"))
+	if st := w.status("itch"); !st.Account || st.CanWish {
+		t.Errorf("itch.io's, connected: %+v", st)
 	}
 }

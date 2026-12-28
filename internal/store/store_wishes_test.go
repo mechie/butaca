@@ -454,6 +454,32 @@ func TestSteamTwins(t *testing.T) {
 	w.ok(w.s.SkipWish(w.ctx, w.u, 0, 1, false))
 	must[int64](t)(w.s.AddEntry(w.ctx, w.u, NewEntry{Type: "game", Title: "Prism", ExternalIDs: map[string]any{"steam": "1"}}))
 	w.want("2026-12-10", "offered: Prism")
+
+	w = newWisher(t)
+	w.connect("gog")
+	w.ok(w.s.SaveSteamGames(w.ctx, w.u, []SteamOwned{{AppID: 3, Name: "Prism"}}, wishDay))
+	w.wish(wishDay, map[int64]WishDetails{1: {Name: "Prism", Release: "2006"}})
+	w.want("2026-12-10", "offered: Prism")
+	w.wishAt("gog", wishDay, StoreWish{ID: "a", Name: "Prism"})
+	w.want("2026-12-10", "")
+}
+
+// A cover goes with where it's from.
+func TestWishAlso(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ g, o, want [2]string }{
+		{[2]string{"", "u1"}, [2]string{"f2", "u2"}, [2]string{"f2", "u2"}},
+		{[2]string{"", "u1"}, [2]string{"", "u2"}, [2]string{"", "u1"}},
+		{[2]string{"", ""}, [2]string{"", "u2"}, [2]string{"", "u2"}},
+		{[2]string{"f1", "u1"}, [2]string{"f2", "u2"}, [2]string{"f1", "u1"}},
+		{[2]string{"f1", ""}, [2]string{"f2", "u2"}, [2]string{"f1", ""}},
+	} {
+		g := WishlistGame{Cover: c.g[0], CoverURL: c.g[1]}
+		g.also(WishlistGame{Cover: c.o[0], CoverURL: c.o[1]})
+		if got := [2]string{g.Cover, g.CoverURL}; got != c.want {
+			t.Errorf("%q and %q: %q, want %q", c.g, c.o, got, c.want)
+		}
+	}
 }
 
 // Come out at one store, a game out at another before it was wished for
@@ -520,6 +546,38 @@ func TestWishCopiesChange(t *testing.T) {
 		// Wished for there once it's out, it may have come out since too.
 		w.wishAt("itch", later(6), fern("i"))
 		w.want("2026-12-16", "out: Fern")
+	})
+	t.Run("out at one, to come at another wished for before", func(t *testing.T) {
+		t.Parallel()
+		w := setup(t)
+		g, x := fern("a"), fern("x")
+		g.Coming, g.Added, x.Added = true, wishDay.AddDate(0, 0, -9), wishDay.AddDate(0, 0, -1)
+		w.wishAt("gog", wishDay, g)
+		w.wishAt("epic", wishDay, x)
+		w.want("2026-12-10", "offered: Fern")
+	})
+	t.Run("one on a wishlist turned off", func(t *testing.T) {
+		t.Parallel()
+		w := setup(t)
+		w.wishAt("gog", wishDay, fern("a"))
+		x := fern("x")
+		x.Release = onDay("2026-12-15")
+		w.wishAt("epic", later(10), x)
+		w.ok(w.s.SetStoreWishlist(w.ctx, w.u, "gog", false))
+		w.want("2026-12-20", "offered: Fern") // since before it was wished for, as far as is read
+	})
+	t.Run("all are skipped", func(t *testing.T) {
+		t.Parallel()
+		w := setup(t)
+		w.wishAt("gog", wishDay, fern("a"))
+		w.wishAt("epic", wishDay, fern("x"))
+		w.wishAt("itch", wishDay, fern("i"))
+		w.ok(w.s.SkipWish(w.ctx, w.u, w.wishRow("epic", "x"), 0, true))
+		var n int
+		w.ok(w.s.DB.QueryRowContext(w.ctx, `SELECT count(*) FROM store_wishes WHERE skipped_at IS NOT NULL`).Scan(&n))
+		if n != 3 {
+			t.Errorf("%d of 3 skipped", n)
+		}
 	})
 	t.Run("known by one off its wishlist", func(t *testing.T) {
 		t.Parallel()
