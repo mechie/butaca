@@ -24,8 +24,9 @@ Passkeys or passwords would come in only if Serve were replaced.
 - **A locked-down container**, each on its own network (they talk only
   through socket volumes), so the internet-facing MCP sidecar reaches
   neither the app nor its sidecar. The sidecars are locked down too, but
-  as root (`research/infra.md`, "Deployment shape"). Snapshots are 0600:
-  SQLite's 0644 let any host account read every library.
+  as root (`research/infra.md`, "Deployment shape"). Snapshots and new
+  databases are 0600 (one that's there keeps its mode): SQLite's 0644
+  let any host account read every library.
 - **Other people reach Butaca through node sharing**, without joining
   the tailnet.
 

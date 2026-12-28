@@ -30,6 +30,11 @@ func TestSiteWorkerNamesTheApp(t *testing.T) {
 		if m, err := os.ReadFile(filepath.Join(dir, "demo", "meta.json")); err != nil || json.Unmarshal(m, &meta) != nil {
 			t.Fatalf("meta.json: %v", err)
 		}
+		if fi, err := os.Stat(filepath.Join(dir, "demo", "demo.db")); err != nil {
+			t.Error(err)
+		} else if fi.Mode().Perm() != 0o644 {
+			t.Errorf("the site's host can't read the library: %v", fi.Mode())
+		}
 		if !bytes.HasSuffix(b, []byte("const APP = \""+meta.App+"\";\n")) {
 			t.Errorf("the worker doesn't end with meta.json's app, %q", meta.App)
 		}

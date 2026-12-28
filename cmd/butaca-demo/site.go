@@ -41,6 +41,11 @@ func buildSite(ctx context.Context, dir, src string) error {
 	if err != nil {
 		return err
 	}
+	// A new database is its owner's alone (db.Open); the site's host reads
+	// this one.
+	if err := os.Chmod(filepath.Join(dir, "demo", "demo.db"), 0o644); err != nil { // #nosec G302 -- a public website's file
+		return err
+	}
 	hash := fmt.Sprintf("%x", sha256.Sum256(app))
 	meta, err := json.Marshal(map[string]any{"schema": schema, "bytes": len(app), "app": hash})
 	if err != nil {
