@@ -36,6 +36,7 @@ type fakeEpic struct {
 	refusal  string // the grant's, with HTTP 400
 	fail     map[string]int
 	answer   map[string]string
+	wishes   func(start int) string // the wishlist's page from there
 	requests []*http.Request
 	forms    []url.Values
 }
@@ -83,6 +84,14 @@ func (f *fakeEpic) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if status := f.fail[r.URL.Path]; status != 0 {
 		w.WriteHeader(status)
+		return
+	}
+	if r.URL.Path == wishesPath && f.wishes != nil {
+		var q struct{ Variables struct{ Start, Count int } }
+		if err := json.NewDecoder(r.Body).Decode(&q); err != nil || q.Variables.Count != wishesPage {
+			f.t.Errorf("asked for %+v, %v", q, err)
+		}
+		fmt.Fprint(w, f.wishes(q.Variables.Start))
 		return
 	}
 	if body, ok := f.answer[r.URL.Path]; ok {

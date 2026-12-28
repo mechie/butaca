@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -13,7 +14,14 @@ import (
 	"github.com/mechie/butaca/internal/storesync"
 )
 
-const wishesQuery = `query { Wishlist { wishlistItems { elements { offerId created
+// A wishlist is read in pages, 10,000 games at most: asked for a long one
+// whole, Epic often times out.
+const (
+	wishesPage   = 100
+	maxWishPages = 100
+)
+
+const wishesQuery = `query wishes($start: Int!, $count: Int!) { Wishlist { wishlistItems(start: $start, count: $count) { elements { offerId created
 	offer(locale: "en-US") { title offerType releaseDate pcReleaseDate effectiveDate prePurchase categories { path } keyImages { type url } } } } } }`
 
 type wish struct {
@@ -40,21 +48,27 @@ func (a *API) Wishes(ctx context.Context, secret string, renewed func(secret str
 	if err != nil {
 		return nil, err
 	}
-	var data struct {
-		Wishlist *struct {
-			Items *struct {
-				Elements []wish `json:"elements"`
-			} `json:"wishlistItems"`
-		} `json:"Wishlist"`
+	var list []wish
+	seen := map[string]bool{}
+	for n := 0; ; n++ {
+		if n == maxWishPages {
+			return nil, fmt.Errorf("epic: the wishlist goes on past %d pages", maxWishPages)
+		}
+		page, err := a.wishes(ctx, s, len(list))
+		if err != nil {
+			return nil, err
+		}
+		if len(page) == 0 {
+			break
+		}
+		for _, w := range page {
+			if seen[w.Offer] {
+				return nil, errors.New("epic: the wishlist changed while it was read")
+			}
+			seen[w.Offer] = true
+		}
+		list = append(list, page...)
 	}
-	cookie := http.Header{"Cookie": {(&http.Cookie{Name: "EPIC_EG1", Value: s.AccessToken}).String()}}
-	if _, err := provider.GraphQL(ctx, a.Client, a.StoreBase+"/graphql", cookie, wishesQuery, nil, 0, &data); err != nil {
-		return nil, err
-	}
-	if data.Wishlist == nil || data.Wishlist.Items == nil || data.Wishlist.Items.Elements == nil {
-		return nil, errors.New("epic: the answer holds no wishlist")
-	}
-	list := data.Wishlist.Items.Elements
 	out := []storesync.Wish{}
 	gone := 0
 	for _, w := range list {
@@ -71,6 +85,33 @@ func (a *API) Wishes(ctx context.Context, secret string, renewed func(secret str
 		return nil, errors.New("epic: none of the wishlist's games have a name")
 	}
 	return out, nil
+}
+
+// wishes returns the page of the wishlist from a game on: none, past its end.
+func (a *API) wishes(ctx context.Context, s session, start int) ([]wish, error) {
+	var data struct {
+		Wishlist *struct {
+			Items *struct {
+				Elements []wish `json:"elements"`
+			} `json:"wishlistItems"`
+		} `json:"Wishlist"`
+	}
+	cookie := http.Header{"Cookie": {(&http.Cookie{Name: "EPIC_EG1", Value: s.AccessToken}).String()}}
+	ask := func() error {
+		_, err := provider.GraphQL(ctx, a.Client, a.StoreBase+"/graphql", cookie, wishesQuery, map[string]any{"start": start, "count": wishesPage}, 0, &data)
+		return err
+	}
+	err := ask()
+	if err != nil && strings.Contains(err.Error(), "Timed out") { // the store's own service did, in an HTTP 200
+		err = ask()
+	}
+	if err != nil {
+		return nil, err
+	}
+	if data.Wishlist == nil || data.Wishlist.Items == nil || data.Wishlist.Items.Elements == nil {
+		return nil, errors.New("epic: the answer holds no wishlist")
+	}
+	return data.Wishlist.Items.Elements, nil
 }
 
 // undated is the first year that stands for no date.

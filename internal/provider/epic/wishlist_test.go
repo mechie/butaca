@@ -16,6 +16,22 @@ func wishes(elements ...string) string {
 	return `{"data":{"Wishlist":{"wishlistItems":{"elements":[` + strings.Join(elements, ",") + `]}}}}`
 }
 
+func onePage(elements ...string) func(int) string { return pages(elements) }
+
+// pages answers with each page from where the ones before it end.
+func pages(all ...[]string) func(int) string {
+	return func(start int) string {
+		at := 0
+		for _, p := range all {
+			if at == start {
+				return wishes(p...)
+			}
+			at += len(p)
+		}
+		return wishes()
+	}
+}
+
 func offered(id, offer string) string {
 	return fmt.Sprintf(`{"offerId":%q,"created":"2026-11-02T10:20:30.123Z","offer":%s}`, id, offer)
 }
@@ -23,7 +39,7 @@ func offered(id, offer string) string {
 func TestWishes(t *testing.T) {
 	t.Parallel()
 	f, a := fake(t) // on 2026-12-26
-	f.answer[wishesPath] = wishes(
+	f.wishes = onePage(
 		offered("o1", `{"title":" Lantern Keep ","offerType":"BASE_GAME","releaseDate":"2021-05-06T15:00:00.000Z","pcReleaseDate":null,"effectiveDate":"2021-04-01T15:00:00.000Z","prePurchase":null,
 			"keyImages":[{"type":"OfferImageWide","url":"https://cdn1.epicgames.com/w.jpg"},{"type":"OfferImageTall","url":"https://cdn1.epicgames.com/t.jpg"}]}`),
 		offered("o2", `{"title":"Moss Circuit","offerType":"EDITION","releaseDate":"2027-03-04T15:00:00.000Z","keyImages":[{"type":"OfferImageTall","url":"https://elsewhere.example/t.jpg"}]}`),
@@ -66,7 +82,7 @@ func TestWishes(t *testing.T) {
 		t.Errorf("saved %d secrets", len(saved))
 	}
 
-	f.answer[wishesPath] = wishes()
+	f.wishes = onePage()
 	if got, err := a.Wishes(t.Context(), refresh, func(string) error { return nil }); err != nil || got == nil || len(got) != 0 {
 		t.Errorf("empty: %v, %v", got, err)
 	}
@@ -80,13 +96,12 @@ func TestWishesRefused(t *testing.T) {
 		"no items":     `{"data":{"Wishlist":{"wishlistItems":null}}}`,
 		"no list":      `{"data":{"Wishlist":{"wishlistItems":{}}}}`,
 		"no offer ID":  wishes(offered("", `{"title":"Kelp"}`)),
-		"none known":   wishes(offered("o1", "null"), offered("o2", "null")),
 		"another page": `<html>`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f, a := fake(t)
-			f.answer[wishesPath] = body
+			f.wishes = func(int) string { return body }
 			if got, err := a.Wishes(t.Context(), refresh, func(string) error { return nil }); err == nil || got != nil || strings.Contains(err.Error(), access) {
 				t.Errorf("%v, %v", got, err)
 			}
@@ -100,5 +115,53 @@ func TestWishesRefused(t *testing.T) {
 	f.refusal = refreshRefused
 	if _, err := a.Wishes(t.Context(), refresh, func(string) error { return nil }); !errors.Is(err, storesync.ErrSignedOut) {
 		t.Errorf("signed out: %v", err)
+	}
+}
+
+func TestLongWishlist(t *testing.T) {
+	t.Parallel()
+	page := func(from, n int) (out []string) {
+		for i := range n {
+			out = append(out, offered(fmt.Sprint("o", from+i), `{"title":"Kelp"}`))
+		}
+		return out
+	}
+	const stalled = `{"errors":[{"message":"WishlistQuery/wishlistItems: Timed out after 10000ms"}],"data":{"Wishlist":{"wishlistItems":null}}}`
+	ask := func(t *testing.T, answer func(int) string) (int, int, error) {
+		f, a := fake(t)
+		f.wishes = answer
+		got, err := a.Wishes(t.Context(), refresh, func(string) error { return nil })
+		return len(got), f.count(wishesPath), err
+	}
+	// A page shorter than asked for isn't the end: an empty one is.
+	if n, asked, err := ask(t, pages(page(0, 100), page(100, 40), page(140, 3))); n != 143 || asked != 4 || err != nil {
+		t.Errorf("%d wishes in %d requests, %v", n, asked, err)
+	}
+	stalls := 0
+	if n, asked, err := ask(t, func(start int) string {
+		if stalls++; stalls == 1 {
+			return stalled
+		}
+		return pages(page(0, 2))(start)
+	}); n != 2 || asked != 3 || err != nil {
+		t.Errorf("stalled once: %d wishes in %d requests, %v", n, asked, err)
+	}
+	for name, c := range map[string]struct {
+		answer func(int) string
+		asked  int
+		says   string
+	}{
+		"always stalled": {func(int) string { return stalled }, 2, "Timed out"},
+		"refused":        {func(int) string { return `{"errors":[{"message":"notLoggedIn"}]}` }, 1, "notLoggedIn"},
+		"changed":        {pages(page(0, 3), page(2, 3)), 2, "changed while"},
+		"none known":     {onePage(offered("o1", "null"), offered("o2", "null")), 2, "have a name"},
+		"endless":        {func(start int) string { return wishes(page(start, 1)...) }, maxWishPages, "past 100 pages"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if n, asked, err := ask(t, c.answer); err == nil || !strings.Contains(err.Error(), c.says) || n != 0 || asked != c.asked {
+				t.Errorf("%d wishes in %d requests, %v", n, asked, err)
+			}
+		})
 	}
 }

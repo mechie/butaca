@@ -614,8 +614,10 @@ in the database and so in its backups.
 - **Covers**: portraits on `cdn1.epicgames.com`, for games IGDB hasn't.
 - **Wishlist**: `POST https://store.epicgames.com/graphql`, the store's own,
   with the access token as its `EPIC_EG1` cookie (seen; without it, HTTP
-  200 with `errors`). `Wishlist{wishlistItems{elements{…}}}` has every game
-  in one answer, with no pages (seen, of 44), each with when it was added
+  200 with `errors`). `Wishlist{wishlistItems(start, count){elements{…}}}`
+  has any part of it, or all without the two; but then a third of the
+  answers were "Timed out after 10000ms", of 160 games, and none of 34 for
+  100 at a time (seen, 2026-12-28). Each game comes with when it was added
   and its offer, whose ID is IGDB's `uid`. `effectiveDate` is when it's on
   sale from, 2099 for no day known; `releaseDate` is then the last day of
   the quarter or year announced, or 2099 too (seen). A pre-order is on sale
