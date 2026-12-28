@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/kit/oauth"
@@ -147,10 +148,14 @@ func (s *server) lifetimes(r *http.Request, pick oauth.Lifetime) []lifetimeChoic
 
 // consentCSP is the app's policy, except that forms may also end up at the
 // client's redirect URI: browsers apply form-action to the redirect that
-// answers the consent form.
+// answers the consent form. A policy can't name an IPv6 address, which
+// browsers pass over, so a client that listens on [::1] gets any http:.
 func consentCSP(w http.ResponseWriter, redirectOrigin string) {
 	if redirectOrigin == "" {
 		return
+	}
+	if strings.HasPrefix(redirectOrigin, "http://[") {
+		redirectOrigin = "http:"
 	}
 	w.Header().Set("Content-Security-Policy", cspFormAction(redirectOrigin))
 }
