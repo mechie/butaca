@@ -56,6 +56,8 @@ func TestWishes(t *testing.T) {
 		offered("o15", `{"title":"Umber","offerType":"EDITION","pcReleaseDate":"2024-05-06T00:00:00.000Z","effectiveDate":"2027-02-03T00:00:00.000Z","keyImages":[{"type":"OfferImageTall","url":"https://cdn2.unrealengine.com/u.jpg"}]}`),
 		offered("o16", `{"title":"Vane","offerType":"BASE_GAME","releaseDate":"2026-06-30T00:00:00.000Z","effectiveDate":"2099-01-01T00:00:00.000Z"}`),
 		offered("o17", `{"title":"Wicker","offerType":"BASE_GAME","prePurchase":true}`),
+		offered("o18", `{"title":"Yarrow","offerType":"BASE_GAME","releaseDate":"2027-06-30T00:00:00.000Z","effectiveDate":"2090-05-02T00:00:00.000Z"}`),
+		offered("o19", `{"title":"Zinc","offerType":"BASE_GAME","releaseDate":"2090-05-02T00:00:00.000Z"}`),
 		offered("o9", `null`), offered("o10", `{"title":" "}`))
 	var saved []string
 	got, err := a.Wishes(t.Context(), refresh, func(s string) error { saved = append(saved, s); return nil })
@@ -75,7 +77,7 @@ func TestWishes(t *testing.T) {
 	}
 	want := []string{"o1 Lantern Keep false 2021-05-06 https://cdn1.epicgames.com/t.jpg", "o2 Moss Circuit true 2027-03-04 ", "o3 Fog Lamp true  ", "o4 Kite Season true 2027-02-01 ",
 		"o5 Dune Post false 2026-12-01 ", "o6 Salt Ferry true 2027-01-05 ", "o7 Tin Owl false  ",
-		"o12 Reed Harbour true  ", "o13 Slate Run true 2027-03-30 ", "o14 Tide Post true 2027-03-31 ", "o15 Umber true 2027-02-03 https://cdn2.unrealengine.com/u.jpg", "o16 Vane true  ", "o17 Wicker true  "}
+		"o12 Reed Harbour true  ", "o13 Slate Run true 2027-03-30 ", "o14 Tide Post true 2027-03-31 ", "o15 Umber true 2027-02-03 https://cdn2.unrealengine.com/u.jpg", "o16 Vane true  ", "o17 Wicker true  ", "o18 Yarrow true  ", "o19 Zinc true  "}
 	if !slices.Equal(lines, want) {
 		t.Errorf("wishes\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
 	}
