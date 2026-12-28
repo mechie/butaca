@@ -134,14 +134,35 @@ func TestListSearch(t *testing.T) {
 	if p := s.path(); p != "/people?q="+url.QueryEscape(want) {
 		t.Errorf("address %s", p)
 	}
+	// Read out from an element that was there before.
+	const said = `body > [aria-live]`
+	s.wantText(said, s.text(`#people-list .list-count`))
 
 	s.open("/collections")
 	s.typeIn(`input[name=q]`, "zzzz")
 	s.eventually("nothing found", func(ctx context.Context) bool {
 		return s.textNow(ctx, `#collections-list .empty`) != ""
 	})
+	s.wantText(said, s.text(`#collections-list h2`))
 	if n := s.count(`#collections-list svg, #collections-list .empty-icon`); n != 0 {
 		t.Error("a search that finds nothing shows the page's empty-state picture")
+	}
+
+	s.open("/library")
+	s.wantText(said, "")
+	s.typeIn(`input[name=q]`, "zzzz")
+	s.eventually("nothing in the library", func(ctx context.Context) bool {
+		return s.textNow(ctx, `#library-list .empty`) != ""
+	})
+	s.wantText(said, "0 titles. "+s.text(`#library-list h2`))
+
+	// A tab of the inbox finds games in lists of their own too.
+	for tab, title := range map[string]string{"played": "Orbit Gardener", "ignored": "Ninepin Wizards"} {
+		s.open("/inbox?show=" + tab)
+		s.typeIn(`input[name=q]`, title)
+		s.eventually("1 game read out on "+tab, func(ctx context.Context) bool { return s.textNow(ctx, said) == "1 game" })
+		s.typeIn(`input[name=q]`, "zzzz")
+		s.eventually("Nothing matches. read out on "+tab, func(ctx context.Context) bool { return s.textNow(ctx, said) == "Nothing matches." })
 	}
 }
 

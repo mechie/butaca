@@ -24,6 +24,9 @@
 //   data-swap="id…"    GET search form that redraws only those regions     rematch, review_item
 //   data-live="id…"    search field: as it's typed (and on Enter) its      list_search, library
 //                      form redraws only those regions
+//   data-say           in a region a search redraws: read out by screen    library, people,
+//                      readers, as what's found takes the old one's place collections
+//   data-say="text"    on the region itself: that is read out instead     inbox
 //   data-grow="n"      a long list's Show more, after its n rows: the next grow
 //                      rows join the list (in the element with an id
 //                      around it) well before it's reached; a heading
@@ -1080,6 +1083,25 @@
     });
   }
 
+  // A redrawn region is new elements, which a screen reader doesn't read
+  // out by itself: what a search found (data-say) goes through one that
+  // stays.
+  var said;
+  if (document.querySelector("[data-live]")) {
+    said = el("p", { "class": "sr", "aria-live": "polite" });
+    document.body.append(said);
+  }
+  function announce(ids) {
+    var found = [];
+    ids.forEach(function (id) {
+      var r = document.getElementById(id);
+      if (r.dataset.say) found.push(r.dataset.say);
+      else each(document.querySelectorAll("#" + id + "[data-say], #" + id + " [data-say]"), function (s) { found.push(s.textContent); });
+    });
+    found = found.join(". ");
+    if (said && said.textContent !== found) said.textContent = found;
+  }
+
   // swap runs a search form's query and redraws its regions (ids); the
   // address follows, so a reload shows the same. Should anything fail, the
   // form loads the page as it would without JavaScript.
@@ -1094,6 +1116,7 @@
     fetchPage(url.href).then(function (doc) {
       if (mine !== form.asked) return;
       if (!redraw(doc, ids, false)) throw new Error("no region");
+      announce(ids);
       history.replaceState(null, "", url.href);
       remember();
       poll();

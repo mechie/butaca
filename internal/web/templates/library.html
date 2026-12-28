@@ -133,7 +133,7 @@
       {{range $d.Sorts}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{t (printf "sort.%s" .Sort)}}{{if ne .Sort "type"}} {{if .Desc}}↓{{else}}↑{{end}}{{end}}</a>{{end}}
     </nav>
   </details>
-  <span class="muted total" id="library-count">{{tn "library.count" $d.Count}}</span>
+  <span class="muted total" id="library-count" data-say>{{tn "library.count" $d.Count}}</span>
   </div>
   {{with $d.Filter.Sort}}{{if ne . "score"}}<input type="hidden" name="sort" value="{{.}}">{{end}}{{end}}
   {{with $f.Get "dir"}}<input type="hidden" name="dir" value="{{.}}">{{end}}
