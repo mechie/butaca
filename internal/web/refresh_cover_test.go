@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -139,8 +140,9 @@ func TestRefreshReplacesCover(t *testing.T) {
 func TestLateCoverIsKept(t *testing.T) {
 	t.Parallel()
 	src := &fakeSource{works: map[string]provider.Work{}}
+	dir := t.TempDir()
 	d := dbtest.Migrated(t)
-	alex := newApp(t, d, withSources(src), withCovers(t.TempDir()))
+	alex := newApp(t, d, withSources(src), withCovers(dir))
 	late := func(path string, form url.Values) {
 		t.Helper()
 		ctx, cancel := context.WithCancel(t.Context())
@@ -160,6 +162,9 @@ func TestLateCoverIsKept(t *testing.T) {
 		if err := d.QueryRowContext(t.Context(), `SELECT e.id, coalesce(w.cover_path, '') FROM library_entries e JOIN works w ON w.id = e.work_id
 			WHERE w.external_ids ->> '$.tmdb' = 101`).Scan(&entry, &name); err != nil {
 			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Errorf("the cover's file: %v", err)
 		}
 		return entry, name
 	}
