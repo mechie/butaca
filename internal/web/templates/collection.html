@@ -74,7 +74,10 @@
   </div>
 </form>
 {{else}}
-<p><a class="button" href="{{$here}}?edit=1">{{t "action.edit"}}</a></p>
+<div class="actions">
+  <a class="button primary" href="{{$here}}/add" data-sheet>{{icon "plus"}}{{t "collections.add_titles"}}</a>
+  <a class="button" href="{{$here}}?edit=1">{{t "action.edit"}}</a>
+</div>
 {{end}}
 {{end}}
 {{end}}

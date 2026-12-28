@@ -179,3 +179,50 @@ func TestMoveInCollection(t *testing.T) {
 		t.Errorf("moving a work that isn't in it: %v", err)
 	}
 }
+
+// Several entries go in at once, in the order given and after what's
+// there; those already in don't count, and one that's missing, someone
+// else's collection or a shared one adds nothing.
+func TestCollectEntries(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u, other := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
+	add := func(u int64, title string) int64 {
+		return must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: title}))
+	}
+	one, two, three, theirs := add(u, "Paper Moons"), add(u, "Glass Harbor"), add(u, "Night Ferry"), add(other, "Salt Roads")
+	c := must[int64](t)(s.CollectionByName(ctx, u, "Rainy day", "custom"))
+	check(t, s.CollectEntry(ctx, u, two, "Rainy day", "custom"))
+	has := func(want ...string) {
+		t.Helper()
+		_, items, err := s.Collection(ctx, u, c)
+		check(t, err)
+		var got []string
+		for i, it := range items {
+			got = append(got, it.Title)
+			if it.Position != i+1 {
+				t.Errorf("%s at position %d, want %d", it.Title, it.Position, i+1)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("collection holds %v, want %v", got, want)
+		}
+	}
+	for _, bad := range []struct {
+		user, collection int64
+		entries          []int64
+	}{{u, c, []int64{three, theirs}}, {u, c, []int64{three, 999}}, {other, c, []int64{theirs}}, {u, c + 1, []int64{three}}} {
+		if n, err := s.CollectEntries(ctx, bad.user, bad.collection, bad.entries); !errors.Is(err, ErrNotFound) || n != 0 {
+			t.Errorf("%+v: %d added, %v", bad, n, err)
+		}
+	}
+	has("Glass Harbor")
+	if n := must[int](t)(s.CollectEntries(ctx, u, c, []int64{three, two, one, three})); n != 2 {
+		t.Errorf("%d added, want 2", n)
+	}
+	has("Glass Harbor", "Night Ferry", "Paper Moons")
+	if n := must[int](t)(s.CollectEntries(ctx, u, c, []int64{one})); n != 0 {
+		t.Errorf("%d added again", n)
+	}
+}

@@ -1,0 +1,45 @@
+{{define "heading"}}<div class="heading"><a class="back" href="/collections/{{pid .Data.Collection.ID}}">{{icon "back"}}<span>{{.Data.Collection.Name}}</span></a></div>{{end}}
+
+{{define "content"}}
+{{$d := .Data}}{{$here := printf "/collections/%s" (pid $d.Collection.ID)}}
+<form method="post" action="{{$here}}/works" class="picker" data-task="page" data-swap="picker-others picker-list" aria-labelledby="picker-title">
+  {{/* Enter in the search searches, and what's ticked goes along. */}}
+  <button hidden formmethod="get" formaction="{{$here}}/add" tabindex="-1" aria-hidden="true"></button>
+  <div class="sheet-head"><h1 id="picker-title">{{t "collections.add_to" $d.Collection.Name}}</h1></div>
+  <label class="search">{{icon "search"}}
+    <input type="search" name="q" value="{{$d.Query}}" placeholder="{{t "library.search"}}" aria-label="{{t "library.search"}}" autocomplete="off" enterkeyhint="search" data-live="picker-others picker-list" autofocus></label>
+  <div id="picker-others">
+    {{with $d.Others}}
+    <fieldset>
+      <legend class="sr">{{t "collections.also_ticked"}}</legend>
+      <div class="chips ticked-strip">
+        {{range .}}<label class="chip"><input type="checkbox" name="entry" value="{{pid .EntryID}}" checked autocomplete="off"><span>{{.Title}}</span></label>{{end}}
+      </div>
+    </fieldset>
+    {{end}}
+  </div>
+  <div id="picker-list" data-say="{{if $d.Grow.Total}}{{tn "library.count" $d.Grow.Total}}{{else}}{{t "list.none"}}{{end}}">
+    {{if $d.Grow.Total}}
+    <ul class="rows">
+      {{range $d.Rows}}{{$id := pid .EntryID}}
+      <li class="row" data-key="{{$id}}">
+        {{template "thumb" dict "Cover" .CoverPath "Type" .Type "Title" .Title}}
+        <span class="row-main">
+          {{if .In}}<span class="title">{{.Title}}</span>{{else}}<label class="title" for="pick-{{$id}}" data-hook="title">{{.Title}}</label>{{end}}
+          {{template "row_meta" .Row}}
+        </span>
+        <span class="trail">{{if .In}}<span class="in-it" data-hook="in-it" title="{{t "collections.in_it"}}">{{icon "check"}}<span class="sr">{{t "collections.in_it"}}</span></span>
+        {{- else}}<input type="checkbox" class="tick" id="pick-{{$id}}" name="entry" value="{{$id}}"{{if .Picked}} checked{{end}} autocomplete="off">{{end}}</span>
+      </li>
+      {{end}}
+    </ul>
+    {{with $d.More}}<p class="list-more"><button name="n" value="{{.}}" formmethod="get" formaction="{{$here}}/add" data-grow="{{$d.Grow.Shown}}" data-hook="grow">{{t "list.more"}}</button></p>{{end}}
+    {{else if $d.Query}}{{template "empty" dict "Text" (t "list.none")}}
+    {{else}}{{template "empty" dict "Icon" "library" "Text" (t "library.empty") "URL" "/add" "Action" (t "home.add_something")}}
+    {{end}}
+  </div>
+  <div class="picker-foot">
+    <button class="primary" data-hook="save" data-tally="{{t "collections.add_titles"}}" data-tally-one="{{tn "collections.add_n" 1}}" data-tally-other="{{t "collections.add_n.other"}}">{{if $d.Picked}}{{tn "collections.add_n" $d.Picked}}{{else}}{{t "collections.add_titles"}}{{end}}</button>
+  </div>
+</form>
+{{end}}
