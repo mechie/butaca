@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
@@ -401,4 +402,80 @@ func TestSteamAdd(t *testing.T) {
 		entry = regexp.MustCompile(`/entries/[a-z2-7]+`).FindString(c.get("/backlog"))
 	}
 	contains(t, "entry", c.get(entry), `data-hook="achievements"`)
+}
+
+// addsMeanwhile is IGDB answering after the user added the game elsewhere.
+type addsMeanwhile struct {
+	fakeGames
+	add func()
+}
+
+func (a *addsMeanwhile) Fetch(ctx context.Context, typ, id string) (*provider.Work, error) {
+	if add := a.add; add != nil {
+		a.add = nil
+		add()
+	}
+	return a.fakeGames.Fetch(ctx, typ, id)
+}
+
+// A game added while IGDB was asked about it isn't added twice, and goes
+// on the backlog if that's what was tapped.
+func TestTrackedMeanwhile(t *testing.T) {
+	t.Parallel()
+	for then, want := range map[string]int{"backlog": 1, "start": 0} {
+		src := &addsMeanwhile{}
+		c, _, r, _ := newSteamClient(t, true, withSources(src))
+		c.post("/settings/steam", form("steam_id", "76561190000000001"))
+		runJobs(t, r)
+		src.add = func() {
+			c.post("/add/catalog", form("source", "igdb", "id", "7010", "type", "game", "then", "none"))
+		}
+		c.post("/inbox/steam/10/track", form("then", then, "show", "played"))
+		var entries, backlog int
+		if err := r.Queue.DB.QueryRowContext(t.Context(), `SELECT count(*), sum(in_backlog) FROM library_entries`).Scan(&entries, &backlog); err != nil {
+			t.Fatal(err)
+		}
+		if entries != 1 || backlog != want {
+			t.Errorf("%s: %d entries, %d on the backlog, want %d", then, entries, backlog, want)
+		}
+	}
+}
+
+// Whichever way a game is added, its achievements are read; and without a
+// Steam ID, asking for a sync queues none.
+func TestAddedGamesAchievements(t *testing.T) {
+	t.Parallel()
+	c, _, r, _ := newSteamClient(t, true)
+	jobsOf := func(kind string) (n int) {
+		t.Helper()
+		if err := r.Queue.DB.QueryRowContext(t.Context(), `SELECT count(*) FROM jobs WHERE kind = ? AND done_at IS NULL`, kind).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	c.post("/settings/steam/sync", form())
+	if n := jobsOf(steamsync.Kind); n != 0 {
+		t.Errorf("no Steam ID, but %d syncs queued", n)
+	}
+	c.post("/settings/steam", form("steam_id", "76561190000000001"))
+	runJobs(t, r)
+	for _, f := range []struct {
+		path string
+		form url.Values
+	}{
+		{"/inbox/steam/20/track", form("then", "start")}, // not on IGDB
+		{"/share", form("source", "igdb", "id", "7010", "type", "game", "people", "Sam", "then", "start")},
+	} {
+		if _, err := r.Queue.DB.ExecContext(t.Context(), `DELETE FROM jobs; DELETE FROM steam_achievements; DELETE FROM steam_unlocks`); err != nil {
+			t.Fatal(err)
+		}
+		c.post(f.path, f.form)
+		if n := jobsOf(steamsync.KindAchievements) + jobsOf(steamsync.KindUnlocks); n == 0 {
+			t.Errorf("%s: no achievements to be read", f.path)
+		}
+	}
+	var recommended int
+	if err := r.Queue.DB.QueryRowContext(t.Context(), `SELECT count(*) FROM recommendations`).Scan(&recommended); err != nil || recommended != 1 {
+		t.Errorf("%d recommendations, %v", recommended, err)
+	}
 }

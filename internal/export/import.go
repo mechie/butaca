@@ -114,7 +114,8 @@ type importer struct {
 type catalogKey struct{ kind, source, value string }
 
 // Import adds an export's rows to an empty library, the user's, in one
-// transaction (rolled back if dry). Every row gets a new ID and the
+// transaction, ctx's if it carries one (rolled back if dry, which is
+// an error in ctx's). Every row gets a new ID and the
 // references between them follow, read from the schema's foreign keys;
 // the server's own live provider works and shared collections are used
 // where the export has the same ones. docs/schema.md, "Import", says
@@ -149,11 +150,29 @@ func addUser(ctx context.Context, tx *sql.Tx, login string) (int64, error) {
 	return res.LastInsertId()
 }
 
+// errDry rolls a dry run back.
+var errDry = errors.New("a dry run needs a transaction of its own")
+
 // importInto imports data into userID's library, or with userID 0, a new
 // user's signed in as login.
 func importInto(ctx context.Context, d *sql.DB, userID int64, login string, data *Data, ids *pid.Codec, dry bool) (Report, error) {
+	var rep Report
+	err := db.InTx(ctx, d, func(ctx context.Context, tx *sql.Tx) error {
+		var err error
+		if rep, err = importRows(ctx, tx, userID, login, data, ids); err == nil && dry {
+			err = errDry
+		}
+		return err
+	})
+	if errors.Is(err, errDry) && !db.Carried(ctx) {
+		err = nil
+	}
+	return rep, err
+}
+
+func importRows(ctx context.Context, tx *sql.Tx, userID int64, login string, data *Data, ids *pid.Codec) (Report, error) {
 	rep := Report{Rows: map[string]int{}}
-	version, err := db.SchemaVersion(ctx, d)
+	version, err := db.SchemaVersion(ctx, tx)
 	if err != nil {
 		return rep, err
 	}
@@ -169,11 +188,6 @@ func importInto(ctx context.Context, d *sql.DB, userID int64, login string, data
 			return rep, fileError(CodeNotExport, "unknown table %s", name)
 		}
 	}
-	tx, err := d.BeginTx(ctx, nil)
-	if err != nil {
-		return rep, err
-	}
-	defer tx.Rollback()
 	if userID == 0 {
 		if userID, err = addUser(ctx, tx, login); err != nil {
 			return rep, err
@@ -207,14 +221,8 @@ func importInto(ctx context.Context, d *sql.DB, userID int64, login string, data
 		db.Time(time.Now()), userID); err != nil {
 		return rep, err
 	}
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM matches WHERE user_id = ? AND status = 'pending'`,
-		userID).Scan(&rep.PendingMatches); err != nil {
-		return rep, err
-	}
-	if dry {
-		return rep, nil
-	}
-	return rep, tx.Commit()
+	err = tx.QueryRowContext(ctx, `SELECT count(*) FROM matches WHERE user_id = ? AND status = 'pending'`, userID).Scan(&rep.PendingMatches)
+	return rep, err
 }
 
 func (im *importer) columns(t string) (map[string]column, bool, error) {

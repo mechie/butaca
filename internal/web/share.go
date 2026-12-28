@@ -213,12 +213,10 @@ func (s *server) shareSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	then := f.Get("then")
-	added, err := s.addFetched(r, src, typ, work, then != afterStart && then != afterDone)
+	added, err := s.addFetched(r, src, typ, work, then != afterStart && then != afterDone, func(ctx context.Context, entryID int64) error {
+		return s.addRecommender(r.WithContext(ctx), entryID)
+	})
 	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if err := s.addRecommender(r, added.EntryID); err != nil {
 		s.fail(w, r, err)
 		return
 	}

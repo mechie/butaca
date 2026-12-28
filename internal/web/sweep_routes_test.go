@@ -98,6 +98,8 @@ const (
 	trashed     = `SELECT id FROM library_entries WHERE user_id = ?1 AND deleted_at IS NOT NULL AND merged_into IS NULL ORDER BY id LIMIT 1`
 	reviewItem  = `SELECT id FROM matches WHERE user_id = ?1 AND status = 'review' ORDER BY id LIMIT 1`
 	reviewFilm  = `SELECT id FROM matches WHERE user_id = ?1 AND status = 'review' AND json_extract(hints, '$.key') LIKE 'movie:%' ORDER BY id LIMIT 1`
+	openBook    = `SELECT e.id FROM matches m JOIN library_entries e ON e.work_id = m.work_id AND e.user_id = m.user_id JOIN works w ON w.id = m.work_id
+		WHERE m.user_id = ?1 AND m.status = 'review' AND w.type = 'book' ORDER BY m.id LIMIT 1`
 	reviewAnime = `SELECT id, json_extract(proposal, '$.seed') AS seed,
 		json_extract(proposal, '$.seasons[0].work_id') AS s1, json_extract(proposal, '$.seasons[0].anilist') AS anilist1,
 		json_extract(proposal, '$.seasons[1].work_id') AS s2, json_extract(proposal, '$.seasons[1].anilist') AS anilist2
@@ -108,6 +110,8 @@ const (
 	endedGrant = `SELECT id FROM oauth_grants WHERE user_id = ?1 AND revoked_at IS NOT NULL ORDER BY id LIMIT 1`
 	action     = `SELECT id FROM agent_actions WHERE user_id = ?1 AND undone_at IS NULL ORDER BY id DESC LIMIT 1`
 	ranked     = `SELECT r.year, w.type, r.entry_id AS id FROM year_ranks r JOIN library_entries e ON e.id = r.entry_id JOIN works w ON w.id = e.work_id WHERE r.user_id = ?1 ORDER BY r.year DESC, r.rank LIMIT 1`
+	unranked   = `SELECT y.year, w.type, e.id FROM v_entry_years y JOIN library_entries e ON e.id = y.entry_id AND e.deleted_at IS NULL JOIN works w ON w.id = e.work_id
+		WHERE e.user_id = ?1 AND NOT EXISTS (SELECT 1 FROM year_ranks r WHERE r.entry_id = e.id AND r.year = y.year) ORDER BY y.year DESC, e.id LIMIT 1`
 	storeGame  = `SELECT id FROM store_games WHERE user_id = ?1 AND service = 'gog' AND name = 'Vesper Rail'`
 	steamApp   = `SELECT app_id AS app FROM steam_games WHERE user_id = ?1 AND ignored_at IS NULL AND matched_at IS NULL ORDER BY app_id LIMIT 1`
 	storeWish  = `SELECT id FROM store_wishes WHERE user_id = ?1 AND name = 'Tallow Street'`
@@ -132,13 +136,13 @@ var sweepRoutes = []sweepRoute{
 
 	{pattern: "GET /add", form: "type=movie&q=Northbound&src=tmdb"},
 	{pattern: "GET /add/local", form: "type=movie&q=North"},
-	{pattern: "POST /add", form: "type=movie&title=A+Sweep+Film&release_y=2020&genre=drama", invalid: "type=movie&title=&original_title=Sweep+Original&release_y=2020&genre=drama&shared=https%3A%2F%2Fwww.themoviedb.org%2Fmovie%2F101&people=Sam&note=Sweep+note"},
+	{pattern: "POST /add", form: "type=movie&title=A+Sweep+Film&release_y=2020&genre=drama&people=Sam&note=Sweep+note", invalid: "type=movie&title=&original_title=Sweep+Original&release_y=2020&genre=drama&shared=https%3A%2F%2Fwww.themoviedb.org%2Fmovie%2F101&people=Sam&note=Sweep+note"},
 	{pattern: "POST /add/catalog", form: "type=movie&source=tmdb&id=101&title=Northbound"},
 	{pattern: "GET /add/thumb", want: http.StatusNotFound}, // needs a signed URL from a search
 	{pattern: "GET /covers/{name}", ids: cover, missing: map[string]string{"name": "aaaaaaaaaaaaaaaaaaaaaaaaaa.jpg"}},
 	{pattern: "GET /photos/{name}", ids: photo, missing: map[string]string{"name": "aaaaaaaaaaaaaaaaaaaaaaaaaa.jpg"}},
 	{pattern: "GET /share", form: "text=https://www.themoviedb.org/movie/101"},
-	{pattern: "POST /share", form: "type=movie&source=tmdb&id=101"},
+	{pattern: "POST /share", form: "type=movie&source=tmdb&id=101&people=Sam&note=Sweep+note"},
 
 	{pattern: "GET /entries/{id}", ids: anyEntry},
 	{pattern: "GET /entries/{id}/edit", ids: sourceEntry},
@@ -146,6 +150,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /entries/{id}/edit", ids: customEntry, again: "a custom title's form also picks genres"},
 	{pattern: "POST /entries/{id}/edit", ids: customEntry, form: "title=Renamed&release_y=2020&genre=drama", invalid: "title=Renamed&notes={long}&genre=drama",
 		again: "a custom title's form also picks genres"},
+	{pattern: "POST /entries/{id}/edit", ids: openBook, form: "title=Renamed&type=comic", again: "another type is matched again"},
 	{pattern: "GET /entries/{id}/delete", ids: anyEntry},
 	{pattern: "POST /entries/{id}/delete", ids: anyEntry},
 	{pattern: "POST /entries/{id}/backlog", ids: anyEntry, form: "on=1"},
@@ -198,7 +203,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /views/{id}/delete", ids: anyView},
 	{pattern: "POST /views/{id}/delete", ids: anyView},
 	{pattern: "GET /year/{year}/rank/{type}", ids: ranked},
-	{pattern: "POST /year/{year}/rank/{type}/{id}/add", ids: ranked},
+	{pattern: "POST /year/{year}/rank/{type}/{id}/add", ids: unranked},
 	{pattern: "POST /year/{year}/rank/{type}/{id}/remove", ids: ranked},
 	{pattern: "POST /year/{year}/rank/{type}/{id}/move", ids: ranked, form: "move=down", invalid: "move=sideways"},
 	{pattern: "GET /backlog"},
@@ -257,12 +262,14 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /review/{id}/seasons", ids: reviewAnime, form: "seed={seed}&season_{s1}={anilist1}&season_{s2}={anilist2}"},
 
 	{pattern: "GET /settings"},
-	{pattern: "POST /settings", form: "locale=ca"},
+	{pattern: "POST /settings", form: "locale=ca&theme=dark"},
 	{pattern: "POST /settings/steam", form: "steam_id=", invalid: "steam_id=not+a+number"},
+	{pattern: "POST /settings/steam", form: "steam_id=76561198000000042", again: "an account, not none, is read at once"},
 	{pattern: "POST /settings/steam/sync"},
 	{pattern: "POST /settings/steam/wishlist", form: "wishlist=1"},
 	{pattern: "GET /settings/stores/{service}", ids: `SELECT 'gog' AS service WHERE ?1`},
 	{pattern: "POST /settings/stores/{service}", ids: `SELECT 'epic' AS service WHERE ?1`, form: "input=abc", invalid: "input="},
+	{pattern: "POST /settings/stores/{service}", ids: `SELECT 'battlenet' AS service WHERE ?1`, form: "input=abc", again: "a store whose pages are pasted, not signed in to"},
 	{pattern: "GET /settings/stores/{service}/sign-in", ids: `SELECT 'itch' AS service WHERE ?1`, want: http.StatusSeeOther},
 	{pattern: "GET /settings/stores/{service}/callback", ids: `SELECT 'itch' AS service WHERE ?1`, form: "code=abc&state=a.1.b", want: http.StatusBadRequest},
 	{pattern: "POST /settings/stores/{service}/sync", ids: `SELECT 'gog' AS service WHERE ?1`},

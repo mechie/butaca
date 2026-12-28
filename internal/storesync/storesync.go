@@ -226,10 +226,12 @@ func (s *Syncer) SetWishlist(ctx context.Context, userID int64, service string, 
 	if !s.CanWish(service) {
 		return ErrService
 	}
-	if err := s.Store.SetStoreWishlist(ctx, userID, service, on); err != nil || !on {
-		return err
-	}
-	return s.SyncNow(ctx, userID, service)
+	return s.Shared.Together(ctx, func(ctx context.Context) error {
+		if err := s.Store.SetStoreWishlist(ctx, userID, service, on); err != nil || !on {
+			return err
+		}
+		return s.SyncNow(ctx, userID, service)
+	})
 }
 
 type job struct {
@@ -285,8 +287,8 @@ var ErrService = errors.New("no such store to connect")
 // place of any account there, and queues its first sync. ErrInput: it
 // isn't what the store needs, or was refused; ErrService: there's no such
 // store. Any other error is the store's, which isn't answering, or
-// Butaca's own in saving the account or queuing the sync; only after the
-// last does the account stay, for the next scheduled one.
+// Butaca's own in saving the account and queuing the sync, both or
+// neither.
 func (s *Syncer) Connect(ctx context.Context, userID int64, service, input string) error {
 	a := s.typed(service)
 	if a == nil {
@@ -325,10 +327,12 @@ func (s *Syncer) connect(ctx context.Context, userID int64, service string, sign
 		return fmt.Errorf("%s: connected without a secret", service)
 	}
 	ctx = context.WithoutCancel(ctx) // answered in time: both or neither
-	if err := s.Store.ConnectStore(ctx, userID, service, c.Name, c.Secret); err != nil {
-		return err
-	}
-	return s.SyncNow(ctx, userID, service)
+	return s.Shared.Together(ctx, func(ctx context.Context) error {
+		if err := s.Store.ConnectStore(ctx, userID, service, c.Name, c.Secret); err != nil {
+			return err
+		}
+		return s.SyncNow(ctx, userID, service)
+	})
 }
 
 // SyncNow queues a sync of the user's account at once, a signed-out one's
@@ -414,10 +418,12 @@ func (s *Syncer) Import(ctx context.Context, userID int64, service string, data 
 	if len(games) == 0 {
 		return 0, ErrNothing
 	}
-	if err := s.Store.ImportStoreGames(ctx, userID, service, owned(games), s.now()); err != nil {
-		return 0, err
-	}
-	return len(games), s.identify(ctx, userID)
+	return len(games), s.Shared.Together(ctx, func(ctx context.Context) error {
+		if err := s.Store.ImportStoreGames(ctx, userID, service, owned(games), s.now()); err != nil {
+			return err
+		}
+		return s.identify(ctx, userID)
+	})
 }
 
 // State is how the user's account at a store is doing.

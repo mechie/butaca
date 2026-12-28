@@ -209,6 +209,18 @@ func TestImportQueuesMatches(t *testing.T) {
 	if before != 0 {
 		t.Fatalf("%d jobs before the import", before)
 	}
+	// All of it or nothing: with no job, no import either.
+	exec := func(q string) {
+		t.Helper()
+		if _, err := d.ExecContext(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`CREATE TRIGGER broken BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'broken'); END`)
+	if w := alex.as(robin).sendExport(file); w.Code != http.StatusInternalServerError {
+		t.Errorf("import without its jobs: %d", w.Code)
+	}
+	exec(`DROP TRIGGER broken`)
 	if w := alex.as(robin).sendExport(file); w.Code != http.StatusSeeOther {
 		t.Fatalf("import: %d %s", w.Code, pageMessage(w.Body.String()))
 	}
