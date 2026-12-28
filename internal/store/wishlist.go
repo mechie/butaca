@@ -253,14 +253,16 @@ func (s *Store) wishes(ctx context.Context, userID int64) ([]WishlistGame, error
 		g.title = titles.Numbered(g.Name)
 	}
 	groupWishes(list)
-	known := map[int]comingWish{} // IGDB's date, by group; only a listed copy's is kept up to date
+	// What IGDB dates one copy, or Steam as precisely, dates the others: by
+	// group, and from a listed one, whose date is kept up to date.
+	known := map[int]comingWish{}
 	for _, g := range list {
 		if _, ok := known[g.group]; ok || !g.on || !g.listed {
 			continue
 		}
 		if g.coming != nil && g.coming.igdb != "" {
 			known[g.group] = *g.coming
-		} else if g.AppID != 0 && g.IGDBID != 0 && g.Release != "" {
+		} else if g.AppID != 0 && g.Release != "" {
 			known[g.group] = comingWish{igdb: g.Release, quarter: g.Quarter}
 		}
 	}
