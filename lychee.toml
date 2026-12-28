@@ -9,7 +9,8 @@ exclude = [
   '^https://boardgamegeek\.com/',
   '^https://www\.themoviedb\.org/',
   '^https://support\.gog\.com/',
-  # Needs a signed-in user.
+  # Need a signed-in user.
+  '^https://itch\.io/user/settings/',
   '^https://github\.com/mechie/butaca/security/advisories/new$',
   # Placeholders.
   '^https?://([a-z0-9-]+\.)*example\.(com|org|net|ts\.net)',
