@@ -96,7 +96,7 @@ func (a *API) wishes(ctx context.Context, s session, start int) ([]wish, error) 
 			} `json:"wishlistItems"`
 		} `json:"Wishlist"`
 	}
-	cookie := http.Header{"Cookie": {(&http.Cookie{Name: "EPIC_EG1", Value: s.AccessToken}).String()}}
+	cookie := http.Header{"Cookie": {(&http.Cookie{Name: "EPIC_EG1", Value: s.AccessToken}).String()}} // #nosec G124 -- sent to Epic, not set in a browser
 	ask := func() error {
 		_, err := provider.GraphQL(ctx, a.Client, a.StoreBase+"/graphql", cookie, wishesQuery, map[string]any{"start": start, "count": wishesPage}, 0, &data)
 		return err
