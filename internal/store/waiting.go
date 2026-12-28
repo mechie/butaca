@@ -22,7 +22,7 @@ func (w Waiting) Any() bool { return w.Review+w.Inbox+w.ToRate > 0 }
 // the counts, and counting reads most of the library, so with s.Changes
 // set they're kept until the database, the day or the time zone changes.
 func (s *Store) Waiting(ctx context.Context, userID int64, today fuzzy.Date, loc *time.Location) (Waiting, error) {
-	if s.Changes == nil || ctx.Value(txKey{}) != nil {
+	if s.Changes == nil || db.Carried(ctx) {
 		// In a transaction, what's counted may still roll back.
 		return s.countWaiting(ctx, userID, today, loc)
 	}

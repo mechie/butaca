@@ -42,7 +42,8 @@ func (q *Queue) now() time.Time {
 
 // Enqueue adds a job to run at or after runAfter (now if zero). If the
 // same kind and key is already pending, nothing changes: a work needs
-// one refresh, not three.
+// one refresh, not three. In a transaction ctx carries (db.InTx), the job
+// is there only if that commits.
 func (q *Queue) Enqueue(ctx context.Context, kind, key string, payload any, runAfter time.Time) error {
 	b, err := json.Marshal(payload)
 	if err != nil {
@@ -51,11 +52,11 @@ func (q *Queue) Enqueue(ctx context.Context, kind, key string, payload any, runA
 	if runAfter.IsZero() {
 		runAfter = q.now()
 	}
-	_, err = q.DB.ExecContext(ctx, `INSERT INTO jobs (kind, key, payload, run_after) VALUES (?, ?, ?, ?)
+	_, err = db.Conn(ctx, q.DB).ExecContext(ctx, `INSERT INTO jobs (kind, key, payload, run_after) VALUES (?, ?, ?, ?)
 		ON CONFLICT (kind, key) WHERE done_at IS NULL DO NOTHING`,
 		kind, key, string(b), db.Time(runAfter))
 	if err == nil {
-		q.poke()
+		db.AfterCommit(ctx, q.poke)
 	}
 	return err
 }
@@ -89,11 +90,11 @@ func (q *Queue) EnqueueNow(ctx context.Context, kind, key string, payload any) e
 	if err != nil {
 		return err
 	}
-	_, err = q.DB.ExecContext(ctx, `INSERT INTO jobs (kind, key, payload, run_after) VALUES (?, ?, ?, ?)
+	_, err = db.Conn(ctx, q.DB).ExecContext(ctx, `INSERT INTO jobs (kind, key, payload, run_after) VALUES (?, ?, ?, ?)
 		ON CONFLICT (kind, key) WHERE done_at IS NULL DO UPDATE SET payload = excluded.payload, run_after = min(run_after, excluded.run_after), attempts = 0, last_error = NULL`,
 		kind, key, string(b), db.Time(q.now()))
 	if err == nil {
-		q.poke()
+		db.AfterCommit(ctx, q.poke)
 	}
 	return err
 }

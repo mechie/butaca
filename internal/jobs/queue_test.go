@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/db/dbtest"
 )
 
@@ -336,5 +338,48 @@ func TestLastPass(t *testing.T) {
 		case <-time.After(10 * time.Second):
 			t.Fatal("the job didn't run")
 		}
+	}
+}
+
+// A job queued in a transaction is there only once that commits, and
+// wakes the runner then, not before, when it would find nothing.
+func TestQueueInTransaction(t *testing.T) {
+	t.Parallel()
+	q, _ := testQueue(t)
+	ctx := t.Context()
+	woken := q.woken()
+	for name, add := range map[string]func(ctx context.Context) error{
+		"enqueue":     func(ctx context.Context) error { return q.Enqueue(ctx, "ok", "a", nil, time.Time{}) },
+		"enqueue now": func(ctx context.Context) error { return q.EnqueueNow(ctx, "ok", "b", nil) },
+	} {
+		count := func() (n int) {
+			if err := q.DB.QueryRowContext(ctx, `SELECT count(*) FROM jobs`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		before := count()
+		oops := errors.New("oops")
+		for _, end := range []error{oops, nil} {
+			err := db.InTx(ctx, q.DB, func(ctx context.Context, _ *sql.Tx) error {
+				if err := add(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if len(woken) != 0 || count() != before {
+					t.Errorf("%s: woken before the commit, or queued: %d jobs", name, count())
+				}
+				return end
+			})
+			if !errors.Is(err, end) {
+				t.Fatal(err)
+			}
+			if end != nil && (len(woken) != 0 || count() != before) {
+				t.Errorf("%s: rolled back, but woken or queued: %d jobs", name, count())
+			}
+		}
+		if len(woken) != 1 || count() != before+1 {
+			t.Errorf("%s: committed, but not woken or not queued: %d jobs", name, count())
+		}
+		<-woken
 	}
 }
