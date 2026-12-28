@@ -197,14 +197,27 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	case <-ctx.Done():
 		log.Info("shutting down")
 	}
-	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	err = errors.Join(srv.Shutdown(shutCtx), mcpRemote.shutdown(shutCtx))
+	err = shutdown(10*time.Second, srv.Shutdown, mcpRemote.shutdown)
 	background.Wait()
 	if serveErr != nil {
 		return serveErr
 	}
 	return err
+}
+
+// shutdown stops every server at once, giving the requests under way that
+// long: one slow to finish on one server doesn't keep another taking new
+// ones.
+func shutdown(limit time.Duration, servers ...func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	errs := make([]error, len(servers))
+	var stopping sync.WaitGroup
+	for i, stop := range servers {
+		stopping.Go(func() { errs[i] = stop(ctx) })
+	}
+	stopping.Wait()
+	return errors.Join(errs...)
 }
 
 // jobsStuckAfter is how long the job runner may go without finishing a
