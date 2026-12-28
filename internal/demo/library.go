@@ -150,7 +150,7 @@ func (sd *seeder) movies() {
 		Overview: "A shy boy is asked to carry the biggest lantern in the summer festival."}.movie(), false)
 	sd.done(festival, 520, 7)
 
-	sd.rank(sd.yearsAgo(0), "movie", rain, projectionist, breakfast)
+	sd.rank("movie", rain, projectionist, breakfast)
 }
 
 func (sd *seeder) shows() {
@@ -475,7 +475,7 @@ func (sd *seeder) books() {
 		sd.pass(e, store.PassInput{Status: "paused", Started: sd.year(365 * (3 + i)), Progress: "p. 80"})
 	}
 
-	sd.rank(y(0), "book", feathers, boat, copper)
+	sd.rank("book", feathers, boat, copper)
 }
 
 func (sd *seeder) comics() {
