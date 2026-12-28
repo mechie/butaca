@@ -28,6 +28,7 @@ import (
 	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
+	"github.com/mechie/butaca/internal/provider/gog"
 	"github.com/mechie/butaca/internal/provider/itch"
 	"github.com/mechie/butaca/internal/provider/registry"
 	"github.com/mechie/butaca/internal/provider/steam"
@@ -322,6 +323,7 @@ func storeSyncer(cfg config, d *sql.DB, queue *jobs.Queue, sources []provider.So
 		s.Accounts, s.Files = demostores.Connectors()
 	} else {
 		s.Accounts = append(s.Accounts, itch.New(provider.NewClient("itch", userAgent(), itch.Limits, nil, log)))
+		s.Accounts = append(s.Accounts, gog.New(provider.NewClient("gog", userAgent(), gog.Limits, nil, log)))
 	}
 	return s
 }

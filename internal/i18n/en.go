@@ -1317,6 +1317,10 @@ var en = map[string]string{
 	"stores.import_again":   "Import again",
 	"stores.file":           "Or the saved files",
 	"stores.sign_in_failed": "Couldn't sign in. Try again.",
+	"stores.gog.label":      "Username or profile link",
+	"stores.gog.hint":       "Your full game library must be visible to all visitors",
+	"stores.gog.invalid":    "GOG has no such profile",
+	"stores.gog.gone":       "GOG no longer has this profile",
 
 	"steam.disabled":         "Steam isn't set up on this server.",
 	"steam.id_label":         "Your Steam ID",

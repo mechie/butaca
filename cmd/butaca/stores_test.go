@@ -55,7 +55,7 @@ func TestDemoStoresAreNeverCalled(t *testing.T) {
 
 func TestStoreConnectors(t *testing.T) {
 	s := storeSyncer(config{}, nil, nil, nil, nil, slog.New(slog.DiscardHandler))
-	for _, service := range []string{"itch"} {
+	for _, service := range []string{"itch", "gog"} {
 		if !s.CanConnect(service) {
 			t.Errorf("%s can't be connected", service)
 		}

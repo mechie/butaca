@@ -1,0 +1,12 @@
+{
+  "page": 1, "limit": 50, "pages": 2, "total": 9,
+  "_links": {"self": {"href": "http://www.gog.com/u/example-player/games/stats?sort=recent_playtime&order=asc&page=1"}},
+  "_embedded": {"items": [
+    {"game": {"id": "1000000001", "title": "Lantern Hollow", "url": "/en/game/lantern_hollow", "achievementSupport": true, "image": "https://images.gog-statics.com/0000000100000001000000010000000100000001000000010000000100000001.png"}, "stats": []},
+    {"game": {"id": "1", "title": " Old Harbour Classic ", "url": "/en/game/old_harbour_pack", "achievementSupport": false, "image": "https://images.gog-statics.com/0000000200000002000000020000000200000002000000020000000200000002.png"}, "stats": {}},
+    {"game": null, "stats": []},
+    {"game": {"id": "1000000013", "title": "Lantern Hollow Digital Goodies", "url": "/en/game/lantern_hollow_digital_goodies", "achievementSupport": false, "image": ""}, "stats": []},
+    {"game": {"id": "1000000003", "title": "Lantern Hollow Goodies Collection", "url": "/en/game/lantern_hollow_goodies", "achievementSupport": false, "image": "https://images.gog-statics.com/0000000300000003000000030000000300000003000000030000000300000003.png"}, "stats": []},
+    {"game": {"id": "1000000004", "title": "Tin Orchard - Digital Soundtrack", "url": "/en/game/tin_orchard", "achievementSupport": false, "image": "https://images.gog-statics.com/0000000400000004000000040000000400000004000000040000000400000004.png"}, "stats": []}
+  ]}
+}

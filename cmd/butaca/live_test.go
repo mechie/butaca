@@ -33,6 +33,7 @@ import (
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
+	"github.com/mechie/butaca/internal/provider/gog"
 	"github.com/mechie/butaca/internal/provider/igdb"
 	"github.com/mechie/butaca/internal/provider/itch"
 	"github.com/mechie/butaca/internal/provider/registry"
@@ -345,6 +346,23 @@ func TestLiveItch(t *testing.T) {
 	}
 }
 
+// TestLiveGOG checks that GOG still answers the client, with no such
+// profile, and cuts a game's image to a cover. A library takes an account.
+func TestLiveGOG(t *testing.T) {
+	a := gog.New(provider.NewClient("gog", userAgent(), gog.Limits, nil, slog.New(slog.DiscardHandler)))
+	if _, err := a.Connect(t.Context(), "butaca-no-such-user-7f3a9c"); !errors.Is(err, storesync.ErrInput) {
+		t.Errorf("an invented name: %v", err)
+	}
+	const image = "7f24b74f699678450a1750d71cce31bdbe56d9a0403e9512637edb010207747d" // Biing!
+	body, err := a.Client.Do(t.Context(), provider.Request{URL: "https://" + gog.CoverHost + "/" + image + "_glx_vertical_cover.jpg"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := covers.Shrink(body); err != nil {
+		t.Errorf("the cover: %v", err)
+	}
+}
+
 // TestLiveSteam reads a public profile's library, as the sync does.
 func TestLiveSteam(t *testing.T) {
 	cfg, _ := liveSetup(t)
@@ -552,5 +570,29 @@ func TestLiveAccountErr(t *testing.T) {
 		if got := accountErr(err); got != want {
 			t.Errorf("%v: %q, want %q", err, got, want)
 		}
+	}
+}
+
+// TestLiveGOGLibrary reads a public profile's games.
+func TestLiveGOGLibrary(t *testing.T) {
+	name := os.Getenv("BUTACA_LIVE_GOG_NAME")
+	if name == "" {
+		t.Skip("needs BUTACA_LIVE_GOG_NAME")
+	}
+	a := gog.New(provider.NewClient("gog", userAgent(), gog.Limits, nil, slog.New(slog.DiscardHandler)))
+	games, err := a.Games(t.Context(), name, func(string) error { return nil })
+	liveGames(t, games, err)
+}
+
+// TestLiveGOGPrivate checks that a profile whose games aren't public still
+// reads as one.
+func TestLiveGOGPrivate(t *testing.T) {
+	name := os.Getenv("BUTACA_LIVE_GOG_PRIVATE_NAME")
+	if name == "" {
+		t.Skip("needs BUTACA_LIVE_GOG_PRIVATE_NAME")
+	}
+	a := gog.New(provider.NewClient("gog", userAgent(), gog.Limits, nil, slog.New(slog.DiscardHandler)))
+	if _, err := a.Games(t.Context(), name, func(string) error { return nil }); !errors.Is(err, storesync.ErrPrivate) {
+		t.Errorf("a private profile: %s", accountErr(err))
 	}
 }

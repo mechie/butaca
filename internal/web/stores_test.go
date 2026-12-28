@@ -102,8 +102,8 @@ func TestStoreConnect(t *testing.T) {
 
 	const path = "/settings/stores/gog"
 	page := c.get(path)
-	contains(t, "form", page, `action="/settings/stores/gog"`, `name="input"`, " required", "data-paste-send", ">Account\n", `href="/settings#stores"`)
-	lacks(t, "form", page, "/disconnect", "/sync", "data-poll", "store-hint")
+	contains(t, "form", page, `action="/settings/stores/gog"`, `name="input"`, " required", "data-paste-send", ">Username or profile link\n", "store-hint", `href="/settings#stores"`)
+	lacks(t, "form", page, "/disconnect", "/sync", "data-poll")
 
 	for name, tc := range map[string]struct {
 		input string
@@ -111,8 +111,8 @@ func TestStoreConnect(t *testing.T) {
 		code  int
 		says  string
 	}{
-		"blank":     {" ", nil, http.StatusUnprocessableEntity, "GOG doesn&#39;t take that"},
-		"refused":   {"wr0ng-key", nil, http.StatusUnprocessableEntity, "GOG doesn&#39;t take that"},
+		"blank":     {" ", nil, http.StatusUnprocessableEntity, "GOG has no such profile"},
+		"refused":   {"wr0ng-key", nil, http.StatusUnprocessableEntity, "GOG has no such profile"},
 		"no answer": {"s3cret-key", errors.New("down"), http.StatusBadGateway, "GOG isn&#39;t answering. Try again later."},
 	} {
 		gog.err = tc.err
@@ -121,8 +121,7 @@ func TestStoreConnect(t *testing.T) {
 			t.Fatalf("%s: %d, want %d", name, w.Code, tc.code)
 		}
 		page := w.Body.String()
-		contains(t, name, page, `role="alert">`+tc.says+"<", `name="input"`)
-		lacks(t, name, page, "wr0ng-key", "s3cret-key")
+		contains(t, name, page, `role="alert">`+tc.says+"<", `name="input" value="`+strings.TrimSpace(tc.input)+`"`)
 		if got := strings.Contains(page, `class="invalid"`); got != (tc.code == http.StatusUnprocessableEntity) {
 			t.Errorf("%s: the field marked invalid = %v", name, got)
 		}
@@ -175,8 +174,8 @@ func TestStoreStates(t *testing.T) {
 		lacks      []string
 	}{
 		{"failed", errors.New("down"), "status-paused", "Last sync failed", []string{"Synced 24 Oct 2026", "/gog/sync"}, []string{`name="input"`, `role="alert"`}},
-		{"private", storesync.ErrPrivate, "status-failed", "Private profile", []string{"Synced 24 Oct 2026", "/gog/sync"}, []string{`name="input"`, `role="alert"`}},
-		{"signed out", storesync.ErrSignedOut, "status-failed", "No longer connected", []string{`role="alert">GOG signed you out<`, `name="input"`, "Synced 24 Oct 2026"}, []string{"/gog/sync"}},
+		{"private", storesync.ErrPrivate, "status-failed", "Private profile", []string{"Synced 24 Oct 2026", "/gog/sync", `href="https://www.gog.com/account/settings/privacy" target="_blank"`}, []string{`name="input"`, `role="alert"`}},
+		{"signed out", storesync.ErrSignedOut, "status-failed", "No longer connected", []string{`role="alert">GOG no longer has this profile<`, `name="input"`, "Synced 24 Oct 2026"}, []string{"/gog/sync"}},
 	} {
 		gog.err = tc.err
 		c.post(path+"/sync", nil)
@@ -190,10 +189,10 @@ func TestStoreStates(t *testing.T) {
 	// Signed out, the inbox says so; not on tabs that have no games.
 	const notice = `href="/settings/stores/gog" data-hook="signed-out"`
 	for _, p := range []string{"/inbox", "/inbox?show=played", "/inbox?show=unplayed"} {
-		contains(t, p, c.get(p), notice, "GOG signed you out")
+		contains(t, p, c.get(p), notice, "GOG no longer has this profile")
 	}
 	lacks(t, "upcoming", c.get("/inbox?show=coming"), notice)
-	if w := c.req(http.MethodPost, path, form("input", "wr0ng-key")); strings.Contains(w.Body.String(), "signed you out") {
+	if w := c.req(http.MethodPost, path, form("input", "wr0ng-key")); strings.Contains(w.Body.String(), "GOG no longer has this profile") {
 		t.Error("a refused form says both what's wrong and that it's signed out")
 	}
 
@@ -334,6 +333,33 @@ func TestStoreUnknown(t *testing.T) {
 		}
 	}
 	contains(t, "Steam's page without a key", none.get("/settings/stores/steam"), "Steam isn&#39;t set up on this server.")
+}
+
+// A store with no words of its own asks for an account, and what's typed
+// may be a secret.
+func TestStorePlainForm(t *testing.T) {
+	t.Parallel()
+	humble := &fakeAccount{service: "humble"}
+	var r *jobs.Runner
+	c := newApp(t, dbtest.Migrated(t), func(cfg *Config) {
+		cfg.Stores = &storesync.Syncer{Store: &store.Store{DB: cfg.DB}, Shared: &store.Shared{DB: cfg.DB}, Queue: &jobs.Queue{DB: cfg.DB},
+			Accounts: []storesync.Account{humble}, Log: cfg.Log, Now: cfg.Now}
+		r = &jobs.Runner{Queue: cfg.Stores.Queue, Handlers: cfg.Stores.Handlers(), Log: cfg.Log}
+	})
+	const path = "/settings/stores/humble"
+	page := c.get(path)
+	contains(t, "form", page, ">Account\n", "data-paste-send")
+	lacks(t, "form", page, "store-hint", `target="_blank"`)
+	w := c.req(http.MethodPost, path, form("input", "wr0ng-key"))
+	contains(t, "refused", w.Body.String(), "Humble doesn&#39;t take that")
+	lacks(t, "refused", w.Body.String(), "wr0ng-key")
+	humble.err = errors.New("down")
+	lacks(t, "no answer", c.req(http.MethodPost, path, form("input", "s3cret-key")).Body.String(), "s3cret-key")
+	humble.err = nil
+	c.post(path, form("input", "s3cret-key"))
+	humble.err = storesync.ErrSignedOut
+	runJobs(t, r)
+	contains(t, "signed out", c.get(path), `role="alert">Humble signed you out<`)
 }
 
 // A store's own words and links take the place of the plain ones.
