@@ -51,15 +51,15 @@ func (a *API) Wishes(ctx context.Context, secret string, renewed func(secret str
 	var list []wish
 	seen := map[string]bool{}
 	for n := 0; ; n++ {
-		if n == maxWishPages {
-			return nil, fmt.Errorf("epic: the wishlist goes on past %d pages", maxWishPages)
-		}
 		page, err := a.wishes(ctx, s, len(list))
 		if err != nil {
 			return nil, err
 		}
 		if len(page) == 0 {
 			break
+		}
+		if n == maxWishPages {
+			return nil, fmt.Errorf("epic: the wishlist goes on past %d pages", maxWishPages)
 		}
 		for _, w := range page {
 			if seen[w.Offer] {
