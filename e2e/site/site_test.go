@@ -53,8 +53,10 @@ func pages(newSchema *atomic.Bool) http.Handler {
 func browser(t *testing.T) context.Context {
 	t.Helper()
 	chrome := os.Getenv("BUTACA_E2E_CHROME")
-	if cache, err := os.UserCacheDir(); chrome == "" && err == nil {
-		chrome = filepath.Join(cache, "butaca-e2e", "chrome")
+	if chrome == "" {
+		if out, err := exec.Command("sh", "../getchrome.sh", "path").Output(); err == nil {
+			chrome = strings.TrimSpace(string(out))
+		}
 	}
 	if _, err := os.Stat(chrome); err != nil {
 		if chrome, err = exec.LookPath("chromium"); err != nil {
