@@ -254,6 +254,9 @@ An alias such as "parents" or a group's initials means several people,
 and the same letter can mean different people in different groups, so
 aliases are whole tokens: `person_aliases`, one alias to many people,
 rather than `people.aliases JSON`.
+A name, a tag's and a collection's too, is one whatever its capitals, in
+any alphabet (`store.SameName`: SQLite's `NOCASE` knows only A to Z), but
+its accents tell it apart.
 
 ### Plays and live events (2026-10-24)
 - A co-op play is won or lost by the table, so it counts toward the win
