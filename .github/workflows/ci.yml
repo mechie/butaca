@@ -4,7 +4,8 @@ on:
   push:
     # release/<x.y>: older lines' patches (make release).
     branches: [main, "release/**"]
-    tags: ["v*"]
+    # A final version's tag, vX.Y.Z: no other is published.
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   pull_request:
 
 permissions:
@@ -174,7 +175,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=image-${{ matrix.arch }}
       - run: sh deploy/smoke.sh butaca:smoke
 
-  # Only v* tags push the image, once the tests and the smoke run pass.
+  # Only version tags push the image, once the tests and the smoke run pass.
   publish:
     needs: [test, e2e, image]
     if: startsWith(github.ref, 'refs/tags/v')
@@ -197,14 +198,17 @@ jobs:
         with:
           persist-credentials: false
       # Only the newest version takes the image's latest tag and the
-      # release's Latest: not a patch of an older line.
+      # release's Latest: not a patch of an older line. And only the
+      # newest patch of a line takes its x.y tag, whichever ends last.
       - id: newest
         run: |
-          newest=$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" 'v*' |
-            sed 's#.*refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
-          if [ -z "$newest" ]; then echo "::error::couldn't read the repository's tags"; exit 1; fi
-          if [ "$GITHUB_REF_NAME" = "$newest" ]; then latest=true; else latest=false; fi
-          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          tags=$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" 'v*' |
+            sed 's#.*refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)
+          if [ -z "$tags" ]; then echo "::error::couldn't read the repository's tags"; exit 1; fi
+          line=$(echo "$tags" | awk -v line="${GITHUB_REF_NAME%.*}." 'index($0, line) == 1' | tail -n1)
+          if [ "$GITHUB_REF_NAME" = "$(echo "$tags" | tail -n1)" ]; then latest=true; else latest=false; fi
+          if [ "$GITHUB_REF_NAME" = "$line" ]; then line=true; else line=false; fi
+          { echo "latest=$latest"; echo "line=$line"; } >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         # Docker Hub refuses the runners' anonymous pulls at times (429, then
         # "incorrect username or password"): BuildKit comes from Google's
@@ -220,7 +224,7 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ steps.newest.outputs.line }}
           flavor: latest=${{ steps.newest.outputs.latest }}
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
