@@ -72,11 +72,15 @@ type fakeAccount struct {
 	secrets   []string
 	limit     time.Duration // how long it was given
 	meanwhile func()        // while the store lists the games
+	signing   func()        // while the store signs in
 }
 
 func (f *fakeAccount) Service() string { return f.service }
 
 func (f *fakeAccount) Connect(_ context.Context, input string) (Credentials, error) {
+	if f.signing != nil {
+		f.signing()
+	}
 	switch input {
 	case "bad":
 		return Credentials{}, fmt.Errorf("reading it: %w", ErrInput)
@@ -505,6 +509,7 @@ type fakeEnder struct {
 	ended  []string
 	left   time.Duration // how long it was given
 	endErr error
+	ending func() // while the store ends it
 }
 
 func (f *fakeEnder) End(ctx context.Context, secret string) error {
@@ -512,6 +517,9 @@ func (f *fakeEnder) End(ctx context.Context, secret string) error {
 		f.left = time.Until(at)
 	}
 	f.ended = append(f.ended, secret)
+	if f.ending != nil {
+		f.ending()
+	}
 	return errors.Join(ctx.Err(), f.endErr)
 }
 
@@ -570,6 +578,48 @@ func TestDisconnectEnds(t *testing.T) {
 	w.run()
 	if len(epic.ended) != 0 || w.status("epic").State != OK {
 		t.Errorf("ended %q, %+v", epic.ended, w.status("epic"))
+	}
+}
+
+// A store may give the same secret again, so an account connected while the
+// last one's is being ended would be left with one that no longer works:
+// each waits for the other. Other users and stores don't.
+func TestConnectAndDisconnectTakeTurns(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	ctx := t.Context()
+	epic := &fakeEnder{fakeAccount: fakeAccount{service: "epic"}}
+	w.Accounts = append(w.Accounts, epic)
+	other := w.user("robin@example.com")
+	soon := func() context.Context {
+		c, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+		t.Cleanup(cancel)
+		return c
+	}
+	w.ok(w.Connect(ctx, w.u, "epic", "alex:one"))
+
+	epic.ending = func() {
+		if err := w.Connect(soon(), w.u, "epic", "alex:one"); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("connected while disconnecting: %v", err)
+		}
+		w.ok(w.Connect(ctx, other, "epic", "robin:two"))
+		w.ok(w.Connect(ctx, w.u, "gog", "alex:three"))
+	}
+	w.disconnect(w.u, "epic")
+	if len(epic.ended) != 1 || w.status("epic").State != None {
+		t.Errorf("ended %q, %+v", epic.ended, w.status("epic"))
+	}
+
+	epic.ending = nil
+	w.ok(w.Connect(ctx, w.u, "epic", "alex:one"))
+	epic.signing = func() {
+		if _, err := w.Disconnect(soon(), w.u, "epic"); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("disconnected while connecting: %v", err)
+		}
+	}
+	w.ok(w.Connect(ctx, w.u, "epic", "alex:four"))
+	if secret, err := w.Store.StoreSecret(ctx, w.u, "epic"); secret != "four" || err != nil || len(epic.ended) != 1 {
+		t.Errorf("secret %q, %v, ended %q", secret, err, epic.ended)
 	}
 }
 

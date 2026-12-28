@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/mechie/butaca/internal/covers"
@@ -82,6 +83,38 @@ type Syncer struct {
 	Covers   *covers.Store // nil: no covers
 	Log      *slog.Logger
 	Now      func() time.Time
+
+	mu       sync.Mutex
+	changing map[string]chan struct{} // by key, held while an account is connected or disconnected
+}
+
+// hold keeps the user's account at a store from being connected and
+// disconnected at once, until release: itch.io gives the same token again,
+// so a new sign-in could be saved with one that's about to be revoked.
+func (s *Syncer) hold(ctx context.Context, userID int64, service string) (release func(), err error) {
+	k := key(userID, service)
+	s.mu.Lock()
+	if s.changing == nil {
+		s.changing = map[string]chan struct{}{}
+	}
+	held, ok := s.changing[k]
+	if !ok {
+		held = make(chan struct{}, 1)
+		s.changing[k] = held
+	}
+	s.mu.Unlock()
+	release = func() { <-held }
+	select {
+	case held <- struct{}{}: // free: ctx only limits the wait
+		return release, nil
+	default:
+	}
+	select {
+	case held <- struct{}{}:
+		return release, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func (s *Syncer) now() time.Time {
@@ -199,8 +232,7 @@ func (s *Syncer) Connect(ctx context.Context, userID int64, service, input strin
 	if a == nil {
 		return ErrService
 	}
-	c, err := a.Connect(ctx, input)
-	return s.connect(ctx, userID, service, c, err)
+	return s.connect(ctx, userID, service, func() (Credentials, error) { return a.Connect(ctx, input) })
 }
 
 // SignIn is the store's sign-in on its own site; nil: it has none.
@@ -215,12 +247,17 @@ func (s *Syncer) SignedIn(ctx context.Context, userID int64, service, code, veri
 	if a == nil {
 		return ErrService
 	}
-	c, err := a.SignedIn(ctx, code, verifier)
-	return s.connect(ctx, userID, service, c, err)
+	return s.connect(ctx, userID, service, func() (Credentials, error) { return a.SignedIn(ctx, code, verifier) })
 }
 
-// connect saves what connecting to a store gave.
-func (s *Syncer) connect(ctx context.Context, userID int64, service string, c Credentials, err error) error {
+// connect saves what signing in to a store gives.
+func (s *Syncer) connect(ctx context.Context, userID int64, service string, signIn func() (Credentials, error)) error {
+	release, err := s.hold(ctx, userID, service)
+	if err != nil {
+		return err
+	}
+	defer release()
+	c, err := signIn()
 	if err != nil {
 		return plain(err, ErrInput)
 	}
@@ -252,6 +289,11 @@ const endLimit = 20 * time.Second
 // meanwhile isn't saved. The sign-in is then ended at the store, if it has
 // a way: ended is false if that didn't work.
 func (s *Syncer) Disconnect(ctx context.Context, userID int64, service string) (ended bool, err error) {
+	release, err := s.hold(ctx, userID, service)
+	if err != nil {
+		return false, err
+	}
+	defer release()
 	secret, err := s.Store.DisconnectStore(ctx, userID, service)
 	if err != nil {
 		return false, err
