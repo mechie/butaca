@@ -95,7 +95,9 @@ func groupWishes(list []WishlistGame) {
 	}
 	type group struct {
 		entry, igdb int64
-		copies      []int // in list
+		live        bool      // on a wishlist that's read
+		seen        time.Time // when one first was
+		copies      []int     // in list
 	}
 	var groups []*group
 	byKey, titled := map[[2]int64]*group{}, map[string][]*group{}
@@ -106,11 +108,14 @@ func groupWishes(list []WishlistGame) {
 		}
 		to := byKey[key]
 		if to == nil || key == [2]int64{} {
-			to = &group{entry: key[0]}
+			to = &group{entry: key[0], seen: g.seen}
 			byKey[key] = to
 			groups = append(groups, to)
 		}
-		to.igdb = cmp.Or(to.igdb, g.IGDBID)
+		to.igdb, to.live = cmp.Or(to.igdb, g.IGDBID), to.live || g.on && g.listed
+		if g.seen.Before(to.seen) {
+			to.seen = g.seen
+		}
 		to.copies = append(to.copies, i)
 		if g.title != "" && !slices.Contains(titled[g.title], to) {
 			titled[g.title] = append(titled[g.title], to)
@@ -121,6 +126,18 @@ func groupWishes(list []WishlistGame) {
 			return slices.ContainsFunc(b.copies, func(j int) bool { return list[i].Service == list[j].Service })
 		})
 	}
+	// A title several share is the tracked one's, then one's still wished
+	// for, then the first seen's: a copy stays where it was as others come.
+	yes := func(b bool) int {
+		if b {
+			return 1
+		}
+		return 0
+	}
+	rank := func(a, b *group) int {
+		return cmp.Or(yes(b.entry != 0)-yes(a.entry != 0), yes(b.live)-yes(a.live), yes(b.igdb != 0)-yes(a.igdb != 0), a.seen.Compare(b.seen))
+	}
+	slices.SortStableFunc(groups, rank)
 	for _, g := range groups {
 		if g.igdb != 0 {
 			continue
@@ -128,13 +145,16 @@ func groupWishes(list []WishlistGame) {
 		var best *group
 		for _, i := range g.copies {
 			for _, o := range titled[list[i].title] {
-				if len(o.copies) > 0 && !apart(g, o) && (best == nil || best.entry == 0 && (o.entry != 0 || best.igdb == 0 && o.igdb != 0)) {
+				if len(o.copies) > 0 && !apart(g, o) && (best == nil || rank(o, best) < 0) {
 					best = o
 				}
 			}
 		}
 		if best != nil {
-			best.entry = cmp.Or(best.entry, g.entry)
+			best.entry, best.live = cmp.Or(best.entry, g.entry), best.live || g.live
+			if g.seen.Before(best.seen) {
+				best.seen = g.seen
+			}
 			for _, i := range g.copies {
 				if t := list[i].title; !slices.Contains(titled[t], best) {
 					titled[t] = append(titled[t], best)
@@ -145,7 +165,7 @@ func groupWishes(list []WishlistGame) {
 	}
 	for n, g := range groups {
 		for _, i := range g.copies {
-			list[i].group, list[i].EntryID = n, g.entry
+			list[i].group, list[i].EntryID, list[i].IGDBID = n, g.entry, cmp.Or(list[i].IGDBID, g.igdb)
 		}
 	}
 }
@@ -333,7 +353,7 @@ func (s *Store) Wishlist(ctx context.Context, userID int64, today fuzzy.Date, lo
 		if is, _ := have.find(g.IGDBID, g.title); is || apps[g.AppID] {
 			mine[g.group] = true
 		}
-		if at, ok := first[g.group]; g.on && g.listed && (!ok || g.seen.Before(at)) {
+		if at, ok := first[g.group]; g.on && (g.listed || g.EntryID != 0) && (!ok || g.seen.Before(at)) {
 			first[g.group] = g.seen
 		}
 	}
@@ -357,7 +377,10 @@ func (s *Store) Wishlist(ctx context.Context, userID int64, today fuzzy.Date, lo
 				seen = at
 			}
 			switch {
-			case g.Release == "":
+			case g.Release == "": // out when first seen, or that would be its day
+				if g.listed && g.seen.Equal(seen) {
+					old[g.group] = true
+				}
 			case g.lastDay() >= fuzzy.DayOf(seen.In(loc)):
 				w.kind = news
 			default:

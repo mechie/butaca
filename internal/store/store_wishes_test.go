@@ -476,6 +476,94 @@ func TestWishOutElsewhereBefore(t *testing.T) {
 	w.want("2026-12-19", "out: Kelp")
 }
 
+// What owning, wishing elsewhere or taking off one copy says of the rest.
+func TestWishCopiesChange(t *testing.T) {
+	t.Parallel()
+	later := func(n int) time.Time { return wishDay.AddDate(0, 0, n) }
+	setup := func(t *testing.T) wisher {
+		w := newWisher(t)
+		for _, service := range []string{"gog", "epic", "itch"} {
+			w.connect(service)
+		}
+		return w
+	}
+	fern := func(id string) StoreWish { return StoreWish{ID: id, Name: "Fern"} }
+	t.Run("another of its title is owned", func(t *testing.T) {
+		t.Parallel()
+		w := setup(t)
+		w.wishAt("gog", wishDay, fern("a"))
+		w.identify(wishDay, map[string]StoreMatch{"Fern": {Game: 1}})
+		w.ok(w.s.SaveStoreGames(w.ctx, w.u, "epic", "epic", []StoreOwned{{ID: "k", Name: "Fern", IGDBID: 2}}, wishDay))
+		w.want("2026-12-10", "offered: Fern")
+		w.wishAt("itch", wishDay, fern("i"))
+		w.want("2026-12-10", "offered: Fern")
+	})
+	t.Run("a later date comes", func(t *testing.T) {
+		t.Parallel()
+		w := setup(t)
+		g := fern("a")
+		g.Release = onDay("2026-12-20")
+		w.wishAt("gog", wishDay, g)
+		w.wishAt("gog", later(11), g)
+		w.want("2026-12-21", "offered: Fern")
+	})
+	t.Run("out elsewhere, undated", func(t *testing.T) {
+		t.Parallel()
+		w := setup(t)
+		g := fern("a")
+		g.Coming, g.Release = true, onDay("2026-12-12")
+		w.wishAt("gog", wishDay, g)
+		w.wishAt("epic", wishDay, fern("x"))
+		w.want("2026-12-12", "offered: Fern")
+		w.wishAt("epic", later(5))
+		w.want("2026-12-12", "out: Fern")
+		// Wished for there once it's out, it may have come out since too.
+		w.wishAt("itch", later(6), fern("i"))
+		w.want("2026-12-16", "out: Fern")
+	})
+	t.Run("known by one off its wishlist", func(t *testing.T) {
+		t.Parallel()
+		w := setup(t)
+		w.wishAt("gog", wishDay, fern("a"))
+		w.identify(wishDay, map[string]StoreMatch{"Fern": {Game: 7}})
+		w.wishAt("gog", later(1))
+		w.wishAt("itch", later(1), fern("i"))
+		if g := must[WishlistGame](t)(w.s.Wish(w.ctx, w.u, w.wishRow("itch", "i"), 0)); g.IGDBID != 7 || len(g.Services) != 1 {
+			t.Errorf("%+v", g)
+		}
+	})
+	t.Run("the backlog's moves store", func(t *testing.T) {
+		t.Parallel()
+		w := setup(t)
+		must[int64](t)(w.s.AddEntry(w.ctx, w.u, NewEntry{Type: "game", Title: "Fern", Backlog: true, ExternalIDs: map[string]any{"gog": "a"}}))
+		g := fern("a")
+		g.Coming, g.Release = true, onDay("2026-12-12")
+		w.wishAt("gog", wishDay, g)
+		w.wishAt("gog", later(3))
+		w.want("2026-12-14", "out: Fern")
+		w.wishAt("epic", later(4), StoreWish{ID: "x", Name: "Fern", Release: onDay("2026-12-12")})
+		w.want("2026-12-14", "out: Fern")
+	})
+	t.Run("listed anew", func(t *testing.T) {
+		t.Parallel()
+		w := setup(t)
+		w.wishAt("epic", wishDay, fern("x"))
+		w.wishAt("gog", wishDay, fern("a"))
+		w.wishAt("epic", later(1), fern("y"))
+		w.want("2026-12-11", "offered: Fern")
+	})
+	t.Run("another of a skipped one's title", func(t *testing.T) {
+		t.Parallel()
+		w := setup(t)
+		w.wishAt("gog", wishDay, fern("a"))
+		w.identify(wishDay, map[string]StoreMatch{"Fern": {Game: 1}})
+		w.wishAt("itch", wishDay, fern("i"))
+		w.ok(w.s.SkipWish(w.ctx, w.u, w.wishRow("itch", "i"), 0, true))
+		w.wish(later(1), map[int64]WishDetails{1: {Name: "Fern", IGDBID: 2, Release: "2020"}})
+		w.want("2026-12-11", "offered: Fern; skipped: Fern")
+	})
+}
+
 // Two editions on one backlog entry are one, to skip as to show.
 func TestSkipEditionsOfEntry(t *testing.T) {
 	t.Parallel()

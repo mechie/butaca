@@ -126,7 +126,7 @@ func (s *Store) storeWishes(ctx context.Context, userID int64) ([]WishlistGame, 
 		} else {
 			// The store's day for one that came out late may be another's: where it was out before.
 			g.Release, g.released = release, true
-			if outAt == "" && release > fuzzy.DayOf(parseTS(synced)) {
+			if outAt == "" && release > fuzzy.DayOf(g.seen) {
 				g.Release = "" // another platform's
 			}
 			if outAt != "" && (release < fuzzy.DayOf(g.seen) || release > outAt) {
