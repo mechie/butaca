@@ -37,16 +37,14 @@ func (s *Store) SetStoreWishlist(ctx context.Context, userID int64, service stri
 // wishlist off, so nothing is saved.
 func (s *Store) SaveStoreWishes(ctx context.Context, userID int64, service, secret string, wishes []StoreWish, at time.Time) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		// A game off the list is told by its older stamp, so each has its own.
-		var last sql.NullString
-		if err := tx.QueryRowContext(ctx, `SELECT wishlist_at FROM store_accounts WHERE user_id = ? AND service = ?`, userID, service).Scan(&last); err != nil {
-			return notFound(err)
-		}
-		if next := parseTS(last.String).Add(time.Second); last.Valid && at.Before(next) {
-			at = next
-		}
 		if err := mustAffect(tx.ExecContext(ctx, `UPDATE store_accounts SET wishlist_at = ? WHERE user_id = ? AND service = ? AND secret = ? AND wishlist = 1`,
 			ts(at), userID, service, secret)); err != nil {
+			return err
+		}
+		// A game off the list is told by its older stamp, which one read in
+		// the same second has too.
+		if _, err := tx.ExecContext(ctx, `UPDATE store_wishes SET synced_at = ? WHERE user_id = ? AND service = ? AND synced_at = ?`,
+			ts(at.Add(-time.Second)), userID, service, ts(at)); err != nil {
 			return err
 		}
 		stmt, err := tx.PrepareContext(ctx, `INSERT INTO store_wishes (user_id, service, game_id, name, wished_at, seen_at, synced_at, coming, release, igdb_uids, store_cover)
