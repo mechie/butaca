@@ -363,8 +363,9 @@ func (s *Store) Wishlist(ctx context.Context, userID int64, today fuzzy.Date, lo
 		kind int
 	}
 	var shown []wish
-	at := map[int]int{}   // in shown, by group
-	old := map[int]bool{} // out somewhere before any wishlist had it
+	at := map[int]int{}             // in shown, by group
+	old := map[int]bool{}           // out somewhere before any wishlist had it
+	undated := map[int]fuzzy.Date{} // the day it was first seen out where no date is given
 	for _, g := range list {
 		if !g.on {
 			continue
@@ -378,8 +379,8 @@ func (s *Store) Wishlist(ctx context.Context, userID int64, today fuzzy.Date, lo
 			}
 			switch {
 			case g.Release == "": // out when first seen, or that would be its day
-				if g.listed && g.seen.Equal(seen) {
-					old[g.group] = true
+				if on := fuzzy.DayOf(g.seen.In(loc)); g.listed && (undated[g.group] == "" || on < undated[g.group]) {
+					undated[g.group] = on
 				}
 			case g.lastDay() >= fuzzy.DayOf(seen.In(loc)):
 				w.kind = news
@@ -411,11 +412,12 @@ func (s *Store) Wishlist(ctx context.Context, userID int64, today fuzzy.Date, lo
 		shown[i].also(g)
 	}
 	for _, w := range shown {
+		old := old[w.group] || undated[w.group] != "" && undated[w.group] < w.lastDay()
 		switch {
-		case w.EntryID != 0 && old[w.group]:
+		case w.EntryID != 0 && old:
 		case skipped[w.group]:
 			l.Skipped = append(l.Skipped, w.WishlistGame)
-		case w.kind == news && !old[w.group]:
+		case w.kind == news && !old:
 			l.Out = append(l.Out, w.WishlistGame)
 		case w.kind != coming:
 			l.Offered = append(l.Offered, w.WishlistGame)

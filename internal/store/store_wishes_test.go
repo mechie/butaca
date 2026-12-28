@@ -513,7 +513,7 @@ func TestWishCopiesChange(t *testing.T) {
 		g := fern("a")
 		g.Coming, g.Release = true, onDay("2026-12-12")
 		w.wishAt("gog", wishDay, g)
-		w.wishAt("epic", wishDay, fern("x"))
+		w.wishAt("epic", wishDay.Add(5*time.Minute), fern("x")) // each store has its own sync
 		w.want("2026-12-12", "offered: Fern")
 		w.wishAt("epic", later(5))
 		w.want("2026-12-12", "out: Fern")
