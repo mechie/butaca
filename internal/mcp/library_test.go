@@ -4,11 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/db/dbtest"
@@ -132,9 +134,11 @@ func TestSearchLibrary(t *testing.T) {
 	wantLines(t, call(t, l, "search_library", `{"status":"none","in_backlog":false}`, false), "11\tHarbor Lights\tboard_game\t\tnone\t7\t2025-2026\t\t\t")
 	wantLines(t, call(t, l, "search_library", `{"tag":"Comfort"}`, false), "1\tThe Long Orbit\tbook\t2019\tdone\t9\t2023\t\t\t", "1 entries.")
 	wantLines(t, call(t, l, "search_library", `{"min_score":9}`, false), "3 entries.")
-	// Lengths: a film's runtime, a show's aired episodes in all.
+	// Lengths: a film's runtime, a show's aired episodes in all. One being
+	// watched counts in this year too.
+	paperMoons := fmt.Sprintf("6\tPaper Moons\tshow\t2022\tin_progress\t8\t2024-%d\t\t175\t", time.Now().Year())
 	wantLines(t, call(t, l, "search_library", `{"sort":"length","limit":2}`, false),
-		"9\tNorthbound\tmovie\t2024\tdone\t6\t2024\t\t132\t", "6\tPaper Moons\tshow\t2022\tin_progress\t8\t2024-2026\t\t175\t")
+		"9\tNorthbound\tmovie\t2024\tdone\t6\t2024\t\t132\t", paperMoons)
 	wantLines(t, call(t, l, "search_library", `{"max_minutes":150}`, false), "1 entries.")
 	call(t, l, "search_library", `{"max_minutes":-1}`, true)
 	if got := call(t, l, "search_library", `{"title":"100%_"}`, false); got != "No entries match." {
