@@ -15,6 +15,9 @@ import (
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/internal/storesync"
+	"golang.org/x/text/encoding"
+	"golang.org/x/text/encoding/unicode"
+	"golang.org/x/text/transform"
 )
 
 // storeForms are how each store's form differs from the plain one, which
@@ -342,7 +345,8 @@ func (s *server) storeSave(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// broughtFiles is what was pasted and the files picked, one after another.
+// broughtFiles is what was pasted and the files picked, one after another,
+// each file as UTF-8, whatever byte order mark it starts with.
 func broughtFiles(r *http.Request, input string) ([]byte, error) {
 	var parts [][]byte
 	if input != "" {
@@ -358,6 +362,9 @@ func broughtFiles(r *http.Request, input string) ([]byte, error) {
 			f.Close()
 			if err != nil {
 				return nil, err
+			}
+			if utf8, _, err := transform.Bytes(unicode.BOMOverride(encoding.Nop.NewDecoder()), b); err == nil {
+				b = utf8
 			}
 			parts = append(parts, b)
 		}

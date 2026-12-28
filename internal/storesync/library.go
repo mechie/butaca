@@ -86,6 +86,6 @@ type SignIn interface {
 // Disconnecting is what clears them, and the user can untick any in Owned on.
 type File interface {
 	Service() string
-	// Read lists the games in data. ErrInput: it isn't the store's.
+	// Read lists the games in data, one or more pages of text. ErrInput: it isn't the store's.
 	Read(data []byte) ([]Game, error)
 }

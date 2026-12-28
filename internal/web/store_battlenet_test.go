@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/jobs"
@@ -88,6 +89,15 @@ const (
 	battleClassic = `{"classicGames":[{"localizedGameName":"Diablo II","regionalGameFranchiseIconFilename":"diablo-ii.svg","cdKeys":["` + cdKey + `"]}]}`
 )
 
+// utf16LE is s as Windows may save it.
+func utf16LE(s string) string {
+	b := []byte{0xff, 0xfe}
+	for _, u := range utf16.Encode([]rune(s)) {
+		b = append(b, byte(u), byte(u>>8))
+	}
+	return string(b)
+}
+
 // Each page can come alone, first or second, pasted or as a file.
 func TestBattlenetPages(t *testing.T) {
 	t.Parallel()
@@ -101,6 +111,9 @@ func TestBattlenetPages(t *testing.T) {
 		"both pasted":         {[][]string{{battleClassic + battleGames}}, 2},
 		"one of each":         {[][]string{{battleGames, battleClassic}}, 2},
 		"both files":          {[][]string{{"", battleClassic, "\ufeff" + battleGames}}, 2},
+		"UTF-16 first":        {[][]string{{"", utf16LE(battleClassic), battleGames}}, 2},
+		"UTF-16 second":       {[][]string{{"", battleGames, utf16LE(battleClassic)}}, 2},
+		"both UTF-16":         {[][]string{{"", utf16LE(battleClassic), utf16LE(battleGames)}}, 2},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

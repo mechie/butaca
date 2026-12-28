@@ -17,9 +17,6 @@ import (
 
 	"github.com/mechie/butaca/internal/storesync"
 	"github.com/mechie/butaca/internal/titles"
-	"golang.org/x/text/encoding"
-	xunicode "golang.org/x/text/encoding/unicode"
-	"golang.org/x/text/transform"
 )
 
 // The account's page, and those to bring, for a browser signed in to
@@ -74,20 +71,17 @@ func (Library) Read(data []byte) ([]storesync.Game, error) {
 			return nil, err
 		}
 	}
-	if err := l.addClassics(classics); err != nil {
-		return nil, err
+	for _, c := range classics {
+		if err := l.addClassics(c); err != nil {
+			return nil, err
+		}
 	}
 	return l.games, nil
 }
 
-// text is data as UTF-8, whatever byte order mark it starts with, out of
-// the HTML a browser may save it in.
+// text is data as valid UTF-8, out of the HTML a browser may save it in.
 func text(data []byte) []byte {
-	out, _, err := transform.Bytes(xunicode.BOMOverride(encoding.Nop.NewDecoder()), data)
-	if err != nil {
-		out = data
-	}
-	out = bytes.ToValidUTF8(out, []byte("\uFFFD"))
+	out := bytes.ToValidUTF8(data, []byte("\uFFFD"))
 	if page.Match(out) {
 		out = []byte(html.UnescapeString(string(out)))
 	}
@@ -96,9 +90,9 @@ func text(data []byte) []byte {
 
 // lists finds the pages' lists by their keys, which takes any text around
 // them, or between them.
-func lists(data []byte) ([]account, []classic, error) {
+func lists(data []byte) ([]account, [][]classic, error) {
 	var accounts []account
-	var classics []classic
+	var classics [][]classic
 	found := false
 	// A page saved without a list, beside one that has its own, is the other
 	// one signed out.
@@ -125,7 +119,7 @@ func lists(data []byte) ([]account, []classic, error) {
 		} else {
 			var more []classic
 			err = dec.Decode(&more)
-			classics, null = append(classics, more...), more == nil
+			classics, null = append(classics, more), more == nil
 		}
 		if err != nil || null {
 			// Without err, which may quote what was brought.
@@ -198,6 +192,7 @@ func (l *library) addAccount(a account) error {
 	return nil
 }
 
+// addClassics adds one list's games.
 func (l *library) addClassics(classics []classic) error {
 	names := map[*family]map[string]bool{}
 	for _, c := range classics {
@@ -217,7 +212,7 @@ func (l *library) addClassics(classics []classic) error {
 			}
 			names[f][folded] = true
 			l.add(f.base)
-			// A second name under one icon is the expansion's, in a
+			// A second name under one icon in a list is the expansion's, in a
 			// language that translates it; a second key repeats the name.
 			if len(names[f]) > 1 {
 				l.add(f.expansion)

@@ -12,7 +12,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/mechie/butaca/internal/storesync"
@@ -67,17 +66,12 @@ func TestReadForms(t *testing.T) {
 		}
 		return b.String()
 	}
-	utf16le := []byte{0xff, 0xfe}
-	for _, u := range utf16.Encode([]rune(games)) {
-		utf16le = append(utf16le, byte(u), byte(u>>8))
-	}
 	both := modern + "\n" + classics
 	for name, tt := range map[string]struct{ in, want string }{
 		"as answered":     {games, modern},
 		"pretty":          {pretty(games), modern},
 		"Windows lines":   {strings.ReplaceAll(pretty(games), "\n", "\r\n"), modern},
 		"byte order mark": {"\ufeff" + games, modern},
-		"UTF-16":          {string(utf16le), modern},
 		"both":            {games + old, both},
 		"both reversed":   {old + "\n\n" + games, both},
 		"both pretty":     {pretty(games) + pretty(old), both},
@@ -237,6 +231,18 @@ func TestClassics(t *testing.T) {
 	}
 }
 
+// One list naming a game twice has its expansion; two lists may each name
+// it in their own language.
+func TestClassicsInTwoLanguages(t *testing.T) {
+	list := func(name string) string {
+		return fmt.Sprintf(`{"classicGames":[{"localizedGameName":%q,"regionalGameFranchiseIconFilename":"diablo-ii.svg"}]}`, name)
+	}
+	got, err := Library{}.Read([]byte(list("Diablo II") + list("디아블로 II")))
+	if want := "classic:d2 | Diablo II | -"; err != nil || show(got) != want {
+		t.Errorf("got %s, %v, want %s", show(got), err, want)
+	}
+}
+
 func TestCodes(t *testing.T) {
 	for id, name := range map[int64]string{
 		5730135: "World of Warcraft", 17459: "Diablo III", 21297: "StarCraft",
@@ -297,7 +303,7 @@ func TestClean(t *testing.T) {
 func FuzzRead(f *testing.F) {
 	games, old := fixture(f, "games-and-subs.json"), fixture(f, "classic-games.json")
 	for _, s := range []string{
-		"", games, old, games + old, "\ufeff" + games, "\xff\xfe{\x00", `<pre>{&quot;gameAccounts&quot;:[]}</pre>`,
+		"", games, old, games + old, "\ufeff" + games, `<pre>{&quot;gameAccounts&quot;:[]}</pre>`,
 		`{"gameAccounts":[{"titleId":1e3,"localizedGameName":"\ud800"}]}`, `"gameAccounts":[{"gameAccounts":[`,
 		`{"gameAccounts":[{"titleId":99,"localizedGameName":"a","lastPlayedDateMillis":9223372036854775807}]}`,
 	} {
