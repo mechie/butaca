@@ -79,12 +79,17 @@ func (s *Store) PeopleChoices(ctx context.Context, userID int64) (PeopleChoices,
 		return PeopleChoices{}, err
 	}
 	var groups []group
+	at := map[string]int{} // foldName: where the alias is
 	for _, r := range rows {
-		if n := len(c.Aliases); n > 0 && c.Aliases[n-1].Alias == r.alias {
-			c.Aliases[n-1].People = append(c.Aliases[n-1].People, names[r.id])
-			groups[n-1].ids = append(groups[n-1].ids, r.id)
+		k := foldName(r.alias)
+		if n, ok := at[k]; ok {
+			if !slices.Contains(groups[n].ids, r.id) {
+				c.Aliases[n].People = append(c.Aliases[n].People, names[r.id])
+				groups[n].ids = append(groups[n].ids, r.id)
+			}
 			continue
 		}
+		at[k] = len(groups)
 		c.Aliases = append(c.Aliases, Alias{Alias: r.alias, People: []string{names[r.id]}})
 		groups = append(groups, group{alias: r.alias, ids: []int64{r.id}})
 	}

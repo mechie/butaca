@@ -20,8 +20,9 @@
     var list = document.getElementById(input.getAttribute("list"));
     if (!list || input.dataset.chips) return;
     input.dataset.chips = "1";
+    // As the server compares names (store.SameName).
     var low = function (s) {
-      return s.trim().replace(/\s+/g, " ").toLowerCase();
+      return s.trim().replace(/\s+/g, " ").toLowerCase().normalize();
     };
     var people = [], aliases = [];
     each(list.options, function (o) {

@@ -295,6 +295,15 @@ func TestPerson(t *testing.T) {
 	if !strings.HasPrefix(got, "Jordan (person 2)\naliases: crew\n") || !strings.Contains(got, "\nRiley (person 3)\naliases: crew\n") {
 		t.Errorf("group:\n%s", got)
 	}
+	// A name is one however its capitals are typed, accents apart.
+	_, accented := seededWith(t, `INSERT INTO people (id, user_id, name) VALUES (10, 1, 'Àngel'), (11, 1, 'Angel');
+		INSERT INTO person_aliases (user_id, alias, person_id) VALUES (1, 'Família', 10)`)
+	for name, want := range map[string]string{"àngel": "Àngel (person 10)\n", "ANGEL": "Angel (person 11)\n", "FAMÍLIA": "Àngel (person 10)\n"} {
+		got := call(t, library(t, accented, "alex@example.com"), "person", `{"name":"`+name+`"}`, false)
+		if !strings.HasPrefix(got, want) || strings.Count(got, " (person ") != 1 {
+			t.Errorf("%s:\n%s", name, got)
+		}
+	}
 	got = call(t, l, "person", `{"name":"Nobody"}`, true)
 	if !strings.Contains(got, "known people: Jordan, Riley, Sam") {
 		t.Errorf("unknown person: %s", got)

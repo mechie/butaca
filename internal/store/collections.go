@@ -324,6 +324,9 @@ func collectionByName(ctx context.Context, tx *sql.Tx, userID int64, name, kind 
 	var id int64
 	err := tx.QueryRowContext(ctx, `SELECT id FROM collections WHERE user_id = ? AND name = ? COLLATE NOCASE AND deleted_at IS NULL
 		ORDER BY id LIMIT 1`, userID, name).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		id, err = first(sameNamed(ctx, tx, userID, name, `SELECT id, name FROM collections WHERE user_id = ? AND deleted_at IS NULL ORDER BY id`))
+	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return id, err
 	}

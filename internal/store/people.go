@@ -4,7 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Person is someone the user knows: a companion or a recommender.
@@ -23,6 +27,24 @@ func SplitNames(s string) []string {
 	return cleanNames(strings.Split(s, ","))
 }
 
+// SameName reports whether two names are one but for capitals, those of
+// any alphabet, and spaces. SQLite's NOCASE knows only A to Z, so a query that finds
+// nothing with it isn't the last word: "àngel" is "Àngel". Accents do
+// tell names apart.
+func SameName(a, b string) bool { return foldName(a) == foldName(b) }
+
+// foldName is the one form a name has however it's typed. It isn't
+// always lower case: a Greek word ends in another σ there.
+func foldName(s string) string {
+	return strings.Map(func(r rune) rune {
+		first := r
+		for o := unicode.SimpleFold(r); o != r; o = unicode.SimpleFold(o) {
+			first = min(first, o)
+		}
+		return first
+	}, norm.NFD.String(strings.Join(strings.Fields(s), " "))) // some letters are one character only in lower case
+}
+
 // cleanNames tidies names that each came whole (a form's rows of known
 // people): spaces collapsed, blanks dropped, each name once whatever its
 // case.
@@ -30,8 +52,9 @@ func cleanNames(names []string) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, n := range names {
-		if n = strings.Join(strings.Fields(n), " "); n != "" && !seen[strings.ToLower(n)] {
-			seen[strings.ToLower(n)] = true
+		n = strings.Join(strings.Fields(n), " ")
+		if k := foldName(n); k != "" && !seen[k] {
+			seen[k] = true
 			out = append(out, n)
 		}
 	}
@@ -53,9 +76,8 @@ func resolvePeople(ctx context.Context, tx *sql.Tx, userID int64, names []string
 		}
 	}
 	for _, name := range names {
-		viaAlias, err := queryList(ctx, tx, scanOne[int64], `SELECT a.person_id FROM person_aliases a
-			JOIN people p ON p.id = a.person_id AND p.deleted_at IS NULL
-			WHERE a.user_id = ? AND a.alias = ? ORDER BY p.name, p.id`, userID, name)
+		viaAlias, err := sameNamed(ctx, tx, userID, name, `SELECT a.person_id, a.alias FROM person_aliases a
+			JOIN people p ON p.id = a.person_id AND p.deleted_at IS NULL WHERE a.user_id = ? ORDER BY p.name, p.id`)
 		if err != nil {
 			return nil, err
 		}
@@ -69,7 +91,7 @@ func resolvePeople(ctx context.Context, tx *sql.Tx, userID int64, names []string
 		err = tx.QueryRowContext(ctx, `SELECT id FROM people WHERE user_id = ? AND deleted_at IS NULL AND name = ? COLLATE NOCASE
 			ORDER BY id LIMIT 1`, userID, name).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
-			id, err = untidyPerson(ctx, tx, userID, name)
+			id, err = first(sameNamed(ctx, tx, userID, name, `SELECT id, name FROM people WHERE user_id = ? AND deleted_at IS NULL ORDER BY id`))
 		}
 		if errors.Is(err, sql.ErrNoRows) {
 			res, err := tx.ExecContext(ctx, `INSERT INTO people (user_id, name) VALUES (?, ?)`, userID, name)
@@ -87,27 +109,36 @@ func resolvePeople(ctx context.Context, tx *sql.Tx, userID int64, names []string
 	return ids, nil
 }
 
-// untidyPerson finds the user's person whose name, saved before names
-// were tidied, reads as name once tidied; sql.ErrNoRows if none does.
-func untidyPerson(ctx context.Context, tx *sql.Tx, userID int64, name string) (int64, error) {
-	type person struct {
+// sameNamed finds which of the user's rows, IDs and names from query,
+// have this name (SameName), where one with NOCASE can miss some: with
+// capitals past A to Z, or saved before names were tidied.
+func sameNamed(ctx context.Context, tx *sql.Tx, userID int64, name, query string) ([]int64, error) {
+	type named struct {
 		id   int64
 		name string
 	}
-	odd, err := queryList(ctx, tx, func(r scanner) (person, error) {
-		var p person
-		return p, r.Scan(&p.id, &p.name)
-	}, `SELECT id, name FROM people WHERE user_id = ? AND deleted_at IS NULL
-		AND (name <> trim(name) OR instr(name, '  ') > 0 OR name GLOB '*['||char(9, 10, 11, 12, 13)||']*') ORDER BY id`, userID)
+	all, err := queryList(ctx, tx, func(r scanner) (named, error) {
+		var n named
+		return n, r.Scan(&n.id, &n.name)
+	}, query, userID)
+	var ids []int64
+	for _, n := range all {
+		if SameName(n.name, name) {
+			ids = append(ids, n.id)
+		}
+	}
+	return ids, err
+}
+
+// first is the first of ids, sql.ErrNoRows with none.
+func first(ids []int64, err error) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	for _, p := range odd {
-		if strings.EqualFold(strings.Join(strings.Fields(p.name), " "), name) {
-			return p.id, nil
-		}
+	if len(ids) == 0 {
+		return 0, sql.ErrNoRows
 	}
-	return 0, sql.ErrNoRows
+	return ids[0], nil
 }
 
 // PersonSummary is a row of the People page.
@@ -197,35 +228,41 @@ func (s *Store) UpdatePerson(ctx context.Context, userID, id int64, name, notes 
 			WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, name, nullString(notes), id, userID)); err != nil {
 			return err
 		}
-		old, err := queryList(ctx, tx, scanOne[string], `SELECT alias FROM person_aliases WHERE person_id = ?`, id)
+		old, err := personAliases(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		folded := func(list []string) map[string]bool {
-			m := make(map[string]bool, len(list))
-			for _, a := range list {
-				m[strings.ToLower(strings.TrimSpace(a))] = true
-			}
-			return m
-		}
-		wanted, had := folded(aliases), folded(old)
 		for _, a := range old {
-			if !wanted[strings.ToLower(a)] {
+			if !slices.ContainsFunc(aliases, func(b string) bool { return SameName(a, b) }) {
 				if _, err := tx.ExecContext(ctx, `DELETE FROM person_aliases WHERE person_id = ? AND alias = ?`, id, a); err != nil {
 					return err
 				}
 			}
 		}
-		for _, a := range aliases {
-			if a = strings.TrimSpace(a); a != "" && !had[strings.ToLower(a)] {
-				if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO person_aliases (user_id, alias, person_id) VALUES (?, ?, ?)`,
-					userID, a, id); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
+		return addAliases(ctx, tx, userID, id, aliases)
 	})
+}
+
+func personAliases(ctx context.Context, tx *sql.Tx, person int64) ([]string, error) {
+	return queryList(ctx, tx, scanOne[string], `SELECT alias FROM person_aliases WHERE person_id = ? ORDER BY alias`, person)
+}
+
+// addAliases gives a person the aliases they don't have yet (SameName).
+func addAliases(ctx context.Context, tx *sql.Tx, userID, person int64, aliases []string) error {
+	had, err := personAliases(ctx, tx, person)
+	if err != nil {
+		return err
+	}
+	for _, a := range cleanNames(aliases) {
+		if slices.ContainsFunc(had, func(b string) bool { return SameName(a, b) }) {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO person_aliases (user_id, alias, person_id) VALUES (?, ?, ?)`,
+			userID, a, person); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // MergeMoves is what merging person From into person Into would move:
@@ -261,7 +298,7 @@ func (s *Store) MergePreview(ctx context.Context, userID, into, from int64) (Mer
 			WHERE r.person_id = :from AND r.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM recommendations q
 				WHERE q.entry_id = r.entry_id AND q.person_id = :into AND q.deleted_at IS NULL))`,
 		sql.Named("into", into), sql.Named("from", from)).Scan(&m.Passes, &m.Plays, &m.Recommendations)
-	m.NameAlias = !strings.EqualFold(m.From.Name, m.Into.Name)
+	m.NameAlias = !SameName(m.From.Name, m.Into.Name)
 	m.Photo = m.Into.Photo == "" && m.From.Photo != ""
 	return m, err
 }
@@ -278,13 +315,14 @@ func (s *Store) MergePeople(ctx context.Context, userID, into, from int64) error
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		var n int
-		var notes string
-		if err := tx.QueryRowContext(ctx, `SELECT count(*), coalesce((SELECT CASE
+		var notes, intoName, fromName string
+		if err := tx.QueryRowContext(ctx, `SELECT count(*), coalesce(max(name) FILTER (WHERE id = ?1), ''), coalesce(max(name) FILTER (WHERE id = ?2), ''),
+			coalesce((SELECT CASE
 				WHEN coalesce(i.notes, '') = '' THEN coalesce(f.notes, '')
 				WHEN coalesce(f.notes, '') IN ('', i.notes) THEN i.notes ELSE i.notes || char(10) || char(10) || f.notes END
 				FROM people i, people f WHERE i.id = ?1 AND f.id = ?2), '')
 			FROM people WHERE id IN (?1, ?2) AND user_id = ?3 AND deleted_at IS NULL`,
-			into, from, userID).Scan(&n, &notes); err != nil {
+			into, from, userID).Scan(&n, &intoName, &fromName, &notes); err != nil {
 			return err
 		}
 		if n != 2 {
@@ -292,6 +330,16 @@ func (s *Store) MergePeople(ctx context.Context, userID, into, from int64) error
 		}
 		if checkNotes(notes) != nil {
 			return invalid("merge", "error.merge_notes_long")
+		}
+		aliases, err := personAliases(ctx, tx, from)
+		if err != nil {
+			return err
+		}
+		if !SameName(fromName, intoName) {
+			aliases = append(aliases, fromName)
+		}
+		if err := addAliases(ctx, tx, userID, into, aliases); err != nil {
+			return err
 		}
 		stmts := []string{
 			`UPDATE recommendations AS i SET
@@ -311,10 +359,7 @@ func (s *Store) MergePeople(ctx context.Context, userID, into, from int64) error
 			`UPDATE play_players SET person_id = :into WHERE person_id = :from
 				AND NOT EXISTS (SELECT 1 FROM play_players q WHERE q.play_id = play_players.play_id AND q.person_id = :into)`,
 			`DELETE FROM play_players WHERE person_id = :from`,
-			`INSERT OR IGNORE INTO person_aliases (user_id, alias, person_id) SELECT user_id, alias, :into FROM person_aliases WHERE person_id = :from`,
 			`DELETE FROM person_aliases WHERE person_id = :from`,
-			`INSERT OR IGNORE INTO person_aliases (user_id, alias, person_id)
-				SELECT user_id, name, :into FROM people WHERE id = :from AND name <> (SELECT name FROM people WHERE id = :into) COLLATE NOCASE`,
 			`UPDATE people SET photo_path = (SELECT photo_path FROM people WHERE id = :from), updated_at = ` + nowSQL + `
 				WHERE id = :into AND photo_path IS NULL AND (SELECT photo_path FROM people WHERE id = :from) IS NOT NULL`,
 			`UPDATE people SET notes = nullif(:notes, ''), updated_at = ` + nowSQL + ` WHERE id = :into AND coalesce(notes, '') <> :notes`,

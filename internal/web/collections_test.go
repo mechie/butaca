@@ -159,7 +159,9 @@ func TestCollectAndTagSay(t *testing.T) {
 	b := c.post("/add", form("type", "book", "title", "Far Station", "then", "none"))
 	for _, step := range []struct{ entry, name, msg, title string }{
 		{a, " Orbit  books", "toast.collection_new", "Orbit books"},
+		{b, "À la nit", "toast.collection_new", "À la nit"},
 		{b, "orbit BOOKS", "toast.collected", "Orbit books"},
+		{b, "à la NIT", "toast.collected_already", "À la nit"},
 		{b, "Orbit books", "toast.collected_already", "Orbit books"},
 	} {
 		w := c.req(http.MethodPost, step.entry+"/collections", form("name", step.name))

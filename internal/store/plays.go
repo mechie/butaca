@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"slices"
-	"strings"
 
 	"github.com/mechie/butaca/internal/fuzzy"
 )
@@ -101,10 +100,10 @@ func (s *Store) AddPlay(ctx context.Context, userID, entryID int64, in PlayInput
 		names := slices.Clone(in.Others)
 		listed := map[string]bool{}
 		for _, n := range names {
-			listed[strings.ToLower(n)] = true
+			listed[foldName(n)] = true
 		}
 		for _, w := range in.Winners {
-			if !listed[strings.ToLower(w)] {
+			if !listed[foldName(w)] {
 				names = append(names, w)
 			}
 		}
