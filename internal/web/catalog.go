@@ -422,7 +422,8 @@ func (s *server) fetchCovers(ctx context.Context, added store.Added, work *provi
 		}
 		return
 	}
-	old, err := s.shared.SetCover(ctx, added.WorkID, name)
+	// Downloaded: kept even if decoding it outlasted ctx.
+	old, err := s.shared.SetCover(context.WithoutCancel(ctx), added.WorkID, name)
 	if err != nil {
 		s.Log.Error("saving cover", "work", added.WorkID, "err", err)
 		old = name // nothing points at the new file
