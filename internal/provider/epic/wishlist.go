@@ -81,7 +81,7 @@ func (a *API) Wishes(ctx context.Context, secret string, renewed func(secret str
 			out = append(out, w.wish(a.Client.Now()))
 		}
 	}
-	if gone > 0 && gone == len(list) {
+	if gone > 1 && gone == len(list) {
 		return nil, errors.New("epic: none of the wishlist's games have a name")
 	}
 	return out, nil
@@ -125,7 +125,10 @@ func (w wish) wish(now time.Time) storesync.Wish {
 	if unsold && !release.After(now) { // out elsewhere first
 		release = o.Effective
 	}
-	out.Coming = unsold || o.PrePurchase != nil && *o.PrePurchase || release != nil && release.After(now)
+	out.Coming = unsold || release != nil && release.After(now)
+	if release == nil {
+		out.Coming = o.PrePurchase != nil && *o.PrePurchase
+	}
 	// Sold from no known day, the last of a month stands for that month, its
 	// quarter or its year.
 	vague := unsold && o.Effective.Year() >= undated && release.UTC().AddDate(0, 0, 1).Day() == 1

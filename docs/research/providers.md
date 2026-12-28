@@ -45,7 +45,7 @@ What isn't in the code:
   cross-origin requests (checked 2026-12-10).
 - **Covers are a separate budget** per image host (image.tmdb.org,
   images.igdb.com, shared.akamai.steamstatic.com, img.itch.zone, images.gog-statics.com,
-  cdn1.epicgames.com, assets.hardcover.app, covers.openlibrary.org,
+  cdn1.epicgames.com, cdn2.unrealengine.com, assets.hardcover.app, covers.openlibrary.org,
   s4.anilist.co, comicvine.gamespot.com, cf.geekdo-images.com):
   2 req/s each, downloaded once, stored on disk. What each one serves
   (formats, sizes, placeholders for missing covers): `covers.md`.
@@ -611,7 +611,8 @@ in the database and so in its backups.
   request each, cached 60 to 119 days. Most games are found so (reported).
   Of IGDB's 11,454 Epic rows, 1,419 have a dashed ID of another kind, though
   most of those games have an offer's too (2026-12-26).
-- **Covers**: portraits on `cdn1.epicgames.com`, for games IGDB hasn't.
+- **Covers**: portraits on `cdn1.epicgames.com` and `cdn2.unrealengine.com`,
+  for games IGDB hasn't.
 - **Wishlist**: `POST https://store.epicgames.com/graphql`, the store's own,
   with the access token as its `EPIC_EG1` cookie (seen; without it, HTTP
   200 with `errors`). `Wishlist{wishlistItems(start, count){elements{…}}}`
@@ -622,8 +623,7 @@ in the database and so in its backups.
   sale from, 2099 for no day known; `releaseDate` is then the last day of
   the quarter or year announced, or 2099 too (seen). A pre-order is on sale
   already, with `prePurchase` (seen). Add-ons are `DLC`, and a `BUNDLE` of
-  them is told by its categories (seen). Editions' covers are on
-  `cdn2.unrealengine.com` (seen).
+  them is told by its categories (seen).
 
 ## Battle.net
 

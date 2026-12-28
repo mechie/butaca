@@ -40,7 +40,8 @@ var SignInURL = "https://www.epicgames.com/id/login?redirectUrl=" + url.QueryEsc
 var CoverHosts = []string{"cdn1.epicgames.com", "cdn2.unrealengine.com"}
 
 // AuthLimits is Butaca's budget for Epic's account service (one request a
-// sync), and Limits for its library and catalog.
+// sync, two with the wishlist), and Limits for its library, catalog and
+// store.
 var (
 	AuthLimits = provider.Limits{Interval: 2 * time.Second, MaxInFlight: 1}
 	Limits     = provider.Limits{Interval: 500 * time.Millisecond, MaxInFlight: 1}
