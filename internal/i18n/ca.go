@@ -579,7 +579,7 @@ var ca = map[string]string{
 	"collections.new":            "Col·lecció nova",
 	"collections.name":           "Nom",
 	"collections.kind":           "Tipus",
-	"collections.remove":         "Treu",
+	"collections.remove":         "Treu de la col·lecció",
 	"collections.no_works":       "Encara és buida.",
 	"collections.add_titles":     "Afegeix títols",
 	"collections.add_to":         "Afegeix a %s",

@@ -564,7 +564,7 @@ var en = map[string]string{
 	"collections.new":            "New collection",
 	"collections.name":           "Name",
 	"collections.kind":           "Kind",
-	"collections.remove":         "Remove",
+	"collections.remove":         "Remove from collection",
 	"collections.no_works":       "Nothing in it yet.",
 	"collections.add_titles":     "Add titles",
 	"collections.add_to":         "Add to %s",

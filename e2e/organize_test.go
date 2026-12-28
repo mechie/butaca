@@ -2,9 +2,12 @@ package e2e
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/chromedp/chromedp"
 )
 
 // Flows that organize the library: saved views, collections, people,
@@ -158,11 +161,25 @@ func TestCollections(t *testing.T) {
 
 	// Reorder and remove in edit mode.
 	s.tapToLoad(`a[href="` + here + `?edit=1"]`)
-	s.tapToLoad(row(third) + ` button[name=dir][value=up]`)
+	s.tap(row(third) + ` [data-hook=row-menu] > summary`)
+	s.tapToLoad(row(third) + ` button[name=move][value=up]`)
 	if p := s.path(); p != here+"?edit=1" {
 		t.Errorf("after moving: %s, want %s?edit=1", p, here)
 	}
 	order("The Lantern Road", "The Last Lamp", "The Ember Gate")
+
+	// Dragged by its handle too, and what's typed below stays.
+	s.set(`form[action="`+here+`/edit"] input[name=name]`, "Lantern Saga")
+	s.dragRow(first, third, 0.75)
+	order("The Last Lamp", "The Lantern Road", "The Ember Gate")
+	cancel := `form[action="` + here + `/edit"] [data-leave]`
+	s.wantText(cancel, "Cancel")
+	s.tapToLoad(cancel)
+	s.wantText("h1", "Lantern Cycle")
+	order("The Last Lamp", "The Lantern Road", "The Ember Gate")
+
+	s.tapToLoad(`a[href="` + here + `?edit=1"]`)
+	s.tap(row(first) + ` [data-hook=row-menu] > summary`)
 	s.tapToLoad(row(first) + ` form[action$="/remove"] button`)
 	order("The Last Lamp", "The Ember Gate")
 
@@ -200,10 +217,147 @@ func TestCollections(t *testing.T) {
 	// A collection made from its own page starts empty.
 	s.tap(`header a[href="/collections/new"]`)
 	s.typeIn(`form[action="/collections"] input[name=name]`, "Rainy Day Picks")
-	s.set(`form[action="/collections"] select[name=kind]`, "custom")
 	s.tapToLoad(`form[action="/collections"] [data-hook=save]`)
 	s.wantText("h1", "Rainy Day Picks")
 	s.wantText("[data-hook=meta]", "Collection · 0 of 0 done")
+}
+
+// Beside a form, a drop that isn't saved leaves what's typed alone, and
+// the page the form is left for shows the drops made just before.
+func TestCollectionDrops(t *testing.T) {
+	s := start(t, seeded)
+	here := s.ownCollection("Rainy")
+	s.open(here + "?edit=1")
+	order := func() []string {
+		t.Helper()
+		return s.attrs(`ol[data-reorder] > li`, "data-id")
+	}
+	becomes := func(what string, want ...string) {
+		t.Helper()
+		s.eventually(what, func(ctx context.Context) bool {
+			ids, _ := chromedp.Run(ctx, chromedp.Evaluate[[]string](`[...document.querySelectorAll("ol[data-reorder] > li")].map(e => e.dataset.id)`))
+			return slices.Equal(ids, want)
+		})
+	}
+	drop := func(id, onto string) {
+		t.Helper()
+		at := func(id string) string { return `li[data-id="` + id + `"]` }
+		s.dragOnto(at(id), at(onto), 0.25)
+	}
+	const (
+		notes   = `textarea[name=notes]`
+		typed   = "For when it rains, and only then."
+		message = `[data-hook=toast][role=alert]`
+	)
+	said := func(want string) {
+		t.Helper()
+		s.eventually("the message", func(context.Context) bool { return s.count(message) == 1 })
+		s.wantText(message, want)
+		step(s, "put the message away", chromedp.Evaluate[bool](`(document.querySelector("[data-hook=toast]").remove(), true)`))
+		if v := s.value(notes); v != typed {
+			t.Errorf("after %q, the notes typed are %q", want, v)
+		}
+	}
+	isMove := func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/move") }
+	ids := order()
+	a, b, c := ids[0], ids[1], ids[2]
+	s.set(notes, typed)
+
+	// Refused: the row goes back.
+	step(s, "point a row at no work", chromedp.Evaluate[any](`document.querySelector('li[data-id="`+c+`"]').dataset.move += "/none"`))
+	drop(c, a)
+	said("Something went wrong, please retry")
+	becomes("the order saved", a, b, c)
+	s.wantStatus(http.StatusNotFound)
+
+	// Saved, but its answer lost: it stays, and there's nothing to say.
+	back := s.loseAnswers(isMove)
+	step(s, "mark the rows", chromedp.Evaluate[any](`document.querySelectorAll("ol[data-reorder] > li").forEach(li => { li.dataset.old = ""; })`))
+	drop(c, a)
+	s.eventually("the list drawn again", func(context.Context) bool {
+		return s.count(`ol[data-reorder] > li`) == len(ids) && s.count(`li[data-old]`) == 0
+	})
+	back()
+	becomes("the order saved", c, a, b)
+	if s.count(message) != 0 {
+		t.Error("a drop that was saved is said not to be")
+	}
+
+	// Dropped while the list is on its way to be drawn again: that one stays.
+	step(s, "mark the rows", chromedp.Evaluate[any](`document.querySelectorAll("ol[data-reorder] > li").forEach(li => { li.dataset.old = ""; })`))
+	step(s, "keep the page's answer", chromedp.Evaluate[any](`(() => {
+		const send = window.fetch;
+		window.fetch = (url, opts) => send(url, opts).then(r => opts.method === "POST" ? r : new Promise(done => {
+			window.fetch = send;
+			window.release = () => done(r);
+		}));
+	})()`))
+	back = s.loseAnswers(isMove)
+	drop(a, c)
+	ready := func(what, js string) {
+		t.Helper()
+		s.eventually(what, func(ctx context.Context) bool {
+			ok, _ := chromedp.Run(ctx, chromedp.Evaluate[bool](js))
+			return ok
+		})
+	}
+	ready("the page answered", `!!window.release`)
+	back()
+	drop(b, a)
+	ready("the second drop saved", `!window.butaca.drops`)
+	step(s, "let the page come", chromedp.Evaluate[any](`window.release()`))
+	s.eventually("the list drawn again", func(context.Context) bool {
+		return s.count(`ol[data-reorder] > li`) == len(ids) && s.count(`li[data-old]`) == 0
+	})
+	becomes("the order saved", b, a, c)
+	if s.count(message) != 0 {
+		t.Error("a drop that was saved is said not to be")
+	}
+	drop(a, b)
+	drop(c, a)
+	becomes("back as it was", c, a, b)
+	ready("both saved", `!window.butaca.drops`)
+	// Come back to, the page the browser kept shows them already.
+	step(s, "come back", chromedp.Evaluate[any](`window.dispatchEvent(new PageTransitionEvent("pageshow", {persisted: true}))`))
+	s.settle()
+	if v := s.value(notes); v != typed {
+		t.Errorf("back on the page, the notes typed are %q", v)
+	}
+
+	// No connection at all.
+	back = s.loseAnswers(func(*http.Request) bool { return true })
+	drop(b, a)
+	said("Couldn't reach Butaca. Nothing was lost: try again.")
+	becomes("the order last saved", c, a, b)
+	back()
+	for _, p := range s.takeProblems() {
+		if !strings.Contains(p, "ERR_EMPTY_RESPONSE") {
+			t.Errorf("browser: %s", p)
+		}
+	}
+
+	// Cancel, tapped with a drop on its way, waits for it.
+	s.open(here + "?edit=1")
+	for i, leave := range []string{`[data-leave].button`, `[data-hook=save]`} {
+		if i > 0 {
+			s.tapToLoad(`a[href="` + here + `?edit=1"]`)
+		}
+		ids = order()
+		release := s.hold(isMove)
+		drop(ids[2], ids[0])
+		s.tap(`form[data-task] ` + leave)
+		s.settle()
+		if p := s.path(); p != here+"?edit=1" {
+			t.Errorf("%s: left for %s before the drop was saved", leave, p)
+		}
+		titles := s.texts(`ol[data-reorder] [data-hook=title]`)
+		release()
+		s.eventually("the collection", func(context.Context) bool { return s.path() == here && s.count(`ol[data-reorder]`) == 0 })
+		s.settle()
+		if got := s.texts(`main ol [data-hook=title]`); !slices.Equal(got, titles) {
+			t.Errorf("%s: the collection shows %q, want %q", leave, got, titles)
+		}
+	}
 }
 
 func TestTags(t *testing.T) {

@@ -440,38 +440,52 @@ func (s *Store) RemoveFromCollection(ctx context.Context, userID, collectionID, 
 	})
 }
 
-// MoveInCollection swaps a work with its neighbour above (up) or below.
-// Positions are renumbered 1, 2, 3… first, so ties and gaps (from an
-// import's series numbers) don't get in the way.
-func (s *Store) MoveInCollection(ctx context.Context, userID, collectionID, workID int64, up bool) error {
+// MoveInCollection moves a work one place up or down in the user's own
+// collection, or to the top or bottom (MoveTop, …).
+func (s *Store) MoveInCollection(ctx context.Context, userID, collectionID, workID int64, move string) error {
+	where, err := moved(move)
+	if err != nil {
+		return err
+	}
+	return s.placeInCollection(ctx, userID, collectionID, workID, where)
+}
+
+// PlaceInCollection moves a work just above another of the collection (a
+// drag and drop), or to the bottom when before is 0.
+func (s *Store) PlaceInCollection(ctx context.Context, userID, collectionID, workID, before int64) error {
+	return s.placeInCollection(ctx, userID, collectionID, workID, above(workID, before))
+}
+
+// placeInCollection moves a work where where says, as reorder does.
+// Positions are renumbered 1, 2, 3…, so ties and gaps (from an import's
+// series numbers) don't get in the way. Deleted works, which the page
+// doesn't show, go last.
+func (s *Store) placeInCollection(ctx context.Context, userID, collectionID, workID int64,
+	where func(others []ordered, pos int) (int, bool)) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if err := ownCollection(ctx, tx, userID, collectionID); err != nil {
 			return err
 		}
-		ids, err := queryList(ctx, tx, scanOne[int64], `SELECT cw.work_id FROM collection_works cw JOIN works w ON w.id = cw.work_id
-			WHERE cw.collection_id = ? ORDER BY `+collectionOrder(ctx), collectionID)
+		works, err := queryList(ctx, tx, func(r scanner) (ordered, error) {
+			var x ordered
+			return x, r.Scan(&x.id)
+		}, `SELECT cw.work_id FROM collection_works cw JOIN works w ON w.id = cw.work_id
+			WHERE cw.collection_id = ? ORDER BY w.deleted_at IS NOT NULL, `+collectionOrder(ctx), collectionID)
 		if err != nil {
 			return err
 		}
-		i := -1
-		for k, id := range ids {
-			if id == workID {
-				i = k
-			}
-		}
-		j := i + 1
-		if up {
-			j = i - 1
-		}
-		if i < 0 {
+		pos := slices.IndexFunc(works, func(x ordered) bool { return x.id == workID })
+		if pos < 0 {
 			return ErrNotFound
 		}
-		if j >= 0 && j < len(ids) {
-			ids[i], ids[j] = ids[j], ids[i]
+		works = slices.Delete(works, pos, pos+1)
+		to, ok := where(works, pos)
+		if !ok {
+			return ErrNotFound
 		}
-		for k, id := range ids {
+		for i, w := range slices.Insert(works, to, ordered{id: workID}) {
 			if _, err := tx.ExecContext(ctx, `UPDATE collection_works SET position = ? WHERE collection_id = ? AND work_id = ? AND position IS NOT ?`,
-				k+1, collectionID, id, k+1); err != nil {
+				i+1, collectionID, w.id, i+1); err != nil {
 				return err
 			}
 		}

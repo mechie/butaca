@@ -150,6 +150,37 @@ func scanOrdered(r scanner) (ordered, error) {
 	return x, r.Scan(&x.id, &x.typ, &x.key)
 }
 
+// moved says where a move (MoveTop, …) takes an item of a list that shows
+// whole, for reorder.
+func moved(move string) (where func(others []ordered, pos int) (int, bool), err error) {
+	switch move {
+	case MoveTop:
+		return func([]ordered, int) (int, bool) { return 0, true }, nil
+	case MoveUp:
+		return func(_ []ordered, pos int) (int, bool) { return max(pos-1, 0), true }, nil
+	case MoveDown:
+		return func(others []ordered, pos int) (int, bool) { return min(pos+1, len(others)), true }, nil
+	case MoveBottom:
+		return func(others []ordered, _ int) (int, bool) { return len(others), true }, nil
+	}
+	return nil, invalid("move", "error.move")
+}
+
+// above says where item id goes, for reorder, dropped just above another
+// one, or at the bottom when before is 0.
+func above(id, before int64) func(others []ordered, pos int) (int, bool) {
+	return func(others []ordered, pos int) (int, bool) {
+		if before == id {
+			return pos, true
+		}
+		if before == 0 {
+			return len(others), true
+		}
+		i := slices.IndexFunc(others, func(x ordered) bool { return x.id == before })
+		return i, i >= 0
+	}
+}
+
 // reorder moves item id within list, which is in key order. where
 // receives the other items and id's position among them, and says before
 // which of them it goes (len(others) for the end), or false when the

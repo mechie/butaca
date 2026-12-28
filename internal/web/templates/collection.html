@@ -9,9 +9,9 @@
 {{end}}
 
 {{define "content"}}
-{{$c := .Data.Collection}}{{$editing := .Data.Editing}}{{$here := printf "/collections/%s" (pid $c.ID)}}
+{{$c := .Data.Collection}}{{$editing := .Data.Editing}}{{/* Its order is the user's to change. */}}{{$own := and $editing (not $c.Shared)}}{{$here := printf "/collections/%s" (pid $c.ID)}}
 {{if not $editing}}{{with $c.Notes}}<div class="notes">{{md .}}</div>{{end}}{{end}}
-<ol class="rows">
+<ol class="rows"{{if $own}} data-reorder{{end}}>
   {{range $i, $it := .Data.Items}}
   {{with index $.Data.Absent $it.WorkID}}
   <li class="result absent">
@@ -25,21 +25,29 @@
     </details>
   </li>
   {{else}}
-  <li class="row">
-    {{if $it.EntryID}}{{template "row_head" $it.Row}}{{else}}
+  <li class="row"{{if $own}} data-id="{{pid $it.WorkID}}" data-move="{{$here}}/works/{{pid $it.WorkID}}/move"{{end}}>
+    {{if $it.EntryID}}{{template "row_lead" $it.Row}}{{else}}
     {{template "thumb" dict "Cover" $it.CoverPath "Type" $it.Type "Title" $it.Title}}
-    <span class="row-main"><span class="title">{{$it.Title}}</span><span class="meta">{{template "absent_meta" $it}}</span></span>
+    <span class="row-main"><span class="title" data-hook="title">{{$it.Title}}</span><span class="meta">{{template "absent_meta" $it}}</span></span>
     {{end}}
-    {{if and $editing (not $c.Shared)}}
-    <div class="actions">
-      <form method="post" action="{{$here}}/works/{{pid $it.WorkID}}/move">
-        {{template "once"}}
-        <button class="small" name="dir" value="up" aria-label="{{t "backlog.up"}}"{{if eq $i 0}} disabled{{end}}>↑</button>
-        <button class="small" name="dir" value="down" aria-label="{{t "backlog.down"}}">↓</button>
-      </form>
-      <form method="post" action="{{$here}}/works/{{pid $it.WorkID}}/remove"><button class="small">{{t "collections.remove"}}</button></form>
+    {{if $own}}
+    <div class="trail">
+      {{template "row_score" $it.Row}}
+      <details class="row-menu" data-hook="row-menu">
+        <summary aria-label="{{t "backlog.actions" $it.Title}}">{{icon "more"}}</summary>
+        <div class="pop">
+          <form method="post" action="{{$here}}/works/{{pid $it.WorkID}}/move">
+            {{template "once"}}
+            <button name="move" value="top"{{if eq $i 0}} disabled{{end}}>{{t "backlog.top"}}</button>
+            <button name="move" value="up"{{if eq $i 0}} disabled{{end}}>{{t "backlog.up"}}</button>
+            <button name="move" value="down">{{t "backlog.down"}}</button>
+          </form>
+          <hr>
+          <form method="post" action="{{$here}}/works/{{pid $it.WorkID}}/remove"><button class="danger">{{t "collections.remove"}}</button></form>
+        </div>
+      </details>
     </div>
-    {{end}}
+    {{else}}{{template "row_score" $it.Row}}{{end}}
   </li>
   {{end}}
   {{else}}
@@ -69,7 +77,7 @@
   <label>{{t "pass.notes"}}<textarea name="notes" maxlength="{{maxNotes}}" rows="3">{{.Form.Get "notes"}}</textarea></label>
   <div class="actions">
     <button class="primary" data-hook="save">{{t "action.save"}}</button>
-    <a class="button" href="{{$here}}" data-leave>{{t "action.done"}}</a>
+    <a class="button" href="{{$here}}" data-leave>{{t "action.cancel"}}</a>
     <a class="button danger" href="{{$here}}/delete">{{t "action.delete"}}</a>
   </div>
 </form>

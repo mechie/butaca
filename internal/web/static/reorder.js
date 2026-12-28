@@ -12,10 +12,13 @@
   // the pointer, not the handle: moving the row in the DOM would release
   // the handle's capture and lose the rest of the gesture.
   function reorder(list) {
+    // Beside a form, whose page can't reload without losing what's typed.
+    var beside = !!document.querySelector("main form[data-task]");
     // Drops reach the server one at a time, in the order they were made.
     var dropped = Promise.resolve();
     var waiting = [];
     var unsaved = 0; // those waiting and those on their way
+    var made = 0; // all of them so far
     var stale = false; // one failed, so the list isn't as it's saved
     var leaving = false;
     function save(move) {
@@ -23,19 +26,70 @@
         method: "POST", body: new URLSearchParams(move.body), credentials: "same-origin", keepalive: true, headers: { "Butaca-Go": "1" },
       }).then(function (r) {
         if (!r.ok) throw new Error(r.status);
-        try {
-          sessionStorage.setItem("changed", String(Date.now()));
-        } catch (e) {}
+        if (!stale) saved = move.order;
       }).catch(function () {
         stale = true;
       }).then(function () {
+        try {
+          sessionStorage.setItem("changed", String(Date.now()));
+        } catch (e) {}
+        if (beside) B.drew();
         if (--unsaved) return;
         window.removeEventListener("beforeunload", leave);
+        B.drops = null;
         // Later when leaving, as it would cancel that; by then the page is
         // gone, unless leaving was called off.
         if (stale) setTimeout(function () {
-          if (!unsaved) location.reload();
+          if (unsaved) return;
+          if (!beside) return location.reload();
+          stale = false;
+          asSaved();
         }, leaving ? 5000 : 0);
+      });
+    }
+    // asSaved draws the list alone as the server has it, or if it can't be
+    // reached as it last was, once no row is being dragged or saved; and
+    // says so, if a drop wasn't saved after all.
+    function asSaved() {
+      var moving = function () {
+        return unsaved || list.querySelector(".dragging");
+      };
+      var order = function () {
+        return rows().map(function (li) { return li.dataset.id; }).join();
+      };
+      if (moving()) {
+        setTimeout(function () { asSaved(); }, 500);
+        return;
+      }
+      // A drop made meanwhile isn't in the page that comes.
+      var before = made;
+      B.fetchPage(location.href).then(function (doc) {
+        var there = doc.querySelector("ol[data-reorder]");
+        if (!there) throw new Error("no list");
+        if (moving() || made !== before) return asSaved();
+        var shown = order();
+        list.textContent = "";
+        B.each(there.children, function (li) {
+          list.appendChild(document.adoptNode(li));
+        });
+        saved = rows();
+        if (order() !== shown) B.say(document.body.dataset.failed);
+      }).catch(function (err) {
+        if (err.message === "moved") return;
+        if (moving() || made !== before) return asSaved();
+        saved.forEach(function (li) {
+          list.appendChild(li);
+        });
+        ends();
+        B.say(document.body.dataset.offline);
+      });
+    }
+    // ends turns off, on the first row alone, the buttons that move up.
+    function ends() {
+      rows().forEach(function (r, i) {
+        r.querySelectorAll("button[value=top], button[value=up]").forEach(function (b) {
+          b.disabled = i === 0;
+        });
       });
     }
     // A page being left runs nothing later, so what waits its turn goes now.
@@ -68,6 +122,7 @@
       });
     };
     handles();
+    var saved = rows(); // in the order last saved
     if (window.MutationObserver) new MutationObserver(handles).observe(list, { childList: true });
     // slide makes a change in the rows' order, and the rows it moves
     // glide from where they were to where they are now.
@@ -125,18 +180,16 @@
         var more = list.parentNode.querySelector("a[data-grow]");
         var body = next && next.dataset.id ? { before: next.dataset.id }
           : more && prev && prev.dataset.id ? { after: prev.dataset.id } : { move: "bottom" };
-        rows().forEach(function (r, i) {
-          r.querySelectorAll("button[value=top], button[value=up]").forEach(function (b) {
-            b.disabled = i === 0;
-          });
-        });
-        var drop = { url: li.dataset.move, body: body };
+        ends();
+        var drop = { url: li.dataset.move, body: body, order: rows() };
         waiting.push(drop);
         unsaved++;
+        made++;
         window.addEventListener("beforeunload", leave);
         dropped = dropped.then(function () {
           return waiting[0] === drop ? save(waiting.shift()) : null; // or leave sent it
         });
+        if (beside) B.drops = dropped;
       }
       list.addEventListener("pointermove", move);
       list.addEventListener("pointerup", end);

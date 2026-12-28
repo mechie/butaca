@@ -91,7 +91,8 @@ func (s *server) collections(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) collectionNew(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, http.StatusOK, "collection_new", "more", "", collectionNewData{Kinds: store.CollectionKinds})
+	s.renderPage(w, r, http.StatusOK, "collection_new", &page{Nav: "more",
+		Form: url.Values{"kind": {"custom"}}, Data: collectionNewData{Kinds: store.CollectionKinds}})
 }
 
 func (s *server) collectionAdd(w http.ResponseWriter, r *http.Request) {
@@ -376,7 +377,19 @@ func (s *server) collectionMove(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	if err := s.store.MoveInCollection(r.Context(), userID(r), id, work, r.PostFormValue("dir") == "up"); err != nil {
+	var err error
+	if b := r.PostFormValue("before"); b != "" {
+		// A drag and drop (reorder.js): above that work.
+		before, ok := s.IDs.Decode(b)
+		if !ok {
+			s.notFound(w, r)
+			return
+		}
+		err = s.store.PlaceInCollection(r.Context(), userID(r), id, work, before)
+	} else {
+		err = s.store.MoveInCollection(r.Context(), userID(r), id, work, r.PostFormValue("move"))
+	}
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}

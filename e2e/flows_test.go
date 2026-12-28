@@ -363,9 +363,15 @@ func touch(typ input.DispatchTouchEventType, x, y float64) chromedp.Action[chrom
 // screen first, so onto should be near it.
 func (s *session) dragRow(id, onto string, frac float64) {
 	s.t.Helper()
-	handle := `ol[data-reorder] ` + row(id) + ` [data-hook=handle]`
+	s.dragOnto(row(id), row(onto), frac)
+}
+
+// dragOnto is dragRow for rows named by selector.
+func (s *session) dragOnto(li, onto string, frac float64) {
+	s.t.Helper()
+	handle := `ol[data-reorder] ` + li + ` [data-hook=handle]`
 	step(s, "wait for "+handle, chromedp.WaitVisible(chromedp.CSS(handle)))
-	args, _ := json.Marshal([]any{handle, `ol[data-reorder] ` + row(onto), frac})
+	args, _ := json.Marshal([]any{handle, `ol[data-reorder] ` + onto, frac})
 	at := step(s, "measure the drag", chromedp.Evaluate[[]float64](`(([h, onto, frac]) => {
 		document.querySelector(h).closest("li").scrollIntoView({block: "center"});
 		const a = document.querySelector(h).getBoundingClientRect();
@@ -374,10 +380,14 @@ func (s *session) dragRow(id, onto string, frac float64) {
 	})(`+string(args)+`)`))
 	x, y, to := at[0], at[1], at[2]
 	s.taps++
-	step(s, "drag "+id, chromedp.Steps(
+	step(s, "drag "+li, chromedp.Steps(
 		touch(input.DispatchTouchEventTypeTouchStart, x, y),
 		touch(input.DispatchTouchEventTypeTouchMove, x, (y+to)/2),
 		touch(input.DispatchTouchEventTypeTouchMove, x, to),
+		// The finger rests before it lifts: a flick can cost the next tap
+		// its click.
+		chromedp.Sleep(200*time.Millisecond),
+		touch(input.DispatchTouchEventTypeTouchMove, x, to+1),
 		touch(input.DispatchTouchEventTypeTouchEnd, 0, 0),
 	))
 	// The page can get the touch's end after the browser has answered for
