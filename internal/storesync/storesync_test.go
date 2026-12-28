@@ -923,12 +923,12 @@ func TestLongWishlist(t *testing.T) {
 	if len(w.igdb.asked) != 2 {
 		t.Errorf("asked %q", w.igdb.asked)
 	}
-	// Just asked about, none is again.
+	// Just asked about, none is to be again.
 	w.ok(w.Schedule(ctx))
-	w.clock = w.clock.Add(spread)
-	w.run()
-	if len(w.igdb.asked) != 2 {
-		t.Errorf("asked again at once: %q", w.igdb.asked)
+	var queued int
+	w.ok(w.Queue.DB.QueryRowContext(ctx, `SELECT count(*) FROM jobs WHERE kind = ? AND done_at IS NULL`, KindMatch).Scan(&queued))
+	if queued != 0 {
+		t.Error("to be asked about again at once")
 	}
 	w.ok(w.Connect(ctx, w.u, "itch", "alex:one"))
 	if st := w.status("itch"); !st.Account || st.CanWish {
