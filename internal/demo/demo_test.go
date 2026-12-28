@@ -123,8 +123,7 @@ func wantNothingLate(t *testing.T, s *store.Store, now time.Time) {
 }
 
 // The library can be seeded on any day: around New Year too, when what
-// was finished lately was finished last year. The dates are still to
-// come, as the demo's connections expire by the real clock.
+// was finished lately was finished last year.
 func TestSeedDates(t *testing.T) {
 	t.Parallel()
 	next := time.Now().Year() + 1

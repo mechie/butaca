@@ -18,6 +18,7 @@ import (
 func (sd *seeder) connections() {
 	ctx, d, u := sd.ctx, sd.s.DB, sd.u
 	const resource = "https://butaca-mcp.example.ts.net/mcp"
+	const noEnd = "9999-12-31T23:59:59Z"
 	ts := func(days int) string { return db.Time(sd.now.AddDate(0, 0, days)) }
 	sd.do("adding remote MCP connections", func() error {
 		if _, err := d.ExecContext(ctx, `INSERT OR IGNORE INTO oauth_clients (id, name, redirect_uris, created_at) VALUES
@@ -30,9 +31,9 @@ func (sd *seeder) connections() {
 			(?, 'demo-assistant', NULL, NULL, 'library:read library:write', ?, ?, ?, ?),
 			(?, NULL, 'Steve laptop', '7Qk2', 'library:read', ?, ?, ?, ?),
 			(?, NULL, 'Steve laptop', 'Rb8w', 'library:read', ?, ?, ?, NULL)`,
-			u, resource, ts(-40), ts(325), ts(-3),
+			u, resource, ts(-40), noEnd, ts(-3),
 			u, resource, ts(-20), ts(70), ts(0),
-			u, resource, ts(-2), "9999-12-31T23:59:59Z")
+			u, resource, ts(-2), noEnd)
 		if err != nil {
 			return err
 		}
@@ -40,11 +41,17 @@ func (sd *seeder) connections() {
 			(user_id, client_id, name, token_tail, scope, resource, created_at, expires_at, used_at) VALUES
 			(?, 'demo-desk', NULL, NULL, 'library:read library:write', ?, ?, ?, ?),
 			(?, NULL, 'Old script', 'P0aa', 'library:read', ?, ?, ?, ?)`,
-			u, resource, ts(-60), "9999-12-31T23:59:59Z", ts(-6),
+			u, resource, ts(-60), noEnd, ts(-6),
 			u, resource, ts(-120), ts(-30), ts(-35))
 		return err
 	})
 	sd.assistantActions()
+	// Its year ends only now that it has acted: whether a connection may
+	// still act goes by the real clock, which can be past sd.now's year.
+	sd.do("ending the assistant's year", func() error {
+		_, err := d.ExecContext(ctx, `UPDATE oauth_grants SET expires_at = ? WHERE user_id = ? AND client_id = 'demo-assistant'`, ts(325), u)
+		return err
+	})
 }
 
 func (sd *seeder) assistantActions() {

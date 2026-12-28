@@ -145,10 +145,11 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 	}
 
 	// An ended connection stays, after the live ones, until deleted. A
-	// write one keeps its activity.
+	// write one keeps its activity. (Those that write never end: the store
+	// goes by the real clock.)
 	if _, err := d.Exec(`INSERT INTO oauth_grants (id, user_id, client_id, scope, resource, created_at, expires_at, used_at, revoked_at)
-		SELECT 6, id, 'c1', 'library:read library:write', 'https://butaca-mcp.example.ts.net/mcp', '2026-09-01T11:00:00Z', '2027-09-01T11:00:00Z', NULL, NULL FROM users WHERE auth_subject = ?1
-		UNION ALL SELECT 7, id, 'c1', 'library:read library:write', 'https://butaca-mcp.example.ts.net/mcp', '2026-09-02T11:00:00Z', '2027-09-02T11:00:00Z', NULL, NULL FROM users WHERE auth_subject = ?1
+		SELECT 6, id, 'c1', 'library:read library:write', 'https://butaca-mcp.example.ts.net/mcp', '2026-09-01T11:00:00Z', '9999-12-31T23:59:59Z', NULL, NULL FROM users WHERE auth_subject = ?1
+		UNION ALL SELECT 7, id, 'c1', 'library:read library:write', 'https://butaca-mcp.example.ts.net/mcp', '2026-09-02T11:00:00Z', '9999-12-31T23:59:59Z', NULL, NULL FROM users WHERE auth_subject = ?1
 		UNION ALL SELECT 8, id, 'c1', 'library:read', 'https://butaca-mcp.example.ts.net/mcp', '2026-01-01T11:00:00Z', '2026-04-01T11:00:00Z', NULL, NULL FROM users WHERE auth_subject = ?1`, alex); err != nil {
 		t.Fatal(err)
 	}
