@@ -186,6 +186,14 @@ func (s *Store) Person(ctx context.Context, userID, id int64) (Person, error) {
 	return p, err
 }
 
+// personName is the name of one of the user's live people; ErrNotFound for
+// any other ID.
+func personName(ctx context.Context, tx *sql.Tx, userID, id int64) (string, error) {
+	var name string
+	err := tx.QueryRowContext(ctx, `SELECT name FROM people WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, id, userID).Scan(&name)
+	return name, notFound(err)
+}
+
 func (s *Store) AddPerson(ctx context.Context, userID int64, name string) (int64, error) {
 	name = strings.Join(strings.Fields(name), " ")
 	if name == "" {

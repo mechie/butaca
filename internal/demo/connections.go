@@ -14,7 +14,8 @@ import (
 // is on (make qa); the tokens behind them are none anyone holds. The
 // assistant has added a film, finished a season (rated again by the user
 // since, so it can't be undone) and dropped a film from the backlog,
-// which was undone; the revoked one added a book.
+// which was undone, and noted who recommended a game; the revoked one
+// added a book.
 func (sd *seeder) connections() {
 	ctx, d, u := sd.ctx, sd.s.DB, sd.u
 	const resource = "https://butaca-mcp.example.ts.net/mcp"
@@ -98,6 +99,10 @@ func (sd *seeder) assistantActions() {
 			}
 		}
 		return "nintendo", nil
+	})
+	act("add_recommender", func(ctx context.Context) (string, error) {
+		_, err := s.AddRecommenders(ctx, u, sd.entries["Clockwork Lighthouse"], []int64{sd.persons["Jordan"]}, "Said to play it in the dark.", "")
+		return "Clockwork Lighthouse", err
 	})
 	sd.do("undoing an assistant's action", func() error { return s.UndoAction(ctx, u, dropped, store.UndoneByUser) })
 

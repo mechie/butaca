@@ -970,7 +970,7 @@ var ca = map[string]string{
 	"oauth.access_read":       "Només lectura",
 	"oauth.access_write":      "Lectura i canvis",
 	"oauth.access_read_hint":  "Respon preguntes sobre la teva biblioteca.",
-	"oauth.access_write_hint": "També pot afegir obres, apuntar el que mires, llegeixes i jugues, i treure coses de pendents. Cada canvi apareix sota aquesta connexió a Configuració, amb Desfés.",
+	"oauth.access_write_hint": "També pot afegir obres, apuntar qui te les ha recomanat i el que mires, llegeixes i jugues, i treure coses de pendents. Cada canvi apareix sota aquesta connexió a Configuració, amb Desfés.",
 	"oauth.reads":             "Llegeix",
 	"oauth.reads_writes":      "Llegeix i canvia",
 
@@ -993,6 +993,7 @@ var ca = map[string]string{
 	"assist.action.edit_pass":          "Ha editat una vegada de %s",
 	"assist.action.delete_pass":        "Ha eliminat una vegada de %s",
 	"assist.action.take_off_backlog":   "Ha tret %s de pendents",
+	"assist.action.add_recommender":    "Ha apuntat qui ha recomanat %s",
 	"assist.action.set_owned.one":      "Ha marcat %d joc com a teu a %s",
 	"assist.action.set_owned.other":    "Ha marcat %d jocs com a teus a %s",
 	"assist.action.set_owned_as.one":   "Ha marcat %d joc com a teu: %s",

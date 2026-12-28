@@ -23,7 +23,7 @@ func TestSeedLongAgo(t *testing.T) {
 		WHERE g.client_id = 'demo-assistant'`).Scan(&actions, &end); err != nil {
 		t.Fatal(err)
 	}
-	if want := db.Time(now.AddDate(0, 0, 325)); actions != 4 || end != want {
-		t.Errorf("%d actions by a connection until %s, want 4 until %s", actions, end, want)
+	if want := db.Time(now.AddDate(0, 0, 325)); actions != 5 || end != want {
+		t.Errorf("%d actions by a connection until %s, want 5 until %s", actions, end, want)
 	}
 }

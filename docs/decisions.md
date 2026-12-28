@@ -1590,9 +1590,12 @@ model are in `research/mcp.md`, "Writes".
   connection isn't offered the write tools. Rejected: a scope per action,
   which turns consent into a checklist for little gain.
 - **Only what Undo reverses**: rows of the user's entries (entries,
-  passes, their companions). Not settings, connections, users, export,
-  people, collections, merges, rematches or purges. A pass links
-  existing people and never creates one: people have no Undo.
+  passes, their companions, who recommended them). Not settings,
+  connections, users, export, people, collections, merges, rematches or
+  purges. A pass or a recommendation links existing people and never
+  creates one: people have no Undo.
+- **A recommender the entry has stays as it is**, as on its form: the
+  answer says so, and a note or date sent with it is dropped.
 - **Ambiguity is refused with candidates**, never guessed: a title, a
   season, a person.
 - **Bulk adds go through matching**: a list of titles is matched as

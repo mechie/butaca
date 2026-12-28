@@ -261,6 +261,8 @@ var features = []struct{ name, query string }{
 	{"playthroughs with no store, of a game owned on one and of one on several", `SELECT count(DISTINCT n) > 1 FROM (SELECT min(2, count(DISTINCT o.service)) AS n
 		FROM v_passes p JOIN v_owned o ON o.entry_id = p.entry_id WHERE p.service IS NULL GROUP BY p.id)`},
 	{"an assistant's action on several games", `SELECT count(*) FROM agent_actions WHERE tool = 'set_owned' AND count > 1`},
+	{"a recommender an assistant noted", `SELECT count(*) FROM agent_actions a JOIN change_log c ON c.id BETWEEN a.first_change AND a.last_change
+		WHERE a.tool = 'add_recommender' AND c.table_name = 'recommendations'`},
 	{"a game over 50 hours", `SELECT count(*) FROM v_passes WHERE hours > 50`},
 	{"a person's name with an accent", `SELECT count(*) FROM people WHERE deleted_at IS NULL AND name GLOB '*[à-ō]*'`},
 	{"companions", `SELECT count(*) FROM pass_people`},

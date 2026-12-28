@@ -85,12 +85,23 @@ func (t *toolset) addWork(ctx context.Context, raw json.RawMessage) (string, err
 	var args struct {
 		Link, Source, Type, ID string
 		Backlog                *bool
+		RecommendedBy          []string `json:"recommended_by"`
+		RecommendationNote     string   `json:"recommendation_note"`
 	}
 	if err := mcp.DecodeArgs(raw, &args); err != nil {
 		return "", err
 	}
 	backlog := args.Backlog == nil || *args.Backlog
 	s, u := t.a.s, t.g.UserID
+	// Before anything is looked up or added: a name not known stops it all.
+	by, err := t.people(ctx, args.RecommendedBy)
+	if err != nil {
+		return "", err
+	}
+	rec := recommendation{by: by, note: strings.TrimSpace(args.RecommendationNote)}
+	if len(by) == 0 && rec.note != "" {
+		return "", errors.New("recommendation_note goes with recommended_by: say who said it")
+	}
 	if err := t.a.budgets.take(t.g.ID, lookupLimit, 1); err != nil {
 		return "", err
 	}
@@ -109,7 +120,7 @@ func (t *toolset) addWork(ctx context.Context, raw json.RawMessage) (string, err
 		return "", err
 	}
 	if existing != 0 {
-		return t.already(ctx, existing, backlog)
+		return t.already(ctx, existing, backlog, rec)
 	}
 	work, err := src.Fetch(ctx, typ, id)
 	if err != nil {
@@ -120,7 +131,7 @@ func (t *toolset) addWork(ctx context.Context, raw json.RawMessage) (string, err
 			return "", err
 		}
 		if existing != 0 {
-			return t.already(ctx, existing, backlog)
+			return t.already(ctx, existing, backlog, rec)
 		}
 		if aw, err := alt.Fetch(ctx, typ, altID); err == nil {
 			src, work = alt, aw
@@ -130,18 +141,16 @@ func (t *toolset) addWork(ctx context.Context, raw json.RawMessage) (string, err
 	out, err := t.record(ctx, "add_work", func(ctx context.Context) (string, error) {
 		var err error
 		added, err = s.store.AddFromCatalog(ctx, u, store.CatalogFrom(typ, src.ID(), work), backlog)
-		if err != nil || !added.Existed || !backlog {
+		if err != nil || added.Existed {
 			return work.Title, err
 		}
-		// Added meanwhile, by someone else's tap: still put it on the backlog.
-		e, err := s.store.Entry(ctx, u, added.EntryID)
-		if err != nil || e.InBacklog {
-			return work.Title, err
-		}
-		return work.Title, s.store.SetBacklog(ctx, u, e.ID, true)
+		return work.Title, t.recommend(ctx, added.EntryID, &rec)
 	})
 	if err != nil {
 		return "", err
+	}
+	if added.Existed { // meanwhile, by someone else's tap, or as another season
+		return t.already(ctx, added.EntryID, backlog, rec)
 	}
 	if added.Created && s.Refresh != nil {
 		// Added: queued even if the call has ended meanwhile.
@@ -160,20 +169,94 @@ func (t *toolset) addWork(ctx context.Context, raw json.RawMessage) (string, err
 }
 
 // already answers adding a work the library has: its entry, put on the
-// backlog if asked and not started.
-func (t *toolset) already(ctx context.Context, entryID int64, backlog bool) (string, error) {
+// backlog if asked and not started, and who recommended it added.
+func (t *toolset) already(ctx context.Context, entryID int64, backlog bool, rec recommendation) (string, error) {
 	e, err := t.st().Entry(ctx, t.g.UserID, entryID)
 	if err != nil {
 		return "", err
 	}
 	note := fmt.Sprintf("Already in the library as entry %s (%s).", t.a.s.IDs.Encode(e.ID), e.Work.Shown())
-	if !backlog || e.InBacklog {
+	backlog = backlog && !e.InBacklog
+	if !backlog && len(rec.by) == 0 {
 		return note, nil
 	}
-	out, err := t.record(ctx, "add_work", func(ctx context.Context) (string, error) {
-		return e.Work.Shown(), t.st().SetBacklog(ctx, t.g.UserID, e.ID, true)
+	tool := "add_work"
+	if !backlog {
+		tool = "add_recommender" // nothing is added but them
+	}
+	out, err := t.record(ctx, tool, func(ctx context.Context) (string, error) {
+		if backlog {
+			if err := t.st().SetBacklog(ctx, t.g.UserID, e.ID, true); err != nil {
+				return "", err
+			}
+		}
+		return e.Work.Shown(), t.recommend(ctx, e.ID, &rec)
 	})
-	return note + "\n" + out, err
+	if err != nil {
+		return "", err
+	}
+	return note + "\n" + rec.skipped() + out, nil
+}
+
+// recommendation is who a call says recommended an entry, and what they
+// said.
+type recommendation struct {
+	by      []int64
+	note    string
+	date    fuzzy.Date
+	already []string // names of those the entry had already, once written
+}
+
+// recommend writes who recommended an entry, if the call says.
+func (t *toolset) recommend(ctx context.Context, entryID int64, rec *recommendation) (err error) {
+	if len(rec.by) > 0 {
+		rec.already, err = t.st().AddRecommenders(ctx, t.g.UserID, entryID, rec.by, rec.note, rec.date)
+	}
+	return err
+}
+
+// skipped tells who was there already, whose note and date a call doesn't
+// change.
+func (r recommendation) skipped() string {
+	if len(r.already) == 0 {
+		return ""
+	}
+	return "Already recommended by " + strings.Join(r.already, ", ") + ": left as it was, note and date too.\n"
+}
+
+func (t *toolset) addRecommender(ctx context.Context, raw json.RawMessage) (string, error) {
+	var args struct {
+		entryArgs
+		RecommendedBy []string `json:"recommended_by"`
+		Note, Date    string
+	}
+	if err := mcp.DecodeArgs(raw, &args); err != nil {
+		return "", err
+	}
+	if len(args.RecommendedBy) == 0 {
+		return "", errors.New("say who recommended it, in recommended_by")
+	}
+	rec := recommendation{note: strings.TrimSpace(args.Note)}
+	var err error
+	if strings.TrimSpace(args.Date) != "" { // else none: no date is guessed
+		if rec.date, err = t.date(args.Date); err != nil {
+			return "", err
+		}
+	}
+	if rec.by, err = t.people(ctx, args.RecommendedBy); err != nil {
+		return "", err
+	}
+	e, err := t.entry(ctx, args.EntryID, args.Title)
+	if err != nil {
+		return "", err
+	}
+	out, err := t.record(ctx, "add_recommender", func(ctx context.Context) (string, error) {
+		return e.Work.Shown(), t.recommend(ctx, e.ID, &rec)
+	})
+	if err != nil {
+		return "", err
+	}
+	return rec.skipped() + out, nil
 }
 
 func (t *toolset) importWorks(ctx context.Context, raw json.RawMessage) (string, error) {

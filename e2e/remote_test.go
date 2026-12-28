@@ -130,7 +130,7 @@ func TestRemoteMCPConnection(t *testing.T) {
 	// Read only is the default; picking changes shows what they allow.
 	s.wantText(`.access .access-read`, "Answers questions about your library.")
 	s.tap(`input[name=access][value=write] + span`)
-	s.wantText(`.access .access-write`, "Can also add works, log what you watch, read and play, and take things off the backlog. Each change is listed under this connection in Settings, with Undo.")
+	s.wantText(`.access .access-write`, "Can also add works, note who recommended them, log what you watch, read and play, and take things off the backlog. Each change is listed under this connection in Settings, with Undo.")
 	s.tapToLoad(`button[name=decision][value=allow]`)
 	mu.Lock()
 	params = got

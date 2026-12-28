@@ -80,8 +80,12 @@ type PassInput struct {
 	City          string
 	Performers    string
 	Companions    []string
+	// CompanionIDs are companions too, people the user already has: unlike
+	// a name in Companions, an ID never makes a person (an assistant's
+	// passes give only these).
+	CompanionIDs []int64
 	// KeepCompanions leaves the pass's people as they are; Companions
-	// is then unused (an edit that doesn't name them).
+	// and CompanionIDs are then unused (an edit that doesn't name them).
 	KeepCompanions bool
 	// Today is the user's day, for a pass put back in progress; "": UTC's.
 	Today fuzzy.Date
@@ -211,7 +215,7 @@ func (s *Store) addPass(ctx context.Context, tx *sql.Tx, userID, entryID int64, 
 	if err := playedOn(ctx, tx, entryID, in.Service); err != nil {
 		return 0, err
 	}
-	return id, setCompanions(ctx, tx, userID, id, in.Companions)
+	return id, setCompanions(ctx, tx, userID, id, in)
 }
 
 func offBacklog(ctx context.Context, tx *sql.Tx, entryID int64) error {
@@ -265,7 +269,7 @@ func (s *Store) UpdatePass(ctx context.Context, userID, id int64, in PassInput) 
 			return err
 		}
 		if !in.KeepCompanions {
-			if err := setCompanions(ctx, tx, userID, id, in.Companions); err != nil {
+			if err := setCompanions(ctx, tx, userID, id, in); err != nil {
 				return err
 			}
 		}
@@ -375,12 +379,20 @@ func passEntry(ctx context.Context, tx *sql.Tx, userID, passID int64) (int64, er
 	return entryID, notFound(err)
 }
 
-// setCompanions makes the pass's companions exactly the named people,
-// touching only the links that change.
-func setCompanions(ctx context.Context, tx *sql.Tx, userID, passID int64, names []string) error {
-	want, err := resolvePeople(ctx, tx, userID, names)
+// setCompanions makes the pass's companions exactly those of in, touching
+// only the links that change.
+func setCompanions(ctx context.Context, tx *sql.Tx, userID, passID int64, in PassInput) error {
+	want, err := resolvePeople(ctx, tx, userID, in.Companions)
 	if err != nil {
 		return err
+	}
+	for _, id := range in.CompanionIDs {
+		if _, err := personName(ctx, tx, userID, id); err != nil {
+			return err
+		}
+		if !containsID(want, id) {
+			want = append(want, id)
+		}
 	}
 	have, err := queryList(ctx, tx, scanOne[int64], `SELECT person_id FROM pass_people WHERE pass_id = ?`, passID)
 	if err != nil {
