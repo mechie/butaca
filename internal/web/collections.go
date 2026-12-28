@@ -296,14 +296,14 @@ func (s *server) entryCollect(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if i := slices.IndexFunc(mine, func(n string) bool { return strings.EqualFold(n, name) }); i >= 0 {
+	if i := slices.IndexFunc(mine, func(n string) bool { return store.SameName(n, name) }); i >= 0 {
 		t = toast{Msg: "toast.collected", Title: mine[i]}
 		in, err := s.store.WorkCollections(ctx, u, e.Work.ID)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		if slices.ContainsFunc(in, func(c store.Collection) bool { return !c.Shared && strings.EqualFold(c.Name, name) }) {
+		if slices.ContainsFunc(in, func(c store.Collection) bool { return !c.Shared && store.SameName(c.Name, name) }) {
 			t.Msg = "toast.collected_already"
 		}
 	}

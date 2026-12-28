@@ -28,6 +28,9 @@ func (s *Store) AddTag(ctx context.Context, userID, entryID int64, name string) 
 		err := tx.QueryRowContext(ctx, `SELECT id FROM tags WHERE user_id = ? AND name = ? COLLATE NOCASE AND deleted_at IS NULL
 			ORDER BY name = ? DESC, id LIMIT 1`, userID, name, name).Scan(&tagID)
 		if errors.Is(err, sql.ErrNoRows) {
+			tagID, err = first(sameNamed(ctx, tx, userID, name, `SELECT id, name FROM tags WHERE user_id = ? AND deleted_at IS NULL ORDER BY id`))
+		}
+		if errors.Is(err, sql.ErrNoRows) {
 			res, err := tx.ExecContext(ctx, `INSERT INTO tags (user_id, name) VALUES (?, ?)`, userID, name)
 			if err != nil {
 				return err

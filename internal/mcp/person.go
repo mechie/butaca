@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/kit/mcp"
 )
 
@@ -28,11 +29,21 @@ func (l *Library) person(ctx context.Context, raw json.RawMessage) (string, erro
 	if err := checkEnum("type", a.Type, workTypes); err != nil {
 		return "", err
 	}
+	names, err := scan[struct{ ID, Name string }](ctx, l.DB, `SELECT id, name FROM people WHERE user_id = ?1 AND deleted_at IS NULL
+		UNION ALL SELECT person_id, alias FROM person_aliases WHERE user_id = ?1`, l.User.ID)
+	if err != nil {
+		return "", err
+	}
+	var called []string // the IDs of who has the name itself, as a person or an alias
+	for _, n := range names {
+		if store.SameName(n.Name, name) {
+			called = append(called, n.ID)
+		}
+	}
 	people, err := scan[person](ctx, l.DB, `
 		SELECT id, name, notes FROM people
-		WHERE user_id = ?1 AND deleted_at IS NULL AND (name = ?2 COLLATE NOCASE
-		  OR id IN (SELECT person_id FROM person_aliases WHERE user_id = ?1 AND alias = ?2))
-		ORDER BY name COLLATE NOCASE, id`, l.User.ID, name)
+		WHERE user_id = ? AND deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))
+		ORDER BY name COLLATE NOCASE, id`, l.User.ID, "["+strings.Join(called, ",")+"]")
 	if err == nil && len(people) == 0 {
 		people, err = scan[person](ctx, l.DB, `
 			SELECT id, name, notes FROM people
