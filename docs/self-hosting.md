@@ -124,9 +124,10 @@ needs a second sidecar with Tailscale Funnel.
 
 Point the compose file's `image:` at the new version and run `docker
 compose up -d butaca`. If the new version changes the schema, Butaca
-takes a snapshot before migrating. To roll back, go back to the previous
-image tag, and if a migration ran, restore the snapshot it took: a
-binary refuses to open a database migrated by a newer version.
+takes a snapshot before migrating, `butaca-<time>-before-update.sqlite3`.
+To roll back, go back to the previous image tag, and if a migration ran,
+[restore](#restoring) that snapshot: a binary refuses to open a database
+migrated by a newer version.
 
 The compose file examples are also updated (new versions, best practices, flags...).
 Check them when updating in case there's changes worth picking up.
@@ -144,19 +145,22 @@ reliable. Snapshots go to a host folder for your backup tool to pick up:
 - A snapshot is written with `VACUUM INTO` to a `.tmp` file, opened
   read-only and checked (`PRAGMA integrity_check` and Butaca's
   `application_id`), then renamed to `butaca-YYYYMMDD-HHMMSSZ.sqlite3`,
-  the time in UTC (up to v0.5, local time without the `Z`).
+  the time in UTC (up to v0.5, local time without the `Z`), with
+  `-before-update` after the time if it was taken before migrating.
   A file with that name is always a complete, verified snapshot in
   rollback-journal mode, so a stock `sqlite3` opens it without
   `-wal`/`-shm` files.
 - Only the image's user (uid 65532) can read snapshots. On a Linux host,
   give it the folder (`chown 65532:65532 <backups dir>`) and run your
   backup tool as root.
-- Covers are mirrored into `covers/` in the backup folder after each
-  nightly snapshot; a cover deleted from the app is deleted there too.
-  New ones are also copied when the app starts.
+- Covers and photos are copied to `covers/` in the backup folder after
+  each nightly snapshot, and when the app starts. Each night, those the
+  app no longer has are deleted there too, but a cover or photo you
+  uploaded stays until the last snapshot that has it goes.
 - Butaca keeps the newest snapshot of each of the last 14 days that have
-  one and of each of the last 12 months, and deletes the others. It never
-  touches files that aren't named like snapshots.
+  one and of each of the last 12 months, with any taken before migrating
+  on those same days, and deletes the others. It never touches files that
+  aren't named like snapshots.
 
 ### Restoring
 
@@ -171,7 +175,7 @@ reliable. Snapshots go to a host folder for your backup tool to pick up:
    This verifies the snapshot, moves the current `butaca.db` (and any
    `-wal`, `-shm` or `-journal` files) into `/data/replaced-<time>/`, copies the
    snapshot in, expires all remote MCP sign-in codes,
-   and copies back any backed-up covers that are missing.
+   and copies back the covers and photos it has that are missing.
    It refuses while the app is running. If the current database is too
    damaged to tell, add `-force`.
 3. Snapshots include assistant connections/tokens,

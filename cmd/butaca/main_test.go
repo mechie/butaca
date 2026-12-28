@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -15,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/mechie/butaca/internal/db"
@@ -204,6 +207,57 @@ func TestMigrateSnapshotSQL(t *testing.T) {
 	if code, _, _ := runCmd(t, "sql"); code != 2 {
 		t.Errorf("sql without a query: %d", code)
 	}
+}
+
+// An update that fails leaves no snapshot, however often it's tried; one
+// that works, if only in part, leaves the snapshot to go back to.
+func TestMigrateSnapshots(t *testing.T) {
+	_, backupDir := testEnv(t)
+	if code, _, errOut := runCmd(t, "migrate"); code != 0 {
+		t.Fatal(errOut)
+	}
+	shipped := db.Migrations
+	t.Cleanup(func() { db.Migrations = shipped })
+	next := fstest.MapFS{}
+	names, err := fs.Glob(shipped, "*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		b, err := fs.ReadFile(shipped, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		next[name] = &fstest.MapFile{Data: b}
+	}
+	db.Migrations = next
+	file := func(n int, sql string) {
+		next[fmt.Sprintf("%04d_update.sql", len(names)+n)] = &fstest.MapFile{Data: []byte(sql)}
+	}
+	migrated := func(what string, wantCode, wantSnaps int) {
+		t.Helper()
+		if code, _, errOut := runCmd(t, "migrate"); code != wantCode || strings.Contains(errOut, "removing the snapshot") {
+			t.Errorf("%s: %d %s", what, code, errOut)
+		}
+		snaps, err := db.ListSnapshots(backupDir, time.UTC)
+		if err != nil || len(snaps) != wantSnaps {
+			t.Errorf("%s left %v (%v), want %d", what, snaps, err, wantSnaps)
+		}
+		for _, s := range snaps {
+			if !s.BeforeUpdate {
+				t.Errorf("%s left %s, which Prune takes for any other", what, s.Path)
+			}
+		}
+	}
+	file(1, "CREATE TABLE broken(")
+	migrated("a broken update", 1, 0)
+	file(1, "DROP TABLE provider_cache")
+	migrated("an update", 0, 1)
+	migrated("nothing to do", 0, 1)
+	file(2, "DROP TABLE provider_state")
+	file(3, "CREATE TABLE broken(")
+	migrated("an update that stops halfway", 1, 2)
+	migrated("trying it again", 1, 2)
 }
 
 func TestRestoreCmd(t *testing.T) {

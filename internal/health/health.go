@@ -199,7 +199,7 @@ func Covers(dir, backup string, maxAge time.Duration, started time.Time) Check {
 				continue
 			}
 			if copied[e.Name()] && !whole[e.Name()] {
-				// The same size is what MirrorCovers takes for a whole copy.
+				// The same size is what the copy takes for a whole one.
 				c, err := os.Stat(filepath.Join(backup, e.Name()))
 				if err != nil && !errors.Is(err, os.ErrNotExist) {
 					return err

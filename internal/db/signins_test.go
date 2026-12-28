@@ -2,6 +2,7 @@ package db
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"os"
 	"path/filepath"
@@ -55,24 +56,27 @@ func TestSnapshotLeavesSignInsOut(t *testing.T) {
 	}
 	mustExec(t, d, `UPDATE store_accounts SET secret = 'epic-s3cret' WHERE service = 'epic'`)
 	now := time.Date(2026, 3, 14, 3, 30, 0, 0, time.UTC)
-	snap, err := Snapshot(t.Context(), d, t.TempDir(), now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := os.ReadFile(snap)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bytes.Contains(b, []byte("s3cret")) {
-		t.Error("the snapshot's file holds a secret")
-	}
-	s, err := Open(t.Context(), snap)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if got := scalar[string](t, s, storeAccounts); got != signedOutStores {
-		t.Errorf("the snapshot has\n%s, want\n%s", got, signedOutStores)
+	for _, take := range []func(context.Context, *sql.DB, string, time.Time) (string, error){Snapshot, SnapshotBeforeUpdate} {
+		snap, err := take(t.Context(), d, t.TempDir(), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := filepath.Base(snap)
+		b, err := os.ReadFile(snap)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(b, []byte("s3cret")) {
+			t.Errorf("%s holds a secret", name)
+		}
+		s, err := Open(t.Context(), snap)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		if got := scalar[string](t, s, storeAccounts); got != signedOutStores {
+			t.Errorf("%s has\n%s, want\n%s", name, got, signedOutStores)
+		}
 	}
 	if got := scalar[string](t, d, storeAccounts); got != before {
 		t.Errorf("the database has\n%s, had\n%s", got, before)
