@@ -109,21 +109,14 @@ func losslessBytes(stream []byte, size image.Point) (int64, error) {
 		}
 		for _, symbols := range alphabets(cache) {
 			c := b.code(symbols)
-			if !c.simple {
-				need += int64(4 * symbols) // their lengths
-			}
+			need += int64(c.reading)
 			if used != nil && !used[g] {
 				continue
 			}
 			if !c.valid {
 				return 0, errWebP
 			}
-			if !c.simple {
-				need += int64(4 * symbols) // and codes
-			}
-			// A table to look them up, and a tree's nodes of 8 bytes, or 9
-			// with what the allocator rounds up.
-			need += int64(24 + 4*128 + 9*(2*len(c.symbols)-1))
+			need += int64(24 + 4*128 + c.tree) // with a table to look symbols up
 		}
 	}
 	if b.bad {
@@ -178,9 +171,14 @@ func alphabets(cache int) [5]int { return [5]int{256 + 24 + cache, 256, 256, 256
 type code struct {
 	count   [16]int
 	symbols []uint16
-	simple  bool // written as one or two symbols, not as the lengths of all
 	valid   bool
+	// What x/image allocates to read it and for its tree.
+	reading, tree int
 }
+
+// nodes is what a tree of n symbols takes: 8 bytes for each and for each
+// fork before them, or 9 with what the allocator rounds up.
+func nodes(n int) int { return 9 * (2*n - 1) }
 
 // newCode makes a code from the length of each symbol's. It's valid when no
 // bits are left without a symbol, as browsers ask too: x/image reads those
@@ -208,6 +206,10 @@ func newCode(lengths []uint8) code {
 		}
 	}
 	c.valid = left == 0 || len(c.symbols) == 1
+	c.tree = nodes(len(c.symbols))
+	if len(c.symbols) > 1 {
+		c.tree += 4 * len(lengths) // their codes
+	}
 	return c
 }
 
@@ -215,11 +217,12 @@ func newCode(lengths []uint8) code {
 func (b *bitReader) code(symbols int) code {
 	if b.read(1) == 1 {
 		two := b.read(1)
-		c := code{symbols: []uint16{uint16(b.read(1 + 7*b.read(1)))}, simple: true} // #nosec G115 -- 8 bits
+		c := code{symbols: []uint16{uint16(b.read(1 + 7*b.read(1)))}} // #nosec G115 -- 8 bits
 		if two == 1 {
 			c.symbols, c.count[1] = append(c.symbols, uint16(b.read(8))), 2 // #nosec G115 -- 8 bits
 		}
 		c.valid = int(max(c.symbols[0], c.symbols[two])) < symbols
+		c.tree = nodes(1 + two)
 		return c
 	}
 	// The lengths are written in a code too, whose own lengths come first.
@@ -261,7 +264,9 @@ func (b *bitReader) code(symbols int) code {
 			lengths = append(lengths, uint8(l))
 		}
 	}
-	return newCode(lengths)
+	c := newCode(lengths[:symbols])
+	c.reading = 4*symbols + in.tree
+	return c
 }
 
 // next reads a symbol.

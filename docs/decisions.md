@@ -445,16 +445,16 @@ measurements).
   would still leave the worst image up to whoever serves it. The cost is
   worked out before decoding (next point), and two downloads run at a
   time across all hosts (per-host limits don't help when podcast art comes
-  from many). Very large PNGs, progressive JPEGs and WebPs get no cover,
-  nor does an image over 32768 pixels on a side (row buffers grow with
-  the width).
+  from many). Very large PNGs, GIFs, progressive JPEGs and WebPs get no
+  cover, nor does an image over 32768 pixels on a side (row buffers grow
+  with the width).
 - **A WebP's cost is read from its stream** (`internal/covers/webp.go`),
-  the others' from their headers. A small lossless one can hold over 100 MB
-  of tables of codes, and only reading up to its pixels tells. Watching
-  the heap while it decodes would be less code, but other requests' memory
-  would count too, and a cover refused for that isn't tried again. What it
-  reads follows x/image's decoder, which a test and a fuzz target compare
-  it with.
+  the others' from headers and markers. A small lossless one can hold over
+  100 MB of tables of codes, and only reading up to its pixels tells.
+  Watching the heap while it decodes would be less code, but other
+  requests' memory would count too, and a cover refused for that isn't
+  tried again. What it reads follows x/image's decoder, which a test and a
+  fuzz target compare it with.
 - **Uploads have a budget too**: images and exports being sent share
   21 MB (`takeUpload`, `internal/web/forms.go`), taken before a file is
   read, since images wait in memory to be decoded. The others wait, and

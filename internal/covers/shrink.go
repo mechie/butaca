@@ -34,6 +34,9 @@ const (
 	maxPixels       = 40_000_000
 	maxDecodedBytes = 44 << 20
 	maxSide         = 1 << 15
+	// costly is the memory from which decoding an image starts and ends with
+	// a collection, whatever its size in pixels.
+	costly = 8 << 20
 	// reduceTo is the longest side at which scaling starts; see reduce.
 	reduceTo = 800
 )
@@ -135,7 +138,8 @@ func load(body []byte) (decoded, error) {
 		return d, fmt.Errorf("%w: %d×%d %s takes %d MB to decode", ErrImage, d.cfg.Width, d.cfg.Height, d.format, need>>20)
 	}
 	f := max(d.cfg.Width, d.cfg.Height) / reduceTo
-	if f >= 2 {
+	collect := f >= 2 || need > costly
+	if collect {
 		debug.FreeOSMemory() // garbage from the last image goes before this one arrives
 	}
 	var img image.Image
@@ -152,7 +156,9 @@ func load(body []byte) (decoded, error) {
 	}
 	if f >= 2 {
 		img = reduce(img, f)
-		debug.FreeOSMemory() // the scaler's buffer replaces the decoded image instead of adding to it
+	}
+	if collect {
+		debug.FreeOSMemory() // what decoding left goes before the scaler's buffer arrives
 	}
 	d.orientation = 1
 	if d.format == "jpeg" {
@@ -222,7 +228,9 @@ func decodedBytes(cfg image.Config, format string, body []byte) (int64, error) {
 			perPixel *= 2
 		}
 	case "gif":
-		perPixel = 2 // interlaced, which its header doesn't tell: its rows are put in order in a copy
+		// An interlaced one's rows are put in order in a copy. Which are isn't
+		// worth looking for: at 2, one of 23 megapixels still fits.
+		perPixel = 2
 	default:
 		return webpBytes(body, image.Pt(cfg.Width, cfg.Height))
 	}

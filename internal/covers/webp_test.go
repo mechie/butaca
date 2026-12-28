@@ -308,8 +308,24 @@ func TestWebPEstimateMatchesDecode(t *testing.T) {
 		"1001 groups, 2 used": lossless(func(b *bitWriter) { few(b, side*side/16, 1001) }),
 		"tile for each group": riffWebP(vp8l(400, 32, func(b *bitWriter) { few(b, 800, 800) })),
 		"tile too few":        riffWebP(vp8l(400, 32, func(b *bitWriter) { few(b, 800, 801) })),
-		"plain transparency":  riffWebP(vp8x(400, 301), chunk("ALPH", make([]byte, 1+400*301)), lossyFrame(t)),
-		"tables":              tables(480),
+		// Every code's own lengths are in a code too.
+		"many short codes, 2 used": riffWebP(vp8l(192, 220, func(b *bitWriter) {
+			fewOf(b, 48*55, 2600, func() {
+				for _, symbols := range alphabets(0) {
+					b.lengths(run{1, 1}, run{symbols - 1, 0})
+				}
+			})
+		})),
+		"many short codes": riffWebP(vp8l(400, 32, func(b *bitWriter) {
+			fewOf(b, 800, 800, func() {
+				for _, symbols := range alphabets(0) {
+					b.lengths(run{2, 1}, run{symbols - 2, 0})
+				}
+			})
+			b.put(1, make([]int, 4*400*32)...)
+		})),
+		"plain transparency": riffWebP(vp8x(400, 301), chunk("ALPH", make([]byte, 1+400*301)), lossyFrame(t)),
+		"tables":             tables(480),
 	}
 	seeds, _ := filepath.Glob("testdata/seeds/*.webp")
 	if len(seeds) == 0 {
@@ -349,6 +365,11 @@ func TestWebPEstimateMatchesDecode(t *testing.T) {
 // few writes an image of one colour with that many groups of codes and
 // tiles, the first tile having the last group and the others the first.
 func few(b *bitWriter, tiles, groups int) {
+	fewOf(b, tiles, groups, func() { b.solid(0) })
+}
+
+// fewOf is few with what writes each group.
+func fewOf(b *bitWriter, tiles, groups int, group func()) {
 	b.put(1, 0, 0, 1)
 	b.put(3, 0) // of 4×4
 	b.put(1, 0) // no cache
@@ -363,7 +384,7 @@ func few(b *bitWriter, tiles, groups int) {
 		b.put(2, 0)
 	}
 	for range groups {
-		b.solid(0)
+		group()
 	}
 }
 
@@ -572,15 +593,33 @@ func TestWebPBytesRefuses(t *testing.T) {
 // without reading them.
 func TestWebPBytesExact(t *testing.T) {
 	t.Parallel()
-	body := riffWebP(vp8l(1, 1, func(b *bitWriter) {
-		b.put(1, 0, 0, 0)
-		b.solid(0)
-	}))
-	// A pixel, and five codes of a symbol.
-	if need, err := webpBytes(body, image.Pt(1, 1)); need != 4+5*(24+4*128+9) || err != nil {
-		t.Errorf("%d bytes, %v", need, err)
+	const (
+		table  = 24 + 4*128
+		node   = 9
+		length = 4 // of a code, and a code
+	)
+	for name, c := range map[string]struct {
+		green func(*bitWriter)
+		want  int64
+	}{
+		"a symbol":    {func(b *bitWriter) { b.only(0) }, node},
+		"two symbols": {func(b *bitWriter) { b.either(0, 1) }, 3 * node},
+		// All 280 lengths, themselves in a code of 19 symbols.
+		"a symbol by its length":   {func(b *bitWriter) { b.lengths(run{1, 1}, run{279, 0}) }, 280*length + 19*length + 37*node + node},
+		"two symbols by their own": {func(b *bitWriter) { b.lengths(run{2, 1}, run{278, 0}) }, 280*length + 19*length + 37*node + 280*length + 3*node},
+	} {
+		body := riffWebP(vp8l(1, 1, func(b *bitWriter) {
+			b.put(1, 0, 0, 0)
+			c.green(b)
+			for range 4 {
+				b.only(0)
+			}
+		}))
+		if need, err := webpBytes(body, image.Pt(1, 1)); need != 4+5*table+4*node+c.want || err != nil {
+			t.Errorf("%s: %d bytes, %v", name, need, err)
+		}
 	}
-	body = riffWebP(chunk("VP8L", nil))
+	body := riffWebP(chunk("VP8L", nil))
 	if need, err := webpBytes(body, image.Pt(4096, 2817)); need != 4*4096*2817 || err != nil {
 		t.Errorf("%d bytes, %v", need, err)
 	}
