@@ -176,9 +176,10 @@
   // longer while a finger or the focus is on it (its Undo), or for good if
   // it says so.
   var float = function (t) {
-    var timer;
+    var timer, over = false, focused = false;
     var later = function () {
       clearTimeout(timer);
+      if (over || focused) return;
       timer = setTimeout(function () {
         t.classList.add("gone");
         setTimeout(function () { t.remove(); }, 300);
@@ -186,10 +187,10 @@
     };
     t.classList.add("float");
     if (t.dataset.toast === "stays") return;
-    t.addEventListener("pointerenter", function () { clearTimeout(timer); });
-    t.addEventListener("focusin", function () { clearTimeout(timer); });
-    t.addEventListener("pointerleave", later);
-    t.addEventListener("focusout", later);
+    t.addEventListener("pointerenter", function () { over = true; later(); });
+    t.addEventListener("pointerleave", function () { over = false; later(); });
+    t.addEventListener("focusin", function () { focused = true; later(); });
+    t.addEventListener("focusout", function () { focused = false; later(); });
     later();
   };
   each(document.querySelectorAll("[data-toast]"), float);

@@ -331,6 +331,7 @@ func staticFiles(fsys fs.FS) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f := files[strings.TrimPrefix(r.URL.Path, "/")]
 		if f == nil {
+			w.Header().Del("Cache-Control") // an update may bring it
 			http.NotFound(w, r)
 			return
 		}
