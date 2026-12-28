@@ -3,8 +3,8 @@
 // proxy that adds the identity header (Tailscale Serve's job in
 // production), and taps through pages on a phone-sized screen.
 //
-// Chrome is found through BUTACA_E2E_CHROME, then the cache folder that
-// getchrome.sh fills, then the usual names on PATH. Without one the tests
+// Chrome is found through BUTACA_E2E_CHROME, then the one that
+// getchrome.sh fetched, then the usual names on PATH. Without one the tests
 // skip, unless CI is set. Chrome runs sandboxed unless CI or
 // BUTACA_E2E_NO_SANDBOX=1 is set. With BUTACA_E2E_COVERDIR (make cover),
 // the app records which statements the tests ran. The app gets no real provider keys and
@@ -162,8 +162,8 @@ func findChrome() string {
 	if p := os.Getenv("BUTACA_E2E_CHROME"); p != "" {
 		return p
 	}
-	if dir, err := os.UserCacheDir(); err == nil {
-		p := filepath.Join(dir, "butaca-e2e", "chrome")
+	if out, err := exec.Command("sh", "getchrome.sh", "path").Output(); err == nil {
+		p := strings.TrimSpace(string(out))
 		if _, err := os.Stat(p); err == nil {
 			return p
 		}
