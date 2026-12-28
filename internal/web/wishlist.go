@@ -10,6 +10,7 @@ import (
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/titles"
 )
 
 // inboxWishlist is the games tab with the wishlist games that are out.
@@ -43,7 +44,8 @@ func searchWishes(games []store.WishlistGame, query string) []store.WishlistGame
 	if query == "" {
 		return games
 	}
-	return slices.DeleteFunc(slices.Clone(games), func(g store.WishlistGame) bool { return !nameHolds(g.Name, query) })
+	search := titles.NewSearch(query)
+	return slices.DeleteFunc(slices.Clone(games), func(g store.WishlistGame) bool { return !search.In(g.Name) })
 }
 
 // storeWishlistSave is steamWishlistSave for an account at another store.

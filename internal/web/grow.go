@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/mechie/butaca/internal/store"
-	"github.com/mechie/butaca/internal/titles"
 )
 
 // listBatch is how many rows a list that grows as it's scrolled (decision
@@ -110,9 +109,4 @@ func searchParams(q string) url.Values {
 		out.Set("q", q)
 	}
 	return out
-}
-
-// nameHolds reports whether name holds the search q, as typed.
-func nameHolds(name, q string) bool {
-	return strings.Contains(titles.Plain(name), titles.Plain(q))
 }

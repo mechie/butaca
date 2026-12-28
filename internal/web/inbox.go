@@ -9,6 +9,7 @@ import (
 
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/titles"
 )
 
 // The inbox's filters: everything, what's new in shows and series (the
@@ -186,7 +187,8 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 			wishlist.Offered, grow = rowsOf(s, searchWishes(wishlist.Offered, query), s.growing(form), "/inbox", params)
 		} else {
 			if query != "" {
-				owned = slices.DeleteFunc(owned, func(g store.UntrackedGame) bool { return !nameHolds(g.Name, query) })
+				search := titles.NewSearch(query)
+				owned = slices.DeleteFunc(owned, func(g store.UntrackedGame) bool { return !search.In(g.Name) })
 			}
 			owned, grow = rowsOf(s, owned, s.growing(form), "/inbox", params)
 		}
@@ -240,7 +242,8 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 	default:
 		out, series, coming, seriesComing = nil, nil, nil, nil
 		if query != "" {
-			other := func(o playOffer) bool { return !nameHolds(o.Title, query) }
+			search := titles.NewSearch(query)
+			other := func(o playOffer) bool { return !search.In(o.Title) }
 			again, unlogged = slices.DeleteFunc(again, other), slices.DeleteFunc(unlogged, other)
 		}
 		if filter != store.SteamPlayed {

@@ -76,8 +76,8 @@ func (l *Library) findEntry(ctx context.Context, rawID json.RawMessage, title st
 			return rows, err
 		}
 		return scan[entryRow](ctx, l.DB, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ?
-			AND `+titleLike+`
-			ORDER BY `+l.title()+` COLLATE NOCASE, l.entry_id LIMIT 21`, l.User.ID, likePattern(t), likePattern(t), likePattern(t))
+			AND `+titleHolds+`
+			ORDER BY `+l.title()+` COLLATE NOCASE, l.entry_id LIMIT 21`, l.User.ID, t, t, t)
 	}
 	return nil, errors.New("give id or title")
 }

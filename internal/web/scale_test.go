@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/store"
 	"github.com/ncruces/go-sqlite3"
@@ -46,10 +48,10 @@ func TestPagesDontScaleWithLibrary(t *testing.T) {
 	// The app's own connection settings, plus a statement counter.
 	d, err := driver.Open("file:"+path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_txlock=immediate",
 		func(c *sqlite3.Conn) error {
-			return c.Trace(sqlite3.TRACE_STMT, func(sqlite3.TraceEvent, any, any) error {
+			return errors.Join(db.Functions(c), c.Trace(sqlite3.TRACE_STMT, func(sqlite3.TraceEvent, any, any) error {
 				statements.Add(1)
 				return nil
-			})
+			}))
 		})
 	if err != nil {
 		t.Fatal(err)

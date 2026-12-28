@@ -74,7 +74,7 @@ func TestLocalizedTitles(t *testing.T) {
 		lang string
 	}{{"en", "en"}, {"ca", "ca"}} {
 		c := i18n.WithLang(en, ctx.lang)
-		for q, want := range map[string]int{"rumb": 1, "northbound": 1, "lunas": 1, "a": 3} {
+		for q, want := range map[string]int{"rumb": 1, "northbound": 1, "lunas": 1, "a": 3, "nórd rumb": 1, "papel lúnas": 1, "rumb northbound": 0} {
 			if rows := must[[]Row](t)(s.Library(c, alex, Filter{Query: q})); len(rows) != want {
 				t.Errorf("%s: %q found %v", ctx.name, q, rowTitles(rows))
 			}
@@ -188,6 +188,48 @@ func TestShownTitleSQL(t *testing.T) {
 	} {
 		if got := shownTitle(i18n.WithLang(ctx, lang), "w"); got != want {
 			t.Errorf("%q: %s, want %s", lang, got, want)
+		}
+	}
+}
+
+// People and collections are searched as titles are, each user's own.
+func TestSearchNames(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newStore(t)
+	alex, robin := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
+	zoe := must[int64](t)(s.AddPerson(ctx, alex, "Zoë D’Arc"))
+	check(t, s.UpdatePerson(ctx, alex, zoe, "Zoë D’Arc", "", []string{"The Café Crew"}))
+	must[int64](t)(s.AddPerson(ctx, alex, "Sam"))
+	must[int64](t)(s.AddPerson(ctx, robin, "Zoë"))
+	for u, names := range map[int64][]string{alex: {"Pel·lícules de l'àvia", "Orbit books"}, robin: {"Pel·lícules"}} {
+		id := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Salt and Static"}))
+		for _, n := range names {
+			check(t, s.CollectEntry(ctx, u, id, n, "custom"))
+		}
+	}
+	for q, want := range map[string][]string{
+		"zoe": {"Zoë D’Arc"}, "d'arc ZOË": {"Zoë D’Arc"}, "crew cafe": {"Zoë D’Arc"}, "zoe crew": nil, "sám": {"Sam"}, "": {"Sam", "Zoë D’Arc"},
+	} {
+		ps, total, err := s.FindPeople(ctx, alex, q, Window{})
+		var got []string
+		for _, p := range ps {
+			got = append(got, p.Name)
+		}
+		if err != nil || total != len(want) || !slices.Equal(got, want) {
+			t.Errorf("people %q: %q of %d (%v), want %q", q, got, total, err, want)
+		}
+	}
+	for q, want := range map[string][]string{
+		"pellicules": {"Pel·lícules de l'àvia"}, "l’avia pel·lícules": {"Pel·lícules de l'àvia"}, "books avia": nil, "bóoks": {"Orbit books"},
+	} {
+		cs, total, err := s.FindCollections(ctx, alex, q, AllCollections, Window{})
+		var got []string
+		for _, c := range cs {
+			got = append(got, c.Name)
+		}
+		if err != nil || total != len(want) || !slices.Equal(got, want) {
+			t.Errorf("collections %q: %q of %d (%v), want %q", q, got, total, err, want)
 		}
 	}
 }

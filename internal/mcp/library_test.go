@@ -141,6 +141,7 @@ func TestSearchLibrary(t *testing.T) {
 		"9\tNorthbound\tmovie\t2024\tdone\t6\t2024\t\t132\t", paperMoons)
 	wantLines(t, call(t, l, "search_library", `{"max_minutes":150}`, false), "1 entries.")
 	call(t, l, "search_library", `{"max_minutes":-1}`, true)
+	wantLines(t, call(t, l, "search_library", `{"title":"orbit lóng"}`, false), "1\tThe Long Orbit\tbook\t2019\tdone\t9\t2023\t\t\t", "1 entries.")
 	if got := call(t, l, "search_library", `{"title":"100%_"}`, false); got != "No entries match." {
 		t.Errorf("wildcards not escaped: %q", got)
 	}
@@ -294,6 +295,14 @@ func TestPerson(t *testing.T) {
 	got = call(t, l, "person", `{"name":"crew"}`, false) // a group
 	if !strings.HasPrefix(got, "Jordan (person 2)\naliases: crew\n") || !strings.Contains(got, "\nRiley (person 3)\naliases: crew\n") {
 		t.Errorf("group:\n%s", got)
+	}
+	got = call(t, l, "person", `{"name":"réw"}`, false) // part of its alias
+	if !strings.HasPrefix(got, "Jordan (person 2)\naliases: crew\n") || !strings.Contains(got, "\nRiley (person 3)\naliases: crew\n") {
+		t.Errorf("part of an alias:\n%s", got)
+	}
+	got = call(t, l, "person", `{"name":"SÁM"}`, false)
+	if !strings.HasPrefix(got, "Sam (person 1)\n") || strings.Contains(got, "(person 4)") {
+		t.Errorf("with an accent:\n%s", got)
 	}
 	// A name is one however its capitals are typed, accents apart.
 	_, accented := seededWith(t, `INSERT INTO people (id, user_id, name) VALUES (10, 1, 'Àngel'), (11, 1, 'Angel');

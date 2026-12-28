@@ -77,11 +77,11 @@ func (l *Library) title() string {
 	return "coalesce(l.titles ->> '$." + lang + "', l.title)"
 }
 
-// titleLike matches part of any of row l's titles (canonical, original,
-// or another language's), in whatever language the user types.
-// It takes the pattern three times.
-const titleLike = `(l.title LIKE ? ESCAPE '\' OR l.original_title LIKE ? ESCAPE '\'
-	OR EXISTS (SELECT 1 FROM json_each(l.titles) WHERE value LIKE ? ESCAPE '\'))`
+// titleHolds finds a search (db.Functions) in any of row l's titles
+// (canonical, original, or another language's), in whatever language the
+// user types. It takes the search three times.
+const titleHolds = `(holds(l.title, ?) OR holds(l.original_title, ?)
+	OR EXISTS (SELECT 1 FROM json_each(l.titles) WHERE holds(value, ?)))`
 
 // FindUser returns the user with this login (users.auth_subject), or with
 // no login the only user, if there is exactly one.
@@ -205,7 +205,7 @@ func (l *Library) Tools() []mcp.Tool {
 				"Returns one line per entry: entry id, title, type, release year, status, score, the years it was consumed in, whether it's in the backlog, and minutes (a film's runtime; a show's aired episodes in all; empty when unknown), and the stores a game is owned on. " +
 				"year means consumed in that year (started, finished, in progress, or logged activity). status none = never started.",
 			InputSchema: mcp.Schema(map[string]any{
-				"title":       map[string]any{"type": "string", "description": "Part of any of its titles (as shown, original, or in another language), case-insensitive."},
+				"title":       map[string]any{"type": "string", "description": "Words from any one of its titles (as shown, original, or in another language), in any order; case and accents don't matter."},
 				"type":        typeProp,
 				"status":      map[string]any{"type": "string", "enum": statuses, "description": "Latest status; none = no passes."},
 				"year":        map[string]any{"type": "integer", "description": "Consumed in this year."},
@@ -227,7 +227,7 @@ func (l *Library) Tools() []mcp.Tool {
 				"Give id (from another tool) or title; an ambiguous title lists the matches.",
 			InputSchema: mcp.Schema(map[string]any{
 				"id":    map[string]any{"type": "string", "description": "Entry id, as another tool showed it."},
-				"title": map[string]any{"type": "string", "description": "Exact title, or part of it."},
+				"title": map[string]any{"type": "string", "description": "Exact title, or words from it."},
 			}),
 			Call: l.entry,
 		},
@@ -248,7 +248,7 @@ func (l *Library) Tools() []mcp.Tool {
 			Name:  "person",
 			Title: "A person's recommendations and shared passes",
 			Description: "What a person recommended (with the user's scores and their average) and what the user watched, read or played with them (and in which years). " +
-				"name matches a person's name or alias, case-insensitive; an alias can name a group. Unknown names list the people known.",
+				"name matches a person's name or alias, or words from one; case and accents don't matter; an alias can name a group. Unknown names list the people known.",
 			InputSchema: mcp.Schema(map[string]any{
 				"name": map[string]any{"type": "string"},
 				"type": typeProp,
@@ -306,10 +306,4 @@ func listLimit(n int) (int, error) {
 		return 0, fmt.Errorf("limit must be between 1 and %d", maxListRows)
 	}
 	return n, nil
-}
-
-// likePattern matches s anywhere, with LIKE's wildcards escaped (use
-// ESCAPE '\').
-func likePattern(s string) string {
-	return "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(s) + "%"
 }

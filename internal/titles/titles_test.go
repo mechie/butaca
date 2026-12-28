@@ -67,6 +67,45 @@ func TestPlain(t *testing.T) {
 	}
 }
 
+func TestSearch(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		title string
+		in    []string
+		out   []string
+	}{
+		{"Història d'una Ànima",
+			[]string{"anima", "ànima", "ÀNIMA", "historia", "HISTÒRIA", "d’una", "d'una", "duna", "a\u0300nima", "anima historia", "his  ima", " anima\t", "", " "},
+			[]string{"animal", "anima historias", "animahistoria", "d uma"}},
+		{"The Lighthouse Keeper’s Diary",
+			[]string{"keeper lighthouse", "diary the", "keeper's", "house", "lighthouse, keeper", "diary!", "- diary -"},
+			[]string{"keeper lighthouses", "light!", "keeper, ferry"}},
+		{"X-Men", []string{"x-men", "x men", "men x", "-men", "x-"}, []string{"xmen"}},
+		{"Next Women", []string{"x men"}, []string{"x-men", "-men", "x-"}},
+		{"S.T.A.L.K.E.R.", []string{"s.t.a.l.k.e.r.", "s.t.a"}, []string{"stalker"}},
+		{"Last Risker", []string{"s t a l k e r"}, []string{"s.t.a.l.k.e.r."}},
+		{"C++ Primer", []string{"c++", "C++ primer", "+", "++"}, []string{"+++", "+ +"}},
+		{"Copper Kite", nil, []string{"c++", "+"}},
+		{"Salt & Static", []string{"salt and static", "&", "static & salt"}, []string{"salt+static"}},
+		{"R&B", []string{"r&b"}, []string{"rb"}},
+		{"100% Orbit", []string{"100%", "%", "orbit 100"}, []string{"_", "%%", "10_%"}},
+		{"Who?", []string{"?", "who?", "who ?"}, []string{"!", "? !"}},
+		{"Мой Дом", []string{"дом", "МОЙ"}, []string{"мои"}},
+		{"", []string{""}, []string{"a", "!"}},
+	} {
+		for _, q := range c.in {
+			if !NewSearch(q).In(c.title) {
+				t.Errorf("%q isn't found in %q", q, c.title)
+			}
+		}
+		for _, q := range c.out {
+			if NewSearch(q).In(c.title) {
+				t.Errorf("%q is found in %q", q, c.title)
+			}
+		}
+	}
+}
+
 func TestNames(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string][]string{

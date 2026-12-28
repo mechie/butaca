@@ -272,7 +272,7 @@ func TestSteamInbox(t *testing.T) {
 	none := c.get("/inbox?show=ignored")
 	contains(t, "nothing ignored", none, "Nothing here.")
 	lacks(t, "nothing ignored", none, `name="q"`)
-	searched := c.get("/inbox?show=played&q=moss")
+	searched := c.get("/inbox?show=played&q=circ%C3%BCit+moss")
 	contains(t, "searched", searched, "Moss Circuit")
 	lacks(t, "searched", searched, "Lantern Drift")
 	contains(t, "a game IGDB doesn't have", page, "not on IGDB")

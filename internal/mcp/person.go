@@ -47,8 +47,9 @@ func (l *Library) person(ctx context.Context, raw json.RawMessage) (string, erro
 	if err == nil && len(people) == 0 {
 		people, err = scan[person](ctx, l.DB, `
 			SELECT id, name, notes FROM people
-			WHERE user_id = ? AND deleted_at IS NULL AND name LIKE ? ESCAPE '\'
-			ORDER BY name COLLATE NOCASE, id`, l.User.ID, likePattern(name))
+			WHERE user_id = ?1 AND deleted_at IS NULL AND (holds(name, ?2)
+			  OR id IN (SELECT person_id FROM person_aliases WHERE user_id = ?1 AND holds(alias, ?2)))
+			ORDER BY name COLLATE NOCASE, id`, l.User.ID, name)
 	}
 	if err != nil {
 		return "", err

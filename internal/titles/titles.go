@@ -4,6 +4,7 @@
 package titles
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -61,6 +62,45 @@ func numbered(s string) []string {
 // keeps every word, as someone typing the title would.
 func Plain(s string) string {
 	return strings.Join(strings.Fields(fold(lower(s), false)), " ")
+}
+
+// Search is what someone typed to find titles or names in a list.
+type Search struct {
+	words []string // each folded, what's inside it kept together ("x-men" is "x men")
+	raw   string
+}
+
+// NewSearch reads a search as typed. Its words are what stands between
+// spaces, each folded as Plain folds a title, but for a space at an end
+// where it has punctuation: "C++" ends a word there, as it does in a title.
+func NewSearch(q string) Search {
+	s := Search{raw: strings.TrimSpace(q)}
+	for w := range strings.FieldsSeq(q) {
+		f := fold(lower(w), false)
+		p := strings.Join(strings.Fields(f), " ")
+		if p == "" {
+			continue
+		}
+		if strings.HasPrefix(f, " ") {
+			p = " " + p
+		}
+		if strings.HasSuffix(f, " ") {
+			p += " "
+		}
+		s.words = append(s.words, p)
+	}
+	return s
+}
+
+// In reports whether title holds every word of s, in any order, each
+// anywhere in it ("anima" is in "L'Ànima"). A search of only punctuation
+// is in the titles that have it as typed.
+func (s Search) In(title string) bool {
+	if len(s.words) == 0 {
+		return strings.Contains(title, s.raw)
+	}
+	title = " " + Plain(title) + " "
+	return !slices.ContainsFunc(s.words, func(w string) bool { return !strings.Contains(title, w) })
 }
 
 // Names folds a list of people's names ("Ana Ruiz, Kim and Lee Ortega")

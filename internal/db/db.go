@@ -5,6 +5,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/ncruces/go-sqlite3"
 	"github.com/ncruces/go-sqlite3/driver"
+
+	"github.com/mechie/butaca/internal/titles"
 )
 
 // ApplicationID is written to the database header by the first migration,
@@ -56,7 +59,7 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	if f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE, 0o600); err == nil {
 		f.Close()
 	}
-	db, err := driver.Open(dsn(path, rwParams+modeOf(path)))
+	db, err := driver.Open(dsn(path, rwParams+modeOf(path)), Functions)
 	if err != nil {
 		return nil, err
 	}
@@ -65,6 +68,26 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
 	return db, nil
+}
+
+// Functions adds the SQL functions the app's queries call to a
+// connection:
+//
+//   - holds(text, search): whether text holds what someone typed into a
+//     list's search (titles.Search); 0 for a NULL text.
+//
+// Only queries may call them, not the schema: a snapshot must open in any
+// SQLite.
+func Functions(c *sqlite3.Conn) error {
+	return c.CreateFunction("holds", 2, sqlite3.DETERMINISTIC|sqlite3.DIRECTONLY, func(ctx sqlite3.Context, arg ...sqlite3.Value) {
+		// The search is the same on every row: read once per statement.
+		search, ok := ctx.GetAuxData(1).(titles.Search)
+		if !ok {
+			search = titles.NewSearch(arg[1].Text())
+			ctx.SetAuxData(1, search)
+		}
+		ctx.ResultBool(arg[0].Type() != sqlite3.NULL && search.In(arg[0].Text()))
+	})
 }
 
 // Optimize refreshes the query planner's statistics (sqlite_stat1) of
@@ -81,7 +104,9 @@ func Optimize(ctx context.Context, db *sql.DB) error {
 // still allows, and which can create files or read other databases) and is
 // limited by an authorizer to reading.
 func OpenReadOnly(ctx context.Context, path string) (*sql.DB, error) {
-	db, err := driver.Open(dsn(path, roParams+modeOf(path)), hardenReadOnly)
+	db, err := driver.Open(dsn(path, roParams+modeOf(path)), func(c *sqlite3.Conn) error {
+		return errors.Join(Functions(c), hardenReadOnly(c))
+	})
 	if err != nil {
 		return nil, err
 	}

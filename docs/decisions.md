@@ -1037,6 +1037,21 @@ more.
   adds drag like the first ones, and a row dropped under the last row
   loaded goes just below it, not to the bottom of rows not loaded yet.
 
+### Searching a list finds words however they're typed (2026-12-28)
+Library, People, Collections, the inbox's games and the assistants'
+`search_library`, `entry` and `person` find "Història d'una Ànima" from
+"anima historia", with either apostrophe (`titles.Search`).
+- **Each word may be anywhere in the title**, inside another too ("anima"
+  in "L'Ànima"), but all in the same title: the Catalan one or the
+  original, not some in each.
+- **What's typed without a space stays together**: "x-men" isn't an "x"
+  and a "men". Punctuation folds away as in matching; a search of nothing
+  else ("?") looks for it as typed.
+- **A SQL function, `holds`, folds on the way** (`db.Functions`), rather
+  than a folded column every write of a title would have to keep: with
+  10,000 entries a search took about 0.2 s, 0.08 s more than `LIKE`. Only
+  queries call it, so a snapshot still opens in any SQLite.
+
 ### Pages' data is typed (2026-12-08)
 Each page's `Data` is the type `pageData` names: `writePage` refuses
 another, and `TestPageData` checks every field the templates name, on

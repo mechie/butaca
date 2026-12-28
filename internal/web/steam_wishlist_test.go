@@ -79,7 +79,9 @@ func TestSteamWishlist(t *testing.T) {
 	wishes := c.get("/inbox?show=wishlist")
 	contains(t, "wishlist tab", wishes, "Saltpan Express", "Hollow Tram", "2 games", `href="/inbox?show=wishlist">Wishlist <span class="n">2</span>`)
 	lacks(t, "wishlist tab", wishes, "Tin Observatory", "Lantern Drift")
-	lacks(t, "searched", c.get("/inbox?show=wishlist&q=hollow"), "Saltpan Express")
+	searched := c.get("/inbox?show=wishlist&q=tr%C3%A0m+hollow")
+	contains(t, "searched", searched, "Hollow Tram")
+	lacks(t, "searched", searched, "Saltpan Express")
 	lacks(t, "played tab", c.get("/inbox?show=played"), "Saltpan Express", "Tin Observatory")
 	lacks(t, "robin's", robin.get("/inbox"), "Saltpan Express")
 	for _, do := range []string{"track", "skip"} {

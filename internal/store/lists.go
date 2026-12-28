@@ -355,10 +355,9 @@ func libraryWhere(userID int64, f Filter) (string, []any) {
 			AND NOT EXISTS (SELECT 1 FROM v_passes q WHERE q.entry_id = p.entry_id AND q.season_work_id = p.season_work_id AND q.status = 'done')`))
 	}
 	if q := strings.TrimSpace(f.Query); q != "" {
-		like := likeAny(q)
 		// Any of the work's titles, whatever the viewer's language.
-		add(`(l.title LIKE ? ESCAPE '\' OR l.original_title LIKE ? ESCAPE '\'
-			OR EXISTS (SELECT 1 FROM json_each(l.titles) WHERE value LIKE ? ESCAPE '\'))`, like, like, like)
+		add(`(holds(l.title, ?) OR holds(l.original_title, ?)
+			OR EXISTS (SELECT 1 FROM json_each(l.titles) WHERE holds(value, ?)))`, q, q, q)
 	}
 	return strings.Join(where, " AND "), args
 }

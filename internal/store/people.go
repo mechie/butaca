@@ -156,13 +156,13 @@ func (s *Store) People(ctx context.Context, userID int64) ([]PersonSummary, erro
 }
 
 // FindPeople lists the window w of the user's live people whose name or
-// an alias holds q (all, with q ""), by name, and counts them all.
+// an alias holds q (titles.Search; all, with q ""), by name, and counts them all.
 func (s *Store) FindPeople(ctx context.Context, userID int64, q string, w Window) ([]PersonSummary, int, error) {
 	where := `p.user_id = ?1 AND p.deleted_at IS NULL`
 	args := []any{userID}
 	if q = strings.TrimSpace(q); q != "" {
-		where += ` AND (p.name LIKE ?2 ESCAPE '\' OR EXISTS (SELECT 1 FROM person_aliases a WHERE a.person_id = p.id AND a.alias LIKE ?2 ESCAPE '\'))`
-		args = append(args, likeAny(q))
+		where += ` AND (holds(p.name, ?2) OR EXISTS (SELECT 1 FROM person_aliases a WHERE a.person_id = p.id AND holds(a.alias, ?2)))`
+		args = append(args, q)
 	}
 	var total int
 	if err := s.q(ctx).QueryRowContext(ctx, `SELECT count(*) FROM people p WHERE `+where, args...).Scan(&total); err != nil {
