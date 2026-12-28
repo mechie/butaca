@@ -597,10 +597,24 @@ func TestLiveGOGLibrary(t *testing.T) {
 	a := gog.New(provider.NewClient("gog", userAgent(), gog.Limits, nil, slog.New(slog.DiscardHandler)))
 	games, err := a.Games(t.Context(), name, func(string) error { return nil })
 	liveGames(t, games, err)
+	wishes, err := a.Wishes(t.Context(), name, func(string) error { return nil })
+	liveWishes(t, wishes, err)
 }
 
-// TestLiveGOGPrivate checks that a profile whose games aren't public still
-// reads as one.
+// liveWishes checks a store account's wishlist as liveGames does its games.
+func liveWishes(t *testing.T, wishes []storesync.Wish, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(accountErr(err))
+	}
+	if len(wishes) == 0 || slices.ContainsFunc(wishes, func(w storesync.Wish) bool { return w.ID == "" || w.Name == "" || len(w.IGDBUIDs) == 0 }) ||
+		!slices.ContainsFunc(wishes, func(w storesync.Wish) bool { return w.CoverURL != "" && !w.Release.IsZero() }) {
+		t.Fatal("the account's wishlist isn't as expected: some games, all with IDs and names, and covers and dates")
+	}
+}
+
+// TestLiveGOGPrivate checks that a profile whose games and wishlist aren't
+// public still reads as one.
 func TestLiveGOGPrivate(t *testing.T) {
 	name := os.Getenv("BUTACA_LIVE_GOG_PRIVATE_NAME")
 	if name == "" {
@@ -609,6 +623,9 @@ func TestLiveGOGPrivate(t *testing.T) {
 	a := gog.New(provider.NewClient("gog", userAgent(), gog.Limits, nil, slog.New(slog.DiscardHandler)))
 	if _, err := a.Games(t.Context(), name, func(string) error { return nil }); !errors.Is(err, storesync.ErrPrivate) {
 		t.Errorf("a private profile: %s", accountErr(err))
+	}
+	if _, err := a.Wishes(t.Context(), name, func(string) error { return nil }); !errors.Is(err, storesync.ErrPrivate) {
+		t.Errorf("a private profile's wishlist: %s", accountErr(err))
 	}
 }
 
