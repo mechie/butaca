@@ -573,8 +573,39 @@ func TestOffersFailing(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := a.addOffers(ctx, session{}, got, []string{"tide", "moss", "kart", "arena", "arena"}); !errors.Is(err, context.Canceled) {
+	if err := a.addOffers(ctx, session{}, got, []string{"tide", "moss", "kart", "arena", "arena"}, nil); !errors.Is(err, context.Canceled) {
 		t.Errorf("canceled: %v", err)
+	}
+}
+
+// The only offer of a namespace is a game's when no other game may be there.
+func TestOnlyOfferOfNamespace(t *testing.T) {
+	const kiln = `"kiln":{"title":"Kiln","categories":[{"path":"games"}]}`
+	for name, c := range map[string]struct {
+		items string
+		want  []string
+	}{
+		"alone":               {kiln, []string{"o"}},
+		"with an add-on":      {kiln + `,"other":{"title":"Kiln: Glazes","categories":[{"path":"addons"}]}`, []string{"o"}},
+		"with a soundtrack":   {kiln + `,"other":{"title":"Kiln Soundtrack","categories":[{"path":"games"}]}`, []string{"o"}},
+		"with a game":         {kiln + `,"other":{"title":"Kiln Racing","categories":[{"path":"games"}]}`, nil},
+		"with a missing item": {kiln + `,"other":null`, nil},
+		"an add-on by itself": {`"kiln":{"title":"Kiln Racing","categories":[{"path":"games"},{"path":"addons/launchable"}],"mainGameItem":{"id":"main"}}`, nil},
+	} {
+		f, a := fake(t)
+		var records []string
+		for _, id := range []string{"kiln", "other"} {
+			if strings.Contains(c.items, `"`+id+`":`) {
+				records = append(records, fmt.Sprintf(`{"namespace":"n","catalogItemId":%q,"appName":%q}`, id, id))
+			}
+		}
+		f.answer[libraryPath] = `{"responseMetadata":{},"records":[` + strings.Join(records, ",") + `]}`
+		f.answer[itemsPath] = `{` + c.items + `}`
+		f.answer[offersPath("n")] = `{"elements":[{"id":"o","title":"Kiln: Launch Edition","offerType":"BASE_GAME","status":"ACTIVE"}],"paging":{"total":1}}`
+		got, err := a.Games(t.Context(), refresh, ignore)
+		if err != nil || len(got) == 0 || !slices.Equal(got[0].IGDBUIDs, c.want) {
+			t.Errorf("%s: %+v, %v", name, got, err)
+		}
 	}
 }
 
@@ -592,12 +623,14 @@ func TestOffersRefusedHereAndThere(t *testing.T) {
 	defer srv.Close()
 	a.CatalogBase = srv.URL
 	var namespaces []string
+	sharing := map[string]int{}
 	for i := range 8 {
 		namespaces = append(namespaces, fmt.Sprint("shut", i), fmt.Sprint("open", i))
+		sharing[fmt.Sprint("open", i)] = 1
 	}
 	for sync := range 2 {
 		games := make([]storesync.Game, len(namespaces))
-		if err := a.addOffers(t.Context(), session{}, games, namespaces); err != nil {
+		if err := a.addOffers(t.Context(), session{}, games, namespaces, sharing); err != nil {
 			t.Fatal(err)
 		}
 		if until := a.Client.Status().BrokenUntil; !until.IsZero() || games[len(games)-1].IGDBUIDs == nil {

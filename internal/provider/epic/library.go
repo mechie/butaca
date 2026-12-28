@@ -49,10 +49,20 @@ func (a *API) Games(ctx context.Context, secret string, renewed func(secret stri
 	}
 	out := []storesync.Game{}
 	namespaces := []string{} // out's, side by side
+	// How many games each namespace may have: an item the catalog lacks may
+	// be one, and an add-on's own game is there, in the library or not.
+	sharing := map[string]int{}
 	for _, o := range owned {
 		it, ok := items[o.item]
-		if !ok || !it.game() {
+		if ok && !it.game() {
 			continue
+		}
+		sharing[o.namespace]++
+		if !ok {
+			continue
+		}
+		if it.addOn() {
+			sharing[o.namespace]++
 		}
 		var seconds int64
 		for _, app := range o.apps {
@@ -61,7 +71,7 @@ func (a *API) Games(ctx context.Context, secret string, renewed func(secret stri
 		out = append(out, storesync.Game{ID: o.item, Name: it.name(), Minutes: seconds / 60, CoverURL: it.cover()})
 		namespaces = append(namespaces, o.namespace)
 	}
-	if err := a.addOffers(ctx, s, out, namespaces); err != nil {
+	if err := a.addOffers(ctx, s, out, namespaces, sharing); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -190,13 +200,16 @@ func (it item) in(paths ...string) bool {
 // notGame are names of what Epic files under games all the same.
 var notGame = regexp.MustCompile(`(?i)(\b(demo|play ?test|public test|soundtrack|art ?book|(pre-game|level|map) editor|resource archiver)|beta|\(test branch\))$`)
 
+func (it item) addOn() bool {
+	return it.Main != nil || len(it.Mains) > 0 || it.in("addons")
+}
+
 // game reports whether the item is a game, those the EA app or Ubisoft
 // Connect runs included. An add-on that launches on its own counts.
 func (it item) game() bool {
-	addOn := it.Main != nil || len(it.Mains) > 0 || it.in("addons")
 	return it.name() != "" && it.in("games", "applications") &&
 		!it.in("software", "digitalextras", "mods", "plugins", "plugins/engine", "engines", "editors") &&
-		(!addOn || it.in("addons/launchable")) &&
+		(!it.addOn() || it.in("addons/launchable")) &&
 		!notGame.MatchString(it.name())
 }
 
@@ -266,11 +279,7 @@ func (o offer) active() bool { return o.Status == "ACTIVE" }
 // addOffers sets the games' IGDBUIDs. They only help the matching, so a
 // game whose offers fail goes without, and is matched by name; the answers
 // the catalog gave are cached.
-func (a *API) addOffers(ctx context.Context, s session, games []storesync.Game, namespaces []string) error {
-	sharing := map[string]int{}
-	for _, ns := range namespaces {
-		sharing[ns]++
-	}
+func (a *API) addOffers(ctx context.Context, s session, games []storesync.Game, namespaces []string, sharing map[string]int) error {
 	offers := map[string][]offer{}
 	failing := 0
 	for i, ns := range namespaces {
