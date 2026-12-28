@@ -208,7 +208,7 @@ func (b *bitWriter) groups(tiles []int) {
 	}
 }
 
-// tables is a black image with n groups of codes of about 60 KB each, one
+// tables is a black image with n groups of codes of about 80 KB each, one
 // for each 4×4 tile, 48 to a row.
 func tables(n int) []byte {
 	const across = 48

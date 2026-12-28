@@ -126,12 +126,13 @@ alone.
 - **A PNG's and a GIF's header hide some too.** A grey PNG with a
   transparent colour (a `tRNS` chunk) decodes to 4 bytes a pixel instead of
   1, or 8 instead of 2 with 16 bits: a 54 KB one of 4800×4800 allocates
-  184 MB. An interlaced GIF is copied to put its rows in order, 2 bytes a pixel.
+  184 MB. An interlaced GIF is copied to put its rows in order, 2 bytes a
+  pixel.
 - **A WebP's size can be trusted**: the decoder refuses a frame that doesn't
   match the `VP8X` canvas. Its colour model can't: a `VP8X` header says
   `YCbCr` even over a lossless frame. A lossy one takes 1.5 bytes a pixel
   and a copy of the file, and transparency 1 more, plus a lossless image
-  when it's compressed. A lossless one takes 4 to 7 bytes a pixel, and up
-  to 80 KB for each of up to 2,600 groups of codes: one of 192×200 pixels
-  and 1.2 MB allocates 198 MB. On 400 made by libwebp, `covers.webpBytes` was within 70 KB
-  of what the decoder allocated.
+  when it's compressed. A lossless one takes 4 to 7 bytes a pixel, and
+  about 80 KB at most for each of up to 2,600 groups of codes: one of
+  192×200 pixels and 1.2 MB allocates 198 MB. On 400 made by libwebp,
+  `covers.webpBytes` was within 70 KB of what the decoder allocated.

@@ -80,9 +80,10 @@ func FuzzShrink(f *testing.F) {
 }
 
 // A WebP can come from any host, and what it takes to decode is worked out
-// from a stream read just for that: it must never take more, give or take
-// what TestWebPEstimateMatchesDecode says and the half a megabyte that a lossy
-// one's first part can say it has.
+// from a stream read just for that: it must never take more than a sixteenth
+// over that and a megabyte. The megabyte is for what isn't counted: some
+// 95 KB for the codes and cache of each of the four images that can be within
+// it, and the half a megabyte that a lossy one's first part can say it has.
 func FuzzWebPBytes(f *testing.F) {
 	seeds, _ := filepath.Glob("testdata/seeds/*.webp")
 	for _, path := range seeds {
@@ -105,7 +106,7 @@ func FuzzWebPBytes(f *testing.F) {
 			return
 		}
 		used := int64(totalAlloc(func() { _, _ = webp.Decode(bytes.NewReader(body)) }))
-		if limit := need + need/16 + 768<<10; used > limit {
+		if limit := need + need/16 + 1<<20; used > limit {
 			t.Fatalf("allocated %d bytes, estimated %d", used, need)
 		}
 	})

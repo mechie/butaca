@@ -11,8 +11,8 @@ var errWebP = errors.New("a broken WebP")
 // webpBytes works out what golang.org/x/image/webp allocates for a WebP of
 // this size, freed before it ends or not. Its header doesn't tell: a lossy
 // one takes 1.5 bytes a pixel, and more with transparency, and a lossless one
-// 4 to 7 and the tables of codes it holds, of up to 80 KB for each of up to
-// 2600 groups.
+// 4 to 7 and the tables of codes it holds, about 80 KB at most for each of
+// up to 2600 groups.
 func webpBytes(webp []byte, size image.Point) (int64, error) {
 	var need int64
 	alpha := false
