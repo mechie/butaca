@@ -277,7 +277,7 @@ func (s *server) storeData(r *http.Request, service, typed string, refused bool)
 		d.Synced, d.SignedOut = synced, signedOutText(p, service)
 	}
 	if d.Status.NoWishlist {
-		d.NoWishlist = p.T(cmp.Or(form.Unwished, "wish.unread"))
+		d.NoWishlist, d.Privacy = p.T(cmp.Or(form.Unwished, "wish.unread")), form.Privacy
 	}
 	d.Again = file && state != storesync.None
 	if file || refused || !d.Status.Account || state == storesync.SignedOut {

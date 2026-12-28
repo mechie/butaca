@@ -1,5 +1,6 @@
 // Package gog reads the games a GOG account owns, with their playtime, from
-// its public profile: the list behind gog.com/u/<name>/games. There is no
+// its public profile: the list behind gog.com/u/<name>/games; and its
+// wishlist (wishlist.go). There is no
 // sign-in, so the "secret" of these credentials is only the user's name.
 //
 // The list is undocumented (docs/research/providers.md). The profile's games
@@ -43,7 +44,10 @@ type API struct {
 	Base   string
 }
 
-var _ storesync.Typed = (*API)(nil)
+var (
+	_ storesync.Typed  = (*API)(nil)
+	_ storesync.Wisher = (*API)(nil)
+)
 
 // New returns a client for GOG's public profiles.
 func New(c *provider.Client) *API {
@@ -224,7 +228,7 @@ func (it item) game() (storesync.Game, bool, error) {
 	return g, true, nil
 }
 
-var imageRE = regexp.MustCompile(`^(?:https?:)?//images\.gog-statics\.com/([0-9a-f]{64})[._]`)
+var imageRE = regexp.MustCompile(`^(?:https?:)?//images(?:-\d+)?\.gog-statics\.com/([0-9a-f]{64})(?:[._]|$)`)
 
 // coverURL is the upright cut of a game's image that GOG Galaxy shows,
 // 342×482; "" for an address that isn't a game's image.

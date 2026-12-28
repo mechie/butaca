@@ -336,7 +336,8 @@ func TestCoverURL(t *testing.T) {
 	for in, want := range map[string]string{
 		"https://images.gog-statics.com/" + hash + ".png":      want,
 		"//images.gog-statics.com/" + hash + "_392.jpg":        want,
-		"https://images.gog-statics.com/" + hash:               "",
+		"//images-4.gog-statics.com/" + hash:                   want, // a wishlist's
+		"https://images.gog-statics.com/" + hash + "0":         "",
 		"https://images.gog-statics.com/" + hash + "0.png":     "",
 		"https://images.gog-statics.com.example/" + hash + ".": "",
 		"https://example.com/" + hash + ".png":                 "",

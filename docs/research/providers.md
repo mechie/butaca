@@ -558,6 +558,17 @@ Butaca asks only for the profile its user named, slowly.
 - **Covers**: `images.gog-statics.com/<hash>_glx_vertical_cover.jpg`, a
   342×482 JPEG cut from the wide picture the list gives, for games IGDB
   hasn't (seen). Larger cuts are wide.
+- **Wishlist**: `GET /u/<name>/wishlist`, a web page (450 KB) with the
+  first 100 games in its script, as `var gogData = {…}`, and the account's
+  ID; the others are JSON at
+  `/public_wishlist/<ID>/search?hiddenFlag=0&page=N&sortBy=date_added`
+  (seen). A profile that isn't public and a name GOG doesn't know both
+  answer 404 (seen): the library can be open while the wishlist isn't.
+  `releaseDate` is midnight in GOG's time zone, so the evening before in
+  UTC, and 1970 for none (seen). `isTBA` is on every game not on sale, dated
+  or not, and on one GOG took off sale days after its release, which
+  `isComingSoon` isn't (seen). Early access counts as out. It doesn't say
+  when a game was wished for.
 - **Galaxy's sign-in** (`auth.gog.com`, the client every open-source launcher
   uses) would read private libraries, for a token that can do what Galaxy can.
 
