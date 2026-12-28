@@ -72,6 +72,7 @@ type fakeAccount struct {
 	secrets   []string
 	limit     time.Duration // how long it was given
 	meanwhile func()        // while the store lists the games
+	endless   bool          // it lists them until it's stopped
 	signing   func()        // while the store signs in
 }
 
@@ -100,6 +101,10 @@ func (f *fakeAccount) Games(ctx context.Context, secret string, renewed func(str
 	f.secrets = append(f.secrets, secret)
 	if f.meanwhile != nil {
 		f.meanwhile()
+	}
+	if f.endless {
+		<-ctx.Done()
+		return nil, ctx.Err()
 	}
 	if f.renews != "" {
 		if err := renewed(f.renews); err != nil {
@@ -182,6 +187,7 @@ type world struct {
 	log    *bytes.Buffer
 	u      int64
 	clock  time.Time
+	left   chan bool // what disconnecting says once it's done
 }
 
 func setup(t *testing.T) *world {
@@ -205,6 +211,28 @@ func (w *world) disconnect(userID int64, service string) {
 	w.ok(err)
 	if !ended {
 		w.t.Errorf("%s: the sign-in goes on", service)
+	}
+}
+
+// disconnecting is disconnect during a sync, which it waits for: it goes on
+// once the account is gone.
+func (w *world) disconnecting(userID int64, service string) {
+	w.t.Helper()
+	w.left = make(chan bool, 1)
+	go func() {
+		ended, err := w.Disconnect(w.t.Context(), userID, service)
+		if err != nil {
+			w.t.Error(err)
+		}
+		w.left <- ended
+	}()
+	for {
+		_, err := w.Store.StoreSecret(w.t.Context(), userID, service)
+		if errors.Is(err, store.ErrNotFound) {
+			return
+		}
+		w.ok(err)
+		time.Sleep(time.Millisecond)
 	}
 }
 
@@ -509,6 +537,7 @@ type fakeEnder struct {
 	ended  []string
 	left   time.Duration // how long it was given
 	endErr error
+	loose  string // the secret that ending fails for; "": none
 	ending func() // while the store ends it
 }
 
@@ -519,6 +548,9 @@ func (f *fakeEnder) End(ctx context.Context, secret string) error {
 	f.ended = append(f.ended, secret)
 	if f.ending != nil {
 		f.ending()
+	}
+	if f.loose != "" && secret == f.loose {
+		return errors.New("still works")
 	}
 	return errors.Join(ctx.Err(), f.endErr)
 }
@@ -563,21 +595,54 @@ func TestDisconnectEnds(t *testing.T) {
 	}
 
 	// Disconnected while it's read: what the store replaced the secret
-	// with is ended too.
-	epic.ended, epic.renews = nil, "four"
-	epic.meanwhile = func() { w.disconnect(w.u, "epic") }
+	// with is ended too, and one that isn't is told, whichever it is.
+	for loose, want := range map[string]bool{"": true, "three": false, "four": false} {
+		epic.ended, epic.renews, epic.loose = nil, "four", loose
+		epic.meanwhile = func() { w.disconnecting(w.u, "epic") }
+		w.ok(w.Connect(ctx, w.u, "epic", "alex:three"))
+		w.run()
+		if ended := <-w.left; ended != want {
+			t.Errorf("with %q still working, ended: %v", loose, ended)
+		}
+		if !slices.Equal(epic.ended, []string{"four", "three"}) || w.status("epic").State != None {
+			t.Errorf("ended %q, %+v", epic.ended, w.status("epic"))
+		}
+	}
+
+	// The sync has nothing more to do: it's stopped.
+	epic.ended, epic.renews, epic.loose, epic.endless = nil, "", "", true
 	w.ok(w.Connect(ctx, w.u, "epic", "alex:three"))
 	w.run()
-	if !slices.Equal(epic.ended, []string{"three", "four"}) || w.status("epic").State != None {
-		t.Errorf("ended %q, %+v", epic.ended, w.status("epic"))
+	if ended := <-w.left; !ended || !slices.Equal(epic.ended, []string{"three"}) {
+		t.Errorf("stopped: %v, ended %q", ended, epic.ended)
 	}
 
 	// One that's kept isn't.
-	epic.ended, epic.meanwhile = nil, nil
+	epic.ended, epic.meanwhile, epic.endless = nil, nil, false
 	w.ok(w.Connect(ctx, w.u, "epic", "alex:three"))
 	w.run()
 	if len(epic.ended) != 0 || w.status("epic").State != OK {
 		t.Errorf("ended %q, %+v", epic.ended, w.status("epic"))
+	}
+}
+
+// A sync that doesn't stop in time may be left with a sign-in.
+func TestStopReadingGivesUp(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	stopped := false
+	_, done := w.read(w.u, "epic", func() { stopped = true })
+	soon, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if w.stopReading(soon, w.u, "epic") || !stopped {
+		t.Errorf("took it for over; stopped: %v", stopped)
+	}
+	if !w.stopReading(soon, w.u, "gog") || !w.stopReading(soon, w.u+1, "epic") {
+		t.Error("waited for another account's")
+	}
+	done()
+	if !w.stopReading(soon, w.u, "epic") {
+		t.Error("waited for one that's over")
 	}
 }
 
@@ -666,9 +731,9 @@ func TestSyncMeanwhile(t *testing.T) {
 		secret string
 		state  State
 	}{
-		{"disconnected", func(w *world) error { w.disconnect(w.u, "gog"); return nil }, "", nil, "", None},
-		{"disconnected, then renewed", func(w *world) error { w.disconnect(w.u, "gog"); return nil }, "new", nil, "", None},
-		{"disconnected, then signed out", func(w *world) error { w.disconnect(w.u, "gog"); return nil }, "", ErrSignedOut, "", None},
+		{"disconnected", func(w *world) error { w.disconnecting(w.u, "gog"); return nil }, "", nil, "", None},
+		{"disconnected, then renewed", func(w *world) error { w.disconnecting(w.u, "gog"); return nil }, "new", nil, "", None},
+		{"disconnected, then signed out", func(w *world) error { w.disconnecting(w.u, "gog"); return nil }, "", ErrSignedOut, "", None},
 		{"another account", func(w *world) error { return w.Store.ConnectStore(t.Context(), w.u, "gog", "sam", "sams") }, "", nil, "sams", OK},
 		{"another account, then renewed", func(w *world) error { return w.Store.ConnectStore(t.Context(), w.u, "gog", "sam", "sams") }, "new", nil, "sams", OK},
 		{"another account, then signed out", func(w *world) error { return w.Store.ConnectStore(t.Context(), w.u, "gog", "sam", "sams") }, "", ErrSignedOut, "sams", OK},
@@ -680,6 +745,9 @@ func TestSyncMeanwhile(t *testing.T) {
 			w.gog.meanwhile = func() { w.ok(c.do(w)) }
 			w.ok(w.Connect(t.Context(), w.u, "gog", "alex:one"))
 			w.run()
+			if w.left != nil && !<-w.left {
+				t.Error("the sign-in goes on")
+			}
 			if st := w.status("gog"); w.secret() != c.secret || st.State != c.state || st.Games != 0 || !st.Synced.IsZero() {
 				t.Errorf("secret %q, status %+v", w.secret(), st)
 			}

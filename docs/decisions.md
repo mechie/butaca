@@ -140,8 +140,9 @@ backups are copied elsewhere and kept for a year.
 - **Restoring signs out too**, the same way, for snapshots from before
   this. Those aren't rewritten: a backup is never touched once verified.
 - **Disconnect ends the sign-in at the store**, on a best effort after
-  forgetting it here, and says when it may still work. It isn't retried: a
-  job would have to keep the secret.
+  forgetting it here, and says when it may still work. A sync under way is
+  stopped and waited for first, as the store may have just replaced the
+  secret. It isn't retried: a job would have to keep the secret.
 - Rejected: encrypting it with a key kept outside the backups, one more
   secret to manage and to lose.
 

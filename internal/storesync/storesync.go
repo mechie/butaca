@@ -86,6 +86,52 @@ type Syncer struct {
 
 	mu       sync.Mutex
 	changing map[string]chan struct{} // by key, held while an account is connected or disconnected
+	reading  map[string]*reading      // by key, the accounts being read
+}
+
+// reading is an account being read.
+type reading struct {
+	stop  context.CancelFunc
+	done  chan struct{} // closed when it ends
+	loose bool          // once done: the store replaced the secret of an account gone meanwhile, and may still take the new one
+}
+
+// read notes that the user's account at a store is being read until done,
+// for a disconnect to stop it.
+func (s *Syncer) read(userID int64, service string, stop context.CancelFunc) (r *reading, done func()) {
+	k := key(userID, service)
+	r = &reading{stop: stop, done: make(chan struct{})}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reading == nil {
+		s.reading = map[string]*reading{}
+	}
+	s.reading[k] = r
+	return r, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.reading, k)
+		close(r.done)
+	}
+}
+
+// stopReading stops a sync of the user's account at a store, just
+// disconnected, and waits for it. It says whether that leaves nothing
+// signed in: the store may have been replacing the secret.
+func (s *Syncer) stopReading(ctx context.Context, userID int64, service string) bool {
+	s.mu.Lock()
+	r := s.reading[key(userID, service)]
+	s.mu.Unlock()
+	if r == nil {
+		return true
+	}
+	r.stop()
+	select {
+	case <-r.done:
+		return !r.loose
+	case <-ctx.Done():
+		return false
+	}
 }
 
 // hold keeps the user's account at a store from being connected and
@@ -280,13 +326,13 @@ func (s *Syncer) SyncNow(ctx context.Context, userID int64, service string) erro
 	return s.Queue.EnqueueNow(ctx, Kind, key(userID, service), job{userID, service})
 }
 
-// endLimit is how long a store has to end a sign-in: Epic takes some
-// four requests, two seconds apart, after any sync's.
-const endLimit = 20 * time.Second
+// endLimit is how long a store has to end a sign-in, after any sync's end:
+// Epic takes some four requests, two seconds apart.
+const endLimit = 25 * time.Second
 
 // Disconnect forgets the user's account at a store, or the games they
-// brought from it: none counts as owned there any more. One being read
-// meanwhile isn't saved. The sign-in is then ended at the store, if it has
+// brought from it: none counts as owned there any more. A sync of it is
+// stopped, and saves nothing. The sign-in is then ended at the store, if it has
 // a way: ended is false if that didn't work.
 func (s *Syncer) Disconnect(ctx context.Context, userID int64, service string) (ended bool, err error) {
 	release, err := s.hold(ctx, userID, service)
@@ -298,7 +344,14 @@ func (s *Syncer) Disconnect(ctx context.Context, userID int64, service string) (
 	if err != nil {
 		return false, err
 	}
-	return secret == "" || s.end(ctx, userID, service, secret), nil
+	// Seen through even if the user leaves: there's no trying again later.
+	limited, cancel := context.WithTimeout(context.WithoutCancel(ctx), endLimit)
+	defer cancel()
+	ended = s.stopReading(limited, userID, service)
+	if secret != "" && !s.end(limited, userID, service, secret) {
+		ended = false
+	}
+	return ended, nil
 }
 
 // end tells the store that secret, which isn't kept, is over. It says
@@ -312,10 +365,7 @@ func (s *Syncer) end(ctx context.Context, userID int64, service, secret string) 
 	if secret == db.NoSignIn {
 		return false
 	}
-	// Seen through even if the user leaves: there's no trying again later.
-	limited, cancel := context.WithTimeout(context.WithoutCancel(ctx), endLimit)
-	defer cancel()
-	if err := a.End(limited, secret); err != nil {
+	if err := a.End(ctx, secret); err != nil {
 		s.Log.Warn("ending the sign-in at a store", "service", service, "user", userID, "err", err)
 		return false
 	}
@@ -444,6 +494,11 @@ func (s *Syncer) sync(ctx context.Context, payload json.RawMessage) error {
 	if a == nil {
 		return jobs.Permanent(ErrService)
 	}
+	limited, cancel := context.WithTimeout(ctx, syncLimit)
+	defer cancel()
+	// Before the secret is asked for: whoever deletes it then finds the sync.
+	r, done := s.read(j.UserID, j.Service, cancel)
+	defer done()
 	secret, err := s.Store.StoreSecret(ctx, j.UserID, j.Service)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil
@@ -451,8 +506,6 @@ func (s *Syncer) sync(ctx context.Context, payload json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	limited, cancel := context.WithTimeout(ctx, syncLimit)
-	defer cancel()
 	renew := func(renewed string) error {
 		if renewed == "" {
 			return errors.New("renewed with no secret")
@@ -460,7 +513,12 @@ func (s *Syncer) sync(ctx context.Context, payload json.RawMessage) error {
 		// Kept even as the server stops: the store has dropped the old one.
 		err := s.Store.RenewStoreSecret(context.WithoutCancel(ctx), j.UserID, j.Service, secret, renewed)
 		if errors.Is(err, store.ErrNotFound) {
-			s.end(ctx, j.UserID, j.Service, renewed) // disconnected meanwhile: no one else has it
+			// Disconnected meanwhile, or signed in again: no one else has it.
+			ending, cancel := context.WithTimeout(context.WithoutCancel(ctx), endLimit)
+			defer cancel()
+			if !s.end(ending, j.UserID, j.Service, renewed) {
+				r.loose = true
+			}
 		}
 		if err == nil {
 			secret = renewed
@@ -507,7 +565,7 @@ func (s *Syncer) syncWishes(ctx context.Context, a Account, j job, secret func()
 		return len(list), s.Store.SaveStoreWishes(ctx, j.UserID, j.Service, secret(), list, s.now())
 	}()
 	switch {
-	case errors.Is(err, store.ErrNotFound): // the user changed it meanwhile
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, context.Canceled): // the user changed it meanwhile
 	case err != nil:
 		s.Log.Warn("store sync: wishlist not read", "service", j.Service, "user", j.UserID, "err", err)
 	default:
