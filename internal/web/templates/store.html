@@ -18,9 +18,20 @@
 {{end}}
 
 {{/* A store's form: its sign-in, or the pages to open there and what to
-   bring back. */}}
+   bring back, below the bookmark that brings it if there's one. */}}
 {{define "store_form"}}{{with .Data.Form}}{{if .SignIn}}
 <div class="card group"><a class="button primary step" href="{{.SignIn}}">{{t "stores.connect"}}</a></div>
+{{else if .Bookmark}}
+<div class="card group" hidden data-bookmark="{{.Bookmark}}" data-copied="{{t "stores.bookmark.copied"}}" data-copy-failed="{{t "action.copy_failed"}}" data-signed-out="{{t "stores.bookmark.signed_out" $.Data.Name}}" data-unread="{{t "stores.bookmark.unread" $.Data.Name}}">
+  <a class="button primary step" href="{{(index .Open 0).URL}}" target="_blank" rel="noreferrer">{{t "stores.bookmark.name" $.Data.Name}}</a>
+  <p class="hint"><span>{{t "stores.bookmark.drag"}}</span><span>{{t "stores.bookmark.copy"}}</span></p>
+  <a class="button step" href="{{.BookmarkAt}}" target="_blank" rel="noreferrer">{{t "stores.bookmark.open" $.Data.Name}}</a>
+  <p class="hint"><span>{{t "stores.bookmark.tap"}}</span></p>
+</div>
+<details class="more-filters" data-hook="paste"{{if $.Field}} open{{end}}>
+  <summary>{{t "stores.bookmark.paste"}}</summary>
+  {{template "store_fields" $}}
+</details>
 {{else}}{{template "store_fields" $}}{{end}}{{end}}{{end}}
 
 {{define "store_fields"}}{{$d := .Data}}{{with $d.Form}}

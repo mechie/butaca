@@ -12,6 +12,8 @@ import (
 var (
 	// ErrInput: what the user typed or brought isn't what the store needs.
 	ErrInput = errors.New("not what the store needs")
+	// ErrNothing: it's what the store gives, with no games to add.
+	ErrNothing = errors.New("no games to add")
 	// ErrSignedOut: the store no longer takes the saved credentials, and
 	// only the user can give new ones.
 	ErrSignedOut = errors.New("signed out of the store")
@@ -84,6 +86,6 @@ type SignIn interface {
 // Disconnecting is what clears them, and the user can untick any in Owned on.
 type File interface {
 	Service() string
-	// Read lists the games in data. ErrInput: it isn't the store's.
+	// Read lists the games in data, one or more pages of text. ErrInput: it isn't the store's.
 	Read(data []byte) ([]Game, error)
 }

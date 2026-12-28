@@ -46,6 +46,8 @@
 //   data-count="url"   a filter sheet's button counts what it would show   library
 //   data-autosave      form sent on each change; its data-save buttons hide settings, rate
 //   data-paste-send    field whose form is sent once something is pasted    store
+//   data-bookmark="key" link made a bookmark that brings a store's games  store
+//                      here, sent at once if they come with the key
 //   data-reorder       list whose rows (data-id) drag, posting to data-move backlog, ranking
 //   data-reveal        tile grid: first tap on a cover reveals, second opens home
 //   data-today="date"  Today switch that fills and locks its date picker   date fields
@@ -88,6 +90,7 @@
       var drawn = document.documentElement.dataset.tz;
       if (drawn !== undefined && drawn !== tz && /(?:^|; )tz=/.test(document.cookie)) {
         location.reload();
+        return; // or this page would send what it was opened with too
       }
     }
   }
@@ -471,6 +474,36 @@
       if (field.value.trim() && !field.form.dataset.sent) field.form.requestSubmit();
     }, 0);
   });
+  each(document.querySelectorAll("[data-bookmark]"), function (box) {
+    var link = box.querySelector("a"), key = box.dataset.bookmark;
+    var here = location.origin + location.pathname;
+    var field = document.querySelector("textarea[name=input]");
+    link.href = "javascript:" + encodeURIComponent("(" + bringGames + ")(" +
+      [here + "#games=" + key + ".", box.dataset.signedOut, box.dataset.unread].map(function (s) { return JSON.stringify(s); }).join(",") + ")");
+    link.removeAttribute("target");
+    box.hidden = false;
+    // Here the address can't run: a tap copies it.
+    link.addEventListener("click", function (ev) {
+      ev.preventDefault();
+      var failed = function () { say(box.dataset.copyFailed); };
+      if (!navigator.clipboard) failed();
+      else navigator.clipboard.writeText(link.href).then(function () { say(box.dataset.copied); }, failed);
+    });
+    var brought = location.hash.match(/^#games=([a-z2-7]*)\.(.+)$/);
+    if (!brought || !field) return;
+    history.replaceState(history.state, "", here);
+    try {
+      field.value = decodeURIComponent(brought[2]);
+    } catch (e) { // cut short on the way
+      say(box.dataset.unread);
+      field.closest("details").open = true;
+      return;
+    }
+    // Any site can link here with a list of its own: without the key, the
+    // user looks at it first.
+    if (brought[1] === key) field.form.requestSubmit();
+    else field.closest("details").open = true;
+  });
   // A folded section (<details>: a description's More and Less, Add's
   // by-hand form, filters…) slides open and shut instead of jumping. The
   // menu drops down over the page, so CSS fades it in instead.
@@ -702,6 +735,43 @@
   // filled is what a form would send, to tell whether it changed.
   function filled(form) {
     return new URLSearchParams(new FormData(form)).toString();
+  }
+
+  // The bookmark: it runs on Battle.net's own site, alone, so it uses
+  // nothing of this script's. CD keys stay there. Tapped on any other site
+  // it only goes to Battle.net, and calls nothing: that site could have put
+  // its own alert there, and read Butaca's address and the key through it.
+  function bringGames(to, signedOut, unread) {
+    "use strict";
+    if (location.host !== "account.battle.net") {
+      location.href = "https://account.battle.net/";
+      return;
+    }
+    function list(path, name, fields) {
+      return fetch("/api/" + path).then(function (r) {
+        if (r.status === 401) throw signedOut;
+        if (!r.ok) throw unread;
+        return r.json();
+      }).then(function (page) {
+        return page[name].map(function (game) {
+          var kept = {};
+          fields.forEach(function (f) {
+            // No classic game was seen, to know whether each has an icon.
+            if (!(f in game) && f !== "regionalGameFranchiseIconFilename") throw unread;
+            kept[f] = game[f];
+          });
+          return kept;
+        });
+      });
+    }
+    Promise.all([
+      list("games-and-subs", "gameAccounts", ["titleId", "localizedGameName", "gameAccountStatus", "gameAccountRegion", "lastPlayedDateMillis"]),
+      list("classic-games", "classicGames", ["localizedGameName", "regionalGameFranchiseIconFilename"])
+    ]).then(function (lists) {
+      location.href = to + encodeURIComponent(JSON.stringify({ gameAccounts: lists[0], classicGames: lists[1] }));
+    }).catch(function (e) {
+      alert(e === signedOut ? signedOut : unread);
+    });
   }
 
   // say floats a message of something that went wrong.

@@ -539,8 +539,8 @@ func TestImport(t *testing.T) {
 	t.Parallel()
 	w := setup(t)
 	ctx := t.Context()
-	for _, data := range []string{"bad", ""} {
-		if _, err := w.Import(ctx, w.u, "battlenet", []byte(data)); err != ErrInput {
+	for data, want := range map[string]error{"bad": ErrInput, "": ErrNothing} {
+		if _, err := w.Import(ctx, w.u, "battlenet", []byte(data)); err != want {
 			t.Errorf("imported %q: %v", data, err)
 		}
 	}

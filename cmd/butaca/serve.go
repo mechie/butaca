@@ -28,6 +28,7 @@ import (
 	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
+	"github.com/mechie/butaca/internal/provider/battlenet"
 	"github.com/mechie/butaca/internal/provider/epic"
 	"github.com/mechie/butaca/internal/provider/gog"
 	"github.com/mechie/butaca/internal/provider/itch"
@@ -329,6 +330,7 @@ func storeSyncer(cfg config, d *sql.DB, queue *jobs.Queue, sources []provider.So
 		s.Accounts = append(s.Accounts, epic.New(
 			provider.NewClient("epic-account", ua, epic.AuthLimits, nil, log), // no cache: it answers with tokens
 			provider.NewClient("epic", ua, epic.Limits, &provider.Cache{DB: d}, log)))
+		s.Files = append(s.Files, battlenet.Library{})
 	}
 	return s
 }

@@ -601,6 +601,36 @@ in the database and so in its backups.
   most of those games have an offer's too (2026-12-26).
 - **Covers**: portraits on `cdn1.epicgames.com`, for games IGDB hasn't.
 
+## Battle.net
+
+Checked 2026-12-26. The server never calls it: a bookmark, or the user by
+hand, brings two pages of `account.battle.net` while signed in
+(`internal/provider/battlenet`). Its Content-Security-Policy allows inline
+scripts and requests to itself (seen), which the bookmark needs.
+
+- **No official way**: Blizzard's OAuth has profiles of World of Warcraft,
+  StarCraft II and Diablo III, which tell of play, not of what is owned
+  (from third-party references; the developer portal wasn't read).
+  Playnite and the GOG Galaxy plugins replay the browser's session.
+- `/api/games-and-subs` → `{"gameAccounts": [...]}`, one per game account, so
+  a game repeats by region or licence: `titleId`, `localizedGameName`,
+  `gameAccountStatus` (`Good`, `Inactive`, `Trial`, `Free`, `Banned`,
+  `Suspended`), `lastPlayedDateMillis`, null for some played games too, and
+  `gameAccountRegion`, null with the status for a licence that no game account
+  was made with (seen; the statuses from those clients' source).
+- `/api/classic-games` → `{"classicGames": [...]}`, those registered by CD
+  key: `localizedGameName`, `regionalGameFranchiseIconFilename` and the keys
+  themselves, `cdKeys`. No ID (same sources).
+- `titleId` is the program's code as big-endian ASCII: `WoW` is 5730135
+  (computed; it fits every ID in those clients but Playnite's for Modern
+  Warfare III, which repeats Modern Warfare II's).
+- **It lists game accounts, not purchases**: another project's notes on one
+  account have bought games missing (Diablo, the Warcraft remasters).
+  Whether a game bought and never started is listed isn't known.
+- Signed out, both answer 401 with an HTML page (seen).
+- IGDB's `external_games` has no Battle.net, so the package maps `titleId` to
+  IGDB IDs (each checked at IGDB); a title not in it is matched by name.
+
 ## Wikidata
 
 Checked 2026-10-31: [User-Agent policy](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy),

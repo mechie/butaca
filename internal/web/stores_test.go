@@ -242,7 +242,7 @@ func TestStoreImport(t *testing.T) {
 		if w.Code != http.StatusUnprocessableEntity {
 			t.Fatalf("%s: %d", name, w.Code)
 		}
-		contains(t, name, w.Body.String(), "Battle.net doesn&#39;t take that", `class="invalid"`)
+		contains(t, name, w.Body.String(), `role="alert">No games in that.`, `class="invalid"`)
 		lacks(t, name, w.Body.String(), "nonsense-page")
 	}
 	if w := send("game Ember Siege", "game Frost Ladder", "game Tin Regent"); w.Code != http.StatusSeeOther || w.Header().Get("Location") != path {

@@ -15,6 +15,9 @@ import (
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/internal/storesync"
+	"golang.org/x/text/encoding"
+	"golang.org/x/text/encoding/unicode"
+	"golang.org/x/text/transform"
 )
 
 // storeForms are how each store's form differs from the plain one, which
@@ -30,6 +33,7 @@ type storeForm struct {
 	SignedOut string      // storesync.ErrSignedOut; "": the store signed the user out
 	Privacy   string      // where the store's games are made public; "": nowhere
 	Area      bool        // whole pages are pasted
+	Bookmark  string      // the page where a bookmark can read them too (app.js); "": it has none
 	// Shown: what's typed is no secret, so a refused form has it again.
 	Shown bool
 }
@@ -76,6 +80,7 @@ type storeFields struct {
 	Sends                bool // a paste is all there is to bring
 	Value                string
 	SignIn               string // where to sign in on the store's site, in place of the fields; "": nowhere
+	Bookmark, BookmarkAt string // the key its bookmark sends back, and where to tap it; "": it has none
 }
 
 func (f storeForm) fields(p *i18n.Printer, name string, file bool, value string) *storeFields {
@@ -275,6 +280,10 @@ func (s *server) storeData(r *http.Request, service, typed string, refused bool)
 		if s.signIn(service) != nil {
 			d.Form.SignIn = storeURL(service) + signInPath
 		}
+		if form.Bookmark != "" {
+			d.Form.BookmarkAt = form.Bookmark
+			d.Form.Bookmark = s.IDs.Token("bookmark "+service, u)
+		}
 	}
 	if d.Status.Untracked > 0 {
 		games, err := s.store.UntrackedGames(ctx, u, service)
@@ -304,7 +313,7 @@ func (s *server) storeSave(w http.ResponseWriter, r *http.Request) {
 		if data, err = broughtFiles(r, input); err == nil {
 			_, err = s.Stores.Import(ctx, u, service, data)
 		}
-		if err != nil && !errors.Is(err, storesync.ErrInput) {
+		if err != nil && !errors.Is(err, storesync.ErrInput) && !errors.Is(err, storesync.ErrNothing) {
 			s.fail(w, r, err)
 			return
 		}
@@ -320,6 +329,8 @@ func (s *server) storeSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case errors.Is(err, storesync.ErrNothing):
+		s.renderStore(w, r, http.StatusUnprocessableEntity, service, p.T("stores.nothing", name), "input", input)
 	case errors.Is(err, storesync.ErrInput):
 		problem := p.T("stores.refused", name)
 		if form.Invalid != "" {
@@ -334,7 +345,8 @@ func (s *server) storeSave(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// broughtFiles is what was pasted and the files picked, one after another.
+// broughtFiles is what was pasted and the files picked, one after another,
+// each file as UTF-8, whatever byte order mark it starts with.
 func broughtFiles(r *http.Request, input string) ([]byte, error) {
 	var parts [][]byte
 	if input != "" {
@@ -350,6 +362,9 @@ func broughtFiles(r *http.Request, input string) ([]byte, error) {
 			f.Close()
 			if err != nil {
 				return nil, err
+			}
+			if utf8, _, err := transform.Bytes(unicode.BOMOverride(encoding.Nop.NewDecoder()), b); err == nil {
+				b = utf8
 			}
 			parts = append(parts, b)
 		}

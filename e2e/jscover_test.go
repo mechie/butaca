@@ -484,7 +484,7 @@ var jsCanaries = []jsCanary{
 	{file: "app.js", test: "TestTimeZoneFollowsDevice", most: 0.5, why: "TestTimeZoneFollowsDevice only opens the home page"},
 	// ... and a share that low still needs its counts: it reloads here.
 	{file: "app.js", text: "drawn !== tz &&", test: "TestTimeZoneFollowsDevice", ran: true, why: "TestTimeZoneFollowsDevice reloads for the device's zone"},
-	{file: "app.js", text: "navigator.clipboard.writeText(", why: "no test taps a copy button"},
+	{file: "app.js", text: "navigator.clipboard.writeText(field.value", why: "no test taps a copy button"},
 }
 
 // checkJSCoverage says which canaries the report gets wrong. One whose
