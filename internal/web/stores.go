@@ -33,6 +33,7 @@ type storeForm struct {
 	SignedOut string      // storesync.ErrSignedOut; "": the store signed the user out
 	Privacy   string      // where the store's games are made public; "": nowhere
 	Area      bool        // whole pages are pasted
+	Unwished  string      // the wishlist wasn't read; "": no reason known
 	Bookmark  string      // the page where a bookmark can read them too (app.js); "": it has none
 	// Shown: what's typed is no secret, so a refused form has it again.
 	Shown bool
@@ -63,6 +64,7 @@ type storeData struct {
 	Synced        string       // when it was last read whole, if Line doesn't say
 	Inbox         string       // the untracked games' page
 	SignedOut     string       // why it needs the form again; "": it doesn't
+	NoWishlist    string       // why the wishlist is missing; "": it isn't
 	Privacy       string       // where to make its games public; "": they are, or nowhere
 	Form          *storeFields // nil: nothing to fill in
 	Again         bool         // the form brings another file
@@ -273,6 +275,9 @@ func (s *server) storeData(r *http.Request, service, typed string, refused bool)
 		d.Synced, d.Privacy = synced, form.Privacy
 	case storesync.SignedOut:
 		d.Synced, d.SignedOut = synced, signedOutText(p, service)
+	}
+	if d.Status.NoWishlist {
+		d.NoWishlist = p.T(cmp.Or(form.Unwished, "wish.unread"))
 	}
 	d.Again = file && state != storesync.None
 	if file || refused || !d.Status.Account || state == storesync.SignedOut {

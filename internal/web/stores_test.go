@@ -27,6 +27,7 @@ type fakeAccount struct {
 	err     error // what connecting or reading it ends with
 	games   []storesync.Game
 	wishes  []storesync.Wish
+	wishErr error
 }
 
 func (f *fakeAccount) Service() string { return f.service }
@@ -49,7 +50,7 @@ func (f *fakeAccount) Games(context.Context, string, func(string) error) ([]stor
 type fakeWisher struct{ *fakeAccount }
 
 func (f fakeWisher) Wishes(context.Context, string, func(string) error) ([]storesync.Wish, error) {
-	return f.wishes, nil
+	return f.wishes, f.wishErr
 }
 
 // fakeFile reads a game per line.

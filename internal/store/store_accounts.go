@@ -16,14 +16,15 @@ type StoreAccount struct {
 	SignedOut bool      // connected, but the store no longer takes the credentials
 	Synced    time.Time // when its list was last read whole, or a file brought; zero: never
 	Wishlist  bool      // the user wants its wishlist read too
+	Unwished  bool      // that wasn't read when the list last was
 }
 
-const storeAccountCols = `service, name, connected, connected AND signed_out_at IS NOT NULL, coalesce(synced_at, ''), wishlist IS NOT NULL`
+const storeAccountCols = `service, name, connected, connected AND signed_out_at IS NOT NULL, coalesce(synced_at, ''), wishlist IS NOT NULL, wishlist IS NOT NULL AND synced_at IS NOT NULL AND coalesce(wishlist_at, '') < synced_at`
 
 func scanStoreAccount(r scanner) (StoreAccount, error) {
 	var a StoreAccount
 	var synced string
-	err := r.Scan(&a.Service, &a.Name, &a.Connected, &a.SignedOut, &synced, &a.Wishlist)
+	err := r.Scan(&a.Service, &a.Name, &a.Connected, &a.SignedOut, &synced, &a.Wishlist, &a.Unwished)
 	a.Synced = parseTS(synced)
 	return a, err
 }

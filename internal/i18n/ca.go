@@ -1606,6 +1606,7 @@ var ca = map[string]string{
 	"wish.quarter.4":    "4t trimestre del %d",
 	"wish.setting":      "Llista de desitjos a la safata",
 	"wish.setting_hint": "El teu perfil de Steam ha de ser públic",
+	"wish.unread":       "No s'ha pogut llegir la llista de desitjos",
 	"wish.none":         "Steam no ha retornat cap llista de desitjos. És públic, el teu perfil?",
 	"inbox.empty":       "No hi ha res de nou. Aquí apareixen les temporades noves de les sèries que has acabat i les novetats de les sagues que segueixes.",
 

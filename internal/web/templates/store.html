@@ -67,6 +67,7 @@
     <label class="check"><input type="checkbox" name="wishlist" value="1"{{if $d.Status.Wishlist}} checked{{end}}> {{t "wish.setting"}}</label>
     <button data-save>{{t "action.save"}}</button>
   </form>{{end}}
+  {{with $d.NoWishlist}}<p class="error">{{.}}</p>{{end}}
 </div>
 {{end}}
 

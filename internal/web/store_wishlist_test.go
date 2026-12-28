@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -75,4 +76,23 @@ func TestStoreWishlist(t *testing.T) {
 		}
 	}
 	lacks(t, "a store without one", c.get("/settings/stores/epic"), "/wishlist")
+}
+
+func TestStoreWishlistUnread(t *testing.T) {
+	t.Parallel()
+	c, gog, _, r := newStoresClient(t)
+	const path, problem = "/settings/stores/gog", "The wishlist couldn&#39;t be read"
+	c.post(path, form("input", "s3cret-key"))
+	runJobs(t, r)
+	lacks(t, "off", c.get(path), problem)
+	gog.wishErr = errors.New("down")
+	c.post(path+"/wishlist", form("wishlist", "1"))
+	lacks(t, "not read yet", c.get(path), problem)
+	runJobs(t, r)
+	contains(t, "unread", c.get(path), problem, "Synced ")
+	c.checkCatalan(path)
+	gog.wishErr = nil
+	c.post(path+"/sync", nil)
+	runJobs(t, r)
+	lacks(t, "read", c.get(path), problem)
 }

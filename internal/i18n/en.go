@@ -1471,6 +1471,7 @@ var en = map[string]string{
 	"wish.quarter.4":    "Q4 %d",
 	"wish.setting":      "Wishlist in the inbox",
 	"wish.setting_hint": "Your Steam profile needs to be public",
+	"wish.unread":       "The wishlist couldn't be read",
 	"wish.none":         "Steam returned no wishlist. Is your profile public?",
 	"inbox.empty":       "Nothing new. New seasons of shows you've finished, and new entries in series you've read or watched, show up here.",
 

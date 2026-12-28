@@ -290,6 +290,7 @@ type Status struct {
 	Synced  time.Time // when it was last read whole, or its file brought; zero: never
 	// CanWish: the account's wishlist can be read; Wishlist: and is.
 	CanWish, Wishlist bool
+	NoWishlist        bool // the last sync read the games and not the wishlist
 	store.StoreCounts
 }
 
@@ -316,10 +317,11 @@ func (s *Syncer) Statuses(ctx context.Context, userID int64) ([]Status, error) {
 		if i := slices.IndexFunc(accounts, func(a store.StoreAccount) bool { return a.Service == service }); i >= 0 {
 			a := accounts[i]
 			st.Account, st.Name, st.Synced, st.StoreCounts = a.Connected, a.Name, a.Synced, counts[service]
-			st.CanWish, st.Wishlist = a.Connected && s.CanWish(service), a.Wishlist
 			if st.State, err = s.state(ctx, userID, a); err != nil {
 				return nil, err
 			}
+			st.CanWish, st.Wishlist = a.Connected && s.CanWish(service), a.Wishlist
+			st.NoWishlist = st.CanWish && a.Unwished && st.State == OK
 		}
 		out = append(out, st)
 	}

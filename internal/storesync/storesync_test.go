@@ -809,6 +809,9 @@ func TestWishlist(t *testing.T) {
 	w.gog.renews = "two"
 	w.ok(w.SetWishlist(ctx, w.u, "gog", true))
 	w.state("turned on", Syncing)
+	if w.status("gog").NoWishlist {
+		t.Error("said to be missing before it's read")
+	}
 	w.run()
 	w.clock = w.clock.Add(time.Minute)
 	w.run() // the covers
@@ -863,11 +866,12 @@ func TestWishlistFails(t *testing.T) {
 	w.ok(w.SetWishlist(ctx, w.u, "gog", true))
 	w.run()
 	for _, err := range []error{errors.New("no route"), ErrSignedOut, ErrPrivate} {
+		w.clock = w.clock.Add(time.Minute)
 		w.log.Reset()
 		w.gog.games, w.gog.wishes, w.gog.wishErr = append(w.gog.games, Game{ID: fmt.Sprint(len(w.gog.games)), Name: "Kite"}), nil, err
 		w.ok(w.SyncNow(ctx, w.u, "gog"))
 		w.run()
-		if st := w.status("gog"); st.State != OK || st.Games != len(w.gog.games) || len(w.wishlist().Offered) != 1 || !strings.Contains(w.log.String(), "wishlist not read") {
+		if st := w.status("gog"); st.State != OK || !st.NoWishlist || st.Games != len(w.gog.games) || len(w.wishlist().Offered) != 1 || !strings.Contains(w.log.String(), "wishlist not read") {
 			t.Errorf("%v: %+v, %+v, logged %s", err, st, w.wishlist(), w.log)
 		}
 	}
@@ -877,7 +881,7 @@ func TestWishlistFails(t *testing.T) {
 	w.gog.wishErr, w.gog.renewsW = nil, "two"
 	w.ok(w.SyncNow(ctx, w.u, "gog"))
 	w.run()
-	if w.secret() != "two" || len(w.wishlist().Offered) != 0 {
+	if w.secret() != "two" || len(w.wishlist().Offered) != 0 || w.status("gog").NoWishlist {
 		t.Errorf("secret %q, %+v", w.secret(), w.wishlist())
 	}
 	// Turned off while it's read, nothing is saved, nor is it a problem.
