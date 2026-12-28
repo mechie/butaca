@@ -148,6 +148,9 @@ type QueuedMatch struct {
 	Anime bool // an anime show or film (the Keep hints say so)
 }
 
+// matchAnimeSQL is QueuedMatch.Anime of match m and its work w.
+const matchAnimeSQL = `w.type IN ('show', 'movie') AND coalesce(m.hints ->> '$.anime', 0) = 1`
+
 // importedWorks are the user's imported custom works that matching
 // covers. Arguments: the user ID, the types (a JSON array).
 const importedWorks = `
@@ -203,9 +206,34 @@ func pendingMatches(ctx context.Context, q querier, userID int64) ([]QueuedMatch
 	return queryList(ctx, q, func(r scanner) (QueuedMatch, error) {
 		var q QueuedMatch
 		return q, r.Scan(&q.ID, &q.Anime)
-	}, `SELECT m.id, w.type IN ('show', 'movie') AND coalesce(m.hints ->> '$.anime', 0) = 1
+	}, `SELECT m.id, `+matchAnimeSQL+`
 		FROM matches m JOIN works w ON w.id = m.work_id
 		WHERE m.user_id = ? AND m.status = 'pending' ORDER BY m.id`, userID)
+}
+
+// StuckMatch is a pending match that no job is left for.
+type StuckMatch struct {
+	QueuedMatch
+	UserID int64
+	GaveUp string // why its job gave up; "": none did
+}
+
+// StuckMatches returns every user's pending matches that no waiting job
+// names, by its payload's match_id or match_ids.
+func (s *Shared) StuckMatches(ctx context.Context) ([]StuckMatch, error) {
+	return queryList(ctx, s.q(ctx), func(r scanner) (StuckMatch, error) {
+		var m StuckMatch
+		return m, r.Scan(&m.UserID, &m.ID, &m.Anime, &m.GaveUp)
+	}, `-- Without the casts, SQLite can't index named, and reads all of it for each match.
+		WITH named AS MATERIALIZED (
+			SELECT j.id, j.done_at, j.failed, j.last_error, CAST(j.payload ->> '$.match_id' AS INTEGER) AS match_id FROM jobs j
+				WHERE json_type(j.payload, '$.match_id') = 'integer'
+			UNION ALL SELECT j.id, j.done_at, j.failed, j.last_error, CAST(i.value AS INTEGER) FROM jobs j, json_each(j.payload, '$.match_ids') i)
+		SELECT m.user_id, m.id, `+matchAnimeSQL+`,
+			coalesce((SELECT coalesce(n.last_error, 'gave up') FROM named n WHERE n.match_id = m.id AND n.failed AND n.done_at >= m.updated_at ORDER BY n.id DESC LIMIT 1), '')
+		FROM matches m JOIN works w ON w.id = m.work_id
+		WHERE m.status = 'pending' AND m.id NOT IN (SELECT match_id FROM named WHERE done_at IS NULL)
+		ORDER BY m.user_id, m.id`)
 }
 
 // Match returns one of the user's match rows.

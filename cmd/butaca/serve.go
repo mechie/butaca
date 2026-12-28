@@ -354,8 +354,9 @@ func syncStores(ctx context.Context, s *storesync.Syncer, log *slog.Logger) {
 
 // maintain runs the daily chores, at startup and every day after: the
 // query planner's statistics are refreshed, expired provider responses
-// and old jobs go, and works nearing their
-// provider's age limit are queued for a refresh.
+// and old jobs go, works nearing their provider's age limit are queued
+// for a refresh, and imported titles left waiting for a match are looked
+// for.
 func maintain(ctx context.Context, d *sql.DB, queue *jobs.Queue, r *refresh.Refresher, log *slog.Logger) {
 	cache := &provider.Cache{DB: d}
 	t := time.NewTicker(24 * time.Hour)
@@ -374,6 +375,9 @@ func maintain(ctx context.Context, d *sql.DB, queue *jobs.Queue, r *refresh.Refr
 		}
 		if err := r.Schedule(ctx); err != nil && ctx.Err() == nil {
 			log.Error("scheduling refreshes", "err", err)
+		}
+		if err := match.QueueStuck(ctx, queue); err != nil && ctx.Err() == nil {
+			log.Error("queueing a look for matches left waiting", "err", err)
 		}
 		if _, err := oauth.Prune(ctx, d, time.Now()); err != nil && ctx.Err() == nil {
 			log.Warn("pruning OAuth codes and tokens", "err", err)

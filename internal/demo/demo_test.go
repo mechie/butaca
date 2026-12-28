@@ -393,7 +393,9 @@ var features = []struct{ name, query string }{
 	// Imports, matching, Steam.
 	{"history from the Keep import", `SELECT count(*) FROM library_entries WHERE source_ref LIKE 'keep:work:%'`},
 	{"an AntennaPod import", `SELECT count(*) FROM library_entries WHERE source_ref LIKE 'antennapod:%'`},
-	{"a match pending", `SELECT count(*) FROM matches WHERE status = 'pending'`},
+	{"a match pending, its job still to run", `SELECT count(*) FROM matches m JOIN jobs j ON j.payload ->> '$.match_id' = m.id AND j.done_at IS NULL WHERE m.status = 'pending'`},
+	{"no match pending without a job", `SELECT count(*) = 0 FROM matches m WHERE m.status = 'pending'
+		AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.payload ->> '$.match_id' = m.id AND j.done_at IS NULL)`},
 	{"matches in review", `SELECT count(*) - 1 FROM matches WHERE status = 'review'`},
 	{"a match accepted by the job", `SELECT count(*) FROM matches WHERE status = 'accepted' AND decided_by = 'auto'`},
 	{"a match accepted by the user", `SELECT count(*) FROM matches WHERE status = 'accepted' AND decided_by = 'user'`},
