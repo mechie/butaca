@@ -3,6 +3,7 @@ package storesync
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db/dbtest"
+	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/provider/igdb"
 	"github.com/mechie/butaca/internal/store"
@@ -102,6 +104,29 @@ func (f *fakeAccount) Games(ctx context.Context, secret string, renewed func(str
 	return f.games, f.err
 }
 
+// fakeWisher is a fakeAccount with a wishlist.
+type fakeWisher struct {
+	fakeAccount
+	wishes  []Wish
+	wishErr error
+	renewsW string // as renews, for the wishlist
+	wished  []string
+	between func() // while the store lists it
+}
+
+func (f *fakeWisher) Wishes(_ context.Context, secret string, renewed func(string) error) ([]Wish, error) {
+	f.wished = append(f.wished, secret)
+	if f.between != nil {
+		f.between()
+	}
+	if f.renewsW != "" {
+		if err := renewed(f.renewsW); err != nil {
+			return nil, err
+		}
+	}
+	return f.wishes, f.wishErr
+}
+
 type fakeFile struct{}
 
 func (fakeFile) Service() string { return "battlenet" }
@@ -137,26 +162,27 @@ func (f *fakeIGDB) GamesByTitle(_ context.Context, titles []string, source int) 
 	return f.byTitle, f.err
 }
 
-func (f *fakeIGDB) Covers(_ context.Context, ids []int64) (map[int64]igdb.StoreGame, error) {
+func (f *fakeIGDB) GamesByID(_ context.Context, ids []int64) (map[int64]igdb.StoreGame, error) {
 	f.asked = append(f.asked, fmt.Sprint("covers ", ids))
-	return map[int64]igdb.StoreGame{7100: {ID: 7100, CoverURL: imageBase + "good.jpg"}}, f.err
+	return map[int64]igdb.StoreGame{7100: {ID: 7100, CoverURL: imageBase + "good.jpg", Release: "2027", Quarter: 3}}, f.err
 }
 
 type world struct {
 	*Syncer
-	t         *testing.T
-	gog, itch *fakeAccount
-	igdb      *fakeIGDB
-	runner    *jobs.Runner
-	log       *bytes.Buffer
-	u         int64
-	clock     time.Time
+	t      *testing.T
+	gog    *fakeWisher
+	itch   *fakeAccount
+	igdb   *fakeIGDB
+	runner *jobs.Runner
+	log    *bytes.Buffer
+	u      int64
+	clock  time.Time
 }
 
 func setup(t *testing.T) *world {
 	t.Helper()
 	d := dbtest.Migrated(t)
-	w := &world{t: t, gog: &fakeAccount{service: "gog"}, itch: &fakeAccount{service: "itch"}, igdb: &fakeIGDB{}, log: &bytes.Buffer{},
+	w := &world{t: t, gog: &fakeWisher{fakeAccount: fakeAccount{service: "gog"}}, itch: &fakeAccount{service: "itch"}, igdb: &fakeIGDB{}, log: &bytes.Buffer{},
 		clock: time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC)}
 	now := func() time.Time { return w.clock }
 	log := slog.New(slog.NewTextHandler(w.log, nil))
@@ -749,4 +775,163 @@ func TestUsers(t *testing.T) {
 	}
 	w.ok(w.Disconnect(ctx, other, "gog"))
 	w.state("the other left", OK)
+}
+
+func (w *world) wishlist() store.Wishlist {
+	w.t.Helper()
+	l, err := w.Store.Wishlist(w.t.Context(), w.u, fuzzy.DayOf(w.clock), time.UTC)
+	w.ok(err)
+	return l
+}
+
+func TestWishlist(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	ctx := t.Context()
+	if !w.CanWish("gog") || w.CanWish("itch") || w.CanWish("battlenet") {
+		t.Error("only GOG has a wishlist here")
+	}
+	if err := w.SetWishlist(ctx, w.u, "itch", true); err != ErrService {
+		t.Errorf("itch.io's: %v", err)
+	}
+	if err := w.SetWishlist(ctx, w.u, "gog", true); err != store.ErrNotFound {
+		t.Errorf("with no account: %v", err)
+	}
+	w.gog.wishes = []Wish{{ID: "1", Name: "Fog Lamp", IGDBUIDs: []string{"u1"}, Added: w.clock.Add(-time.Hour)}, {ID: "2", Name: "Kite Season", Coming: true, CoverURL: imageBase + "good.jpg"}, {ID: "3", Name: "Dune Post", Coming: true}}
+	w.igdb.byUID = map[string]igdb.StoreGame{"u1": {ID: 7001, CoverURL: imageBase + "good.jpg"}}
+	w.igdb.byTitle = map[string]igdb.StoreGame{"Dune Post": {ID: 7100, CoverURL: imageBase + "good.jpg", Release: "2027", Quarter: 2}}
+	w.ok(w.Connect(ctx, w.u, "gog", "alex:one"))
+	w.run()
+	if st := w.status("gog"); len(w.gog.wished) != 0 || !st.CanWish || st.Wishlist {
+		t.Errorf("off: read %d times, %+v", len(w.gog.wished), st)
+	}
+
+	// Turned on, it's read at once, with the secret as the games left it.
+	w.gog.renews = "two"
+	w.ok(w.SetWishlist(ctx, w.u, "gog", true))
+	w.state("turned on", Syncing)
+	if w.status("gog").NoWishlist {
+		t.Error("said to be missing before it's read")
+	}
+	w.run()
+	left := func() int {
+		todo, err := w.Store.StoreCoversToFetch(ctx, w.u)
+		w.ok(err)
+		return len(todo)
+	}
+	before := left()
+	none, err := json.Marshal(coverJob{UserID: w.u, Game: 999, Wish: true})
+	w.ok(err)
+	w.ok(w.cover(ctx, none))
+	if n := left(); n != before || n == 0 {
+		t.Errorf("a cover no longer needed fetched another's: %d left of %d", n, before)
+	}
+	w.clock = w.clock.Add(time.Minute)
+	w.run() // the covers
+	if !slices.Equal(w.gog.wished, []string{"two"}) || !w.status("gog").Wishlist {
+		t.Errorf("read with %q, %+v", w.gog.wished, w.status("gog"))
+	}
+	if want := []string{"5: u1", "titles at 5: Dune Post,Kite Season"}; !slices.Equal(w.igdb.asked, want) {
+		t.Errorf("asked %q, want %q", w.igdb.asked, want)
+	}
+	l := w.wishlist()
+	if len(l.Offered) != 1 || len(l.Coming) != 2 {
+		t.Fatalf("wishlist %+v", l)
+	}
+	if g := l.Offered[0]; g.Name != "Fog Lamp" || g.IGDBID != 7001 || g.Cover == "" || !g.Added.Equal(w.clock.Add(-61*time.Minute)) {
+		t.Errorf("out: %+v", g)
+	}
+	if g := l.Coming[0]; g.Name != "Dune Post" || g.Release != "2027" || g.Quarter != 2 || g.Cover == "" {
+		t.Errorf("coming: %+v", g)
+	}
+	if g := l.Coming[1]; g.Name != "Kite Season" || g.Release != "" || g.Cover == "" {
+		t.Errorf("coming, unknown to IGDB: %+v", g)
+	}
+
+	// The next day IGDB is asked again about what isn't out.
+	w.igdb.asked, w.gog.renews = nil, ""
+	w.clock = w.clock.Add(staleAfter + time.Second)
+	w.ok(w.Schedule(ctx))
+	w.clock = w.clock.Add(spread)
+	w.run()
+	if want := []string{"covers [7100]", "titles at 5: Kite Season"}; !slices.Equal(w.igdb.asked, want) {
+		t.Errorf("asked %q the next day, want %q", w.igdb.asked, want)
+	}
+	if l := w.wishlist(); l.Coming[0].Quarter != 3 {
+		t.Errorf("put off: %+v", l.Coming)
+	}
+
+	w.ok(w.SetWishlist(ctx, w.u, "gog", false))
+	w.state("turned off", OK)
+	if l := w.wishlist(); len(l.Offered)+len(l.Coming) != 0 {
+		t.Errorf("off: %+v", l)
+	}
+}
+
+// The library is kept whatever becomes of the wishlist, and the wishlist
+// as it was.
+func TestWishlistFails(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	ctx := t.Context()
+	w.gog.wishes = []Wish{{ID: "1", Name: "Fog Lamp"}}
+	w.ok(w.Connect(ctx, w.u, "gog", "alex:one"))
+	w.ok(w.SetWishlist(ctx, w.u, "gog", true))
+	w.run()
+	for _, err := range []error{errors.New("no route"), ErrSignedOut, ErrPrivate} {
+		w.clock = w.clock.Add(time.Minute)
+		w.log.Reset()
+		w.gog.games, w.gog.wishes, w.gog.wishErr = append(w.gog.games, Game{ID: fmt.Sprint(len(w.gog.games)), Name: "Kite"}), nil, err
+		w.ok(w.SyncNow(ctx, w.u, "gog"))
+		w.run()
+		if st := w.status("gog"); st.State != OK || !st.NoWishlist || st.Games != len(w.gog.games) || len(w.wishlist().Offered) != 1 || !strings.Contains(w.log.String(), "wishlist not read") {
+			t.Errorf("%v: %+v, %+v, logged %s", err, st, w.wishlist(), w.log)
+		}
+	}
+
+	// A secret replaced for the wishlist is kept, and what it read too.
+	w.clock = w.clock.Add(time.Minute)
+	w.gog.wishErr, w.gog.renewsW = nil, "two"
+	w.ok(w.SyncNow(ctx, w.u, "gog"))
+	w.run()
+	if w.secret() != "two" || len(w.wishlist().Offered) != 0 || w.status("gog").NoWishlist {
+		t.Errorf("secret %q, %+v", w.secret(), w.wishlist())
+	}
+	// Turned off while it's read, nothing is saved, nor is it a problem.
+	w.log.Reset()
+	w.gog.wishes, w.gog.renewsW = []Wish{{ID: "1", Name: "Fog Lamp"}}, ""
+	w.gog.between = func() { w.ok(w.Store.SetStoreWishlist(ctx, w.u, "gog", false)) }
+	w.ok(w.SyncNow(ctx, w.u, "gog"))
+	w.run()
+	w.ok(w.Store.SetStoreWishlist(ctx, w.u, "gog", true))
+	if len(w.wishlist().Offered) != 0 || strings.Contains(w.log.String(), "wishlist") {
+		t.Errorf("turned off meanwhile: %+v, logged %s", w.wishlist(), w.log)
+	}
+}
+
+// A long wishlist takes several jobs, as a library does.
+func TestLongWishlist(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	ctx := t.Context()
+	for i := range matchBatch + 1 {
+		w.gog.wishes = append(w.gog.wishes, Wish{ID: fmt.Sprint(i), Name: fmt.Sprint("Game ", i)})
+	}
+	w.ok(w.Connect(ctx, w.u, "gog", "alex:one"))
+	w.ok(w.SetWishlist(ctx, w.u, "gog", true))
+	w.run()
+	if len(w.igdb.asked) != 2 {
+		t.Errorf("asked %q", w.igdb.asked)
+	}
+	// Just asked about, none is to be again.
+	w.ok(w.Schedule(ctx))
+	var queued int
+	w.ok(w.Queue.DB.QueryRowContext(ctx, `SELECT count(*) FROM jobs WHERE kind = ? AND done_at IS NULL`, KindMatch).Scan(&queued))
+	if queued != 0 {
+		t.Error("to be asked about again at once")
+	}
+	w.ok(w.Connect(ctx, w.u, "itch", "alex:one"))
+	if st := w.status("itch"); !st.Account || st.CanWish {
+		t.Errorf("itch.io's, connected: %+v", st)
+	}
 }

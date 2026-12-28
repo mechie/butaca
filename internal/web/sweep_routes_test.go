@@ -105,6 +105,7 @@ const (
 	ranked     = `SELECT r.year, w.type, r.entry_id AS id FROM year_ranks r JOIN library_entries e ON e.id = r.entry_id JOIN works w ON w.id = e.work_id WHERE r.user_id = ?1 ORDER BY r.year DESC, r.rank LIMIT 1`
 	storeGame  = `SELECT id FROM store_games WHERE user_id = ?1 AND service = 'gog' AND name = 'Vesper Rail'`
 	steamApp   = `SELECT app_id AS app FROM steam_games WHERE user_id = ?1 AND ignored_at IS NULL AND matched_at IS NULL ORDER BY app_id LIMIT 1`
+	storeWish  = `SELECT id FROM store_wishes WHERE user_id = ?1 AND name = 'Tallow Street'`
 	steamWish  = `SELECT app_id AS app FROM steam_wishlist WHERE user_id = ?1 AND igdb_id IS NULL AND name <> '' AND skipped_at IS NULL ORDER BY app_id LIMIT 1`
 	playPaused = `SELECT p.entry_id AS id, p.id AS pass FROM passes p JOIN library_entries e ON e.id = p.entry_id JOIN works w ON w.id = e.work_id
 		JOIN steam_playtime t ON t.app_id = w.external_ids ->> '$.steam' AND t.state = 'waiting' WHERE e.user_id = ?1 AND t.user_id = ?1 AND p.status = 'paused' LIMIT 1`
@@ -259,6 +260,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /settings/stores/{service}/sign-in", ids: `SELECT 'itch' AS service WHERE ?1`, want: http.StatusSeeOther},
 	{pattern: "GET /settings/stores/{service}/callback", ids: `SELECT 'itch' AS service WHERE ?1`, form: "code=abc&state=a.1.b", want: http.StatusBadRequest},
 	{pattern: "POST /settings/stores/{service}/sync", ids: `SELECT 'gog' AS service WHERE ?1`},
+	{pattern: "POST /settings/stores/{service}/wishlist", ids: `SELECT 'gog' AS service WHERE ?1`, form: "wishlist=1"},
 	{pattern: "POST /settings/stores/{service}/disconnect", ids: `SELECT 'gog' AS service WHERE ?1`},
 	{pattern: "GET /settings/connections/{id}", ids: writeGrant},
 	{pattern: "POST /settings/connections/{id}/revoke", ids: grant},
@@ -290,6 +292,9 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /inbox/steam/{app}/ignore", ids: steamApp, form: "ignore=1&show=played&q=a&n=60"},
 	{pattern: "POST /inbox/wishlist/{app}/track", ids: steamWish, form: "then=backlog&show=wishlist&q=a&n=60"},
 	{pattern: "POST /inbox/wishlist/{app}/skip", ids: steamWish, form: "show=wishlist&q=a&n=60"},
+
+	{pattern: "POST /inbox/wishlist/games/{id}/track", ids: storeWish, form: "then=backlog&show=wishlist&q=a&n=60"},
+	{pattern: "POST /inbox/wishlist/games/{id}/skip", ids: storeWish, form: "show=wishlist&q=a&n=60"},
 
 	{pattern: "GET /export/{format}", ids: `SELECT 'json' AS format WHERE ?1`, leaks: "the export is the user's rows, keys and all"},
 

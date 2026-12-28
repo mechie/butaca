@@ -26,6 +26,8 @@ type fakeAccount struct {
 	service string
 	err     error // what connecting or reading it ends with
 	games   []storesync.Game
+	wishes  []storesync.Wish
+	wishErr error
 }
 
 func (f *fakeAccount) Service() string { return f.service }
@@ -42,6 +44,13 @@ func (f *fakeAccount) Connect(_ context.Context, input string) (storesync.Creden
 
 func (f *fakeAccount) Games(context.Context, string, func(string) error) ([]storesync.Game, error) {
 	return f.games, f.err
+}
+
+// fakeWisher is a fakeAccount whose wishlist can be read.
+type fakeWisher struct{ *fakeAccount }
+
+func (f fakeWisher) Wishes(context.Context, string, func(string) error) ([]storesync.Wish, error) {
+	return f.wishes, f.wishErr
 }
 
 // fakeFile reads a game per line.
@@ -73,7 +82,7 @@ func newStoresClient(t *testing.T, opts ...func(*Config)) (c *client, gog, epic 
 	epic = &fakeAccount{service: "epic", games: []storesync.Game{{ID: "a", Name: "Vesper Rail"}, {ID: "b", Name: "Copper Canyon"}}}
 	c = newApp(t, dbtest.Migrated(t), append(opts, withSources(fakeGames{}), func(cfg *Config) {
 		cfg.Stores = &storesync.Syncer{Store: &store.Store{DB: cfg.DB}, Shared: &store.Shared{DB: cfg.DB}, Queue: &jobs.Queue{DB: cfg.DB},
-			Accounts: []storesync.Account{gog, epic}, Files: []storesync.File{fakeFile{}}, Log: cfg.Log, Now: cfg.Now}
+			Accounts: []storesync.Account{fakeWisher{gog}, epic}, Files: []storesync.File{fakeFile{}}, Log: cfg.Log, Now: cfg.Now}
 		r = &jobs.Runner{Queue: cfg.Stores.Queue, Handlers: cfg.Stores.Handlers(), Log: cfg.Log}
 	})...)
 	return c, gog, epic, r

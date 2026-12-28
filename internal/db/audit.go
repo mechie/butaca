@@ -83,6 +83,7 @@ var unaudited = map[string]bool{
 	"steam_unlocks":      true, // mirror of what each user unlocked, as Steam has it
 	"store_accounts":     true, // sign-ins at stores; may hold secrets
 	"store_games":        true, // mirror of the libraries at other stores, rewritten by each sync
+	"store_wishes":       true, // mirror of the wishlists there, rewritten by each sync
 	"store_game_moves":   true, // what undoing an entry's change of work puts back
 	"work_store_ids":     true, // derived from works' external_ids by triggers
 	"matches":            true, // import matching queue: provider candidates; accepting logs on works and entries

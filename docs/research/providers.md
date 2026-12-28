@@ -188,7 +188,8 @@ links, no API use. Beyond that:
   the numerals as written (`baldurs-gate-iii`), so both are asked for; of
   same-named games all but one end in `--1`, `--2`… (past 20 for common
   words). A run asks about 500 games (some 14 requests); one IGDB didn't
-  know is asked about again after a month. `/game_types` lists the
+  know is asked about again after a month, and a wishlist game that isn't
+  out every day, for its date. `/game_types` lists the
   `game_type`s: 0 main, 1 DLC, 2 expansion, 3 bundle, 4 standalone
   expansion, 5 mod, 6 episode, 7 season, 8 remake, 9 remaster, 10 expanded
   game, 11 port, 12 fork, 13 pack, 14 update. A port's `parent_game` is the

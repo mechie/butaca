@@ -32,33 +32,50 @@ func (s *Syncer) match(ctx context.Context, payload json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	if len(games) > 0 {
-		found, err := s.lookup(provider.Fresh(ctx), games)
-		if err != nil {
-			return fmt.Errorf("matching %d games: %w", len(games), err)
-		}
-		matches := make([]store.StoreMatch, len(games))
-		n := 0
-		for i, g := range games {
-			m := found[g.ID]
-			matches[i] = store.StoreMatch{Asked: g, Game: m.ID, CoverURL: m.CoverURL}
-			if m.ID != 0 {
-				n++
-			}
-		}
-		if err := s.Store.SetStoreMatches(ctx, j.UserID, matches, now); err != nil {
-			return err
-		}
-		s.Log.Info("store games matched", "user", j.UserID, "asked", len(games), "matched", n)
+	if err := s.ask(ctx, j.UserID, games, now, s.Store.SetStoreMatches); err != nil {
+		return err
 	}
-	if len(games) == matchBatch {
+	wishes, err := s.Store.StoreWishesToAsk(ctx, j.UserID, now.Add(-recheck), now.Add(-daily), matchBatch)
+	if err != nil {
+		return err
+	}
+	if err := s.ask(ctx, j.UserID, wishes, now, s.Store.SetStoreWishMatches); err != nil {
+		return err
+	}
+	if len(games) == matchBatch || len(wishes) == matchBatch {
 		return s.Queue.EnqueueNow(ctx, KindMatch, userKey(j.UserID), j)
 	}
 	return s.queueCovers(ctx, j.UserID)
 }
 
-// lookup finds the games at IGDB, by row: known ones by ID, for their
-// cover, the others by the store's IDs and those left by title.
+// ask asks IGDB about games and saves its answers.
+func (s *Syncer) ask(ctx context.Context, userID int64, games []store.StoreUnmatched, now time.Time,
+	save func(ctx context.Context, userID int64, matches []store.StoreMatch, at time.Time) error) error {
+	if len(games) == 0 {
+		return nil
+	}
+	found, err := s.lookup(provider.Fresh(ctx), games)
+	if err != nil {
+		return fmt.Errorf("matching %d games: %w", len(games), err)
+	}
+	matches := make([]store.StoreMatch, len(games))
+	n := 0
+	for i, g := range games {
+		m := found[g.ID]
+		matches[i] = store.StoreMatch{Asked: g, Game: m.ID, CoverURL: m.CoverURL, Release: m.Release, Quarter: m.Quarter}
+		if m.ID != 0 {
+			n++
+		}
+	}
+	if err := save(ctx, userID, matches, now); err != nil {
+		return err
+	}
+	s.Log.Info("store games matched", "user", userID, "asked", len(games), "matched", n)
+	return nil
+}
+
+// lookup finds the games at IGDB, by row: known ones by ID, for what
+// may have changed, the others by the store's IDs and those left by title.
 func (s *Syncer) lookup(ctx context.Context, games []store.StoreUnmatched) (map[int64]igdb.StoreGame, error) {
 	out := map[int64]igdb.StoreGame{}
 	var known []int64
@@ -71,13 +88,13 @@ func (s *Syncer) lookup(ctx context.Context, games []store.StoreUnmatched) (map[
 		}
 	}
 	if len(known) > 0 {
-		covers, err := s.IGDB.Covers(ctx, unique(known))
+		byID, err := s.IGDB.GamesByID(ctx, unique(known))
 		if err != nil {
 			return nil, err
 		}
 		for _, g := range games {
 			if g.IGDBID != 0 {
-				out[g.ID] = igdb.StoreGame{ID: g.IGDBID, CoverURL: covers[g.IGDBID].CoverURL}
+				out[g.ID] = byID[g.IGDBID]
 			}
 		}
 	}
@@ -128,6 +145,7 @@ func unique[T int64 | string](list []T) []T {
 type coverJob struct {
 	UserID int64 `json:"user_id"`
 	Game   int64 `json:"game"` // its row
+	Wish   bool  `json:"wish,omitempty"`
 }
 
 // queueCovers queues a download for each of the user's games whose cover
@@ -142,8 +160,12 @@ func (s *Syncer) queueCovers(ctx context.Context, userID int64) error {
 		return err
 	}
 	for i, c := range todo {
-		k := userKey(userID) + ":game:" + strconv.FormatInt(c.ID, 10)
-		if err := s.Queue.Enqueue(ctx, KindCover, k, coverJob{userID, c.ID}, s.now().Add(time.Duration(i)*coverEvery)); err != nil {
+		kind := ":game:"
+		if c.Wish {
+			kind = ":wish:"
+		}
+		k := userKey(userID) + kind + strconv.FormatInt(c.ID, 10)
+		if err := s.Queue.Enqueue(ctx, KindCover, k, coverJob{userID, c.ID, c.Wish}, s.now().Add(time.Duration(i)*coverEvery)); err != nil {
 			return err
 		}
 	}
@@ -164,7 +186,7 @@ func (s *Syncer) cover(ctx context.Context, payload json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	i := slices.IndexFunc(todo, func(c store.StoreCover) bool { return c.ID == j.Game })
+	i := slices.IndexFunc(todo, func(c store.StoreCover) bool { return c.ID == j.Game && c.Wish == j.Wish })
 	if i < 0 {
 		return nil
 	}

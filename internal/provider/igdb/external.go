@@ -36,10 +36,19 @@ type SteamGame struct {
 	CoverURL string
 }
 
-// StoreGame is the IGDB game a store's is. CoverURL is "" if IGDB has none.
+// StoreGame is the IGDB game a store's is, as SteamGame has it.
 type StoreGame struct {
 	ID       int64
 	CoverURL string
+	Release  fuzzy.Date
+	Quarter  int
+}
+
+// storeFields are the fields of a game or, with a prefix, of one it names
+// that a StoreGame is made of.
+func storeFields(prefix string) string {
+	fields := []string{"cover.image_id", "first_release_date", "release_dates.date", "release_dates.date_format", "release_dates.platform", "release_dates.status"}
+	return prefix + strings.Join(fields, ","+prefix)
 }
 
 // SteamGames maps Steam app IDs to IGDB games, with their covers, 500 per
@@ -71,7 +80,7 @@ func (s *Source) SteamGames(ctx context.Context, appIDs []int64) (map[int64]Stea
 // from the result.
 func (s *Source) StoreGames(ctx context.Context, source int, uids []string) (map[string]StoreGame, error) {
 	found := map[string][]StoreGame{}
-	err := s.external(ctx, source, uids, storeBatch, "game.id,game.cover.image_id,game.version_parent.id,game.version_parent.cover.image_id",
+	err := s.external(ctx, source, uids, storeBatch, "game.id,"+storeFields("game.")+",game.version_parent.id,"+storeFields("game.version_parent."),
 		func(uid string, g game) { found[uid] = append(found[uid], g.base()) })
 	return onlyOne(found), err
 }
@@ -106,8 +115,8 @@ func (s *Source) external(ctx context.Context, source int, uids []string, batch 
 	return nil
 }
 
-// Covers returns IGDB games by ID, with their covers, 500 per request.
-func (s *Source) Covers(ctx context.Context, ids []int64) (map[int64]StoreGame, error) {
+// GamesByID returns IGDB games, 500 per request.
+func (s *Source) GamesByID(ctx context.Context, ids []int64) (map[int64]StoreGame, error) {
 	out := map[int64]StoreGame{}
 	for chunk := range slices.Chunk(ids, pageSize) {
 		list := make([]string, len(chunk))
@@ -115,12 +124,12 @@ func (s *Source) Covers(ctx context.Context, ids []int64) (map[int64]StoreGame, 
 			list[i] = strconv.FormatInt(id, 10)
 		}
 		var games []game
-		q := fmt.Sprintf("fields cover.image_id; where id = (%s); limit %d;", strings.Join(list, ","), pageSize)
+		q := fmt.Sprintf("fields %s; where id = (%s); limit %d;", storeFields(""), strings.Join(list, ","), pageSize)
 		if _, err := s.query(ctx, "games", q, fetchTTL, &games); err != nil {
 			return out, err
 		}
 		for _, g := range games {
-			out[g.ID] = StoreGame{ID: g.ID, CoverURL: g.coverURL()}
+			out[g.ID] = g.store()
 		}
 	}
 	return out, nil
@@ -182,8 +191,8 @@ func (s *Source) GamesByTitle(ctx context.Context, names []string, source int) (
 			continue
 		}
 		var rows []row
-		q := fmt.Sprintf("fields name,game_type,platforms,parent_game,cover.image_id,version_parent.id,version_parent.cover.image_id,external_games.external_game_source; where slug = (%s) | %s; limit %d;",
-			quoted(slugs), strings.Join(where, " | "), pageSize)
+		q := fmt.Sprintf("fields name,game_type,platforms,parent_game,%s,version_parent.id,%s,external_games.external_game_source; where slug = (%s) | %s; limit %d;",
+			storeFields(""), storeFields("version_parent."), quoted(slugs), strings.Join(where, " | "), pageSize)
 		if _, err := s.query(ctx, "games", q, fetchTTL, &rows); err != nil {
 			return nil, err
 		}
@@ -223,9 +232,15 @@ var marks = strings.NewReplacer("™", "", "®", "", "©", "")
 // base is the game or, for an edition, the one it's an edition of.
 func (g game) base() StoreGame {
 	if g.VersionParent != nil {
-		return StoreGame{ID: g.VersionParent.ID, CoverURL: g.VersionParent.coverURL()}
+		return g.VersionParent.store()
 	}
-	return StoreGame{ID: g.ID, CoverURL: g.coverURL()}
+	return g.store()
+}
+
+func (g game) store() StoreGame {
+	out := StoreGame{ID: g.ID, CoverURL: g.coverURL()}
+	out.Release, out.Quarter = g.pcReleaseDate()
+	return out
 }
 
 // onlyOne leaves out what may be several games.

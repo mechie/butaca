@@ -63,6 +63,11 @@
     {{with $d.Status.Untracked}}<a href="{{$d.Inbox}}">{{t "stores.untracked" .}}</a>{{end}}
   </div>
   {{else if $d.Counted}}<p class="muted">{{tn "steam.count" $d.Status.Games}}</p>{{end}}
+  {{if $d.Status.CanWish}}<form method="post" action="/settings/stores/{{$d.Service}}/wishlist" class="stack" data-autosave>
+    <label class="check"><input type="checkbox" name="wishlist" value="1"{{if $d.Status.Wishlist}} checked{{end}}> {{t "wish.setting"}}</label>
+    <button data-save>{{t "action.save"}}</button>
+  </form>{{end}}
+  {{with $d.NoWishlist}}<p class="error">{{.}}</p>{{end}}
 </div>
 {{end}}
 

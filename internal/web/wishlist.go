@@ -11,7 +11,7 @@ import (
 	"github.com/mechie/butaca/internal/store"
 )
 
-// inboxWishlist is the Steam tab with the wishlist games that are out.
+// inboxWishlist is the games tab with the wishlist games that are out.
 const inboxWishlist = "wishlist"
 
 // wishRow is a wishlist game in the inbox.
@@ -45,6 +45,20 @@ func searchWishes(games []store.WishlistGame, query string) []store.WishlistGame
 	return slices.DeleteFunc(slices.Clone(games), func(g store.WishlistGame) bool { return !nameHolds(g.Name, query) })
 }
 
+// storeWishlistSave is steamWishlistSave for an account at another store.
+func (s *server) storeWishlistSave(w http.ResponseWriter, r *http.Request) {
+	service := r.PathValue("service")
+	if s.Stores == nil || !s.Stores.CanWish(service) {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.Stores.SetWishlist(r.Context(), userID(r), service, r.PostForm.Get("wishlist") == "1"); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	seeOther(w, r, storeURL(service))
+}
+
 // steamWishlistSave turns reading the Steam wishlist on or off, and reads
 // it at once.
 func (s *server) steamWishlistSave(w http.ResponseWriter, r *http.Request) {
@@ -68,14 +82,14 @@ func (s *server) steamWishlistSave(w http.ResponseWriter, r *http.Request) {
 // wishTrack adds a wishlist game to the library, as gameTrack does an
 // owned one.
 func (s *server) wishTrack(w http.ResponseWriter, r *http.Request) {
-	app, ok := pathInt(r, "app")
+	id, app, ok := s.gameIDs(r)
 	then := r.PostForm.Get("then")
 	if !ok || !slices.Contains([]string{afterStart, afterDone, afterBacklog}, then) {
 		s.notFound(w, r)
 		return
 	}
 	ctx, u := r.Context(), userID(r)
-	g, err := s.store.SteamWish(ctx, u, app)
+	g, err := s.store.Wish(ctx, u, id, app)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -83,13 +97,16 @@ func (s *server) wishTrack(w http.ResponseWriter, r *http.Request) {
 	backlog := then == afterBacklog
 	entryID := g.EntryID
 	if entryID == 0 {
-		if entryID, ok = s.addGame(w, r, g.IGDBID, g.CoverURL, store.NewEntry{Title: g.Name, ReleaseDate: g.Release, Backlog: backlog,
-			ExternalIDs: map[string]any{store.ServiceSteam: strconv.FormatInt(app, 10)}}); !ok {
+		if entryID, ok = s.addGame(w, r, g.IGDBID, g.CoverURL, store.NewEntry{Title: g.Name, ReleaseDate: g.Release, Backlog: backlog, ExternalIDs: g.ExternalIDs}); !ok {
 			return
 		}
 	}
 	if !backlog {
-		seeOther(w, r, s.sheetURL(entryID, then, url.Values{"service": {store.ServiceSteam}, "platform": {store.SteamPlatform}}))
+		q := url.Values{"service": {g.Service}}
+		if g.Service == store.ServiceSteam {
+			q.Set("platform", store.SteamPlatform)
+		}
+		seeOther(w, r, s.sheetURL(entryID, then, q))
 		return
 	}
 	s.gameBacklogged(w, r, entryID)
@@ -98,24 +115,24 @@ func (s *server) wishTrack(w http.ResponseWriter, r *http.Request) {
 // wishSkip hides a wishlist game from the inbox for good, or brings it
 // back.
 func (s *server) wishSkip(w http.ResponseWriter, r *http.Request) {
-	app, ok := pathInt(r, "app")
+	id, app, ok := s.gameIDs(r)
 	if !ok {
 		s.notFound(w, r)
 		return
 	}
 	ctx, u := r.Context(), userID(r)
-	g, err := s.store.SteamWish(ctx, u, app)
+	g, err := s.store.Wish(ctx, u, id, app)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	skip := r.PostForm.Get("skip") != "0"
-	if err := s.store.SkipSteamWish(ctx, u, app, skip); err != nil {
+	if err := s.store.SkipWish(ctx, u, id, app, skip); err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	if skip {
-		s.setToast(w, toast{Msg: "toast.wish_skipped", Title: g.Name, Wish: app})
+		s.setToast(w, toast{Msg: "toast.wish_skipped", Title: g.Name, Wish: wishRef{ID: id, AppID: app}})
 	}
 	redirect(w, r, s.gamesTabURL(r.PostForm))
 }

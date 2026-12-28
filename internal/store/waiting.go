@@ -117,7 +117,7 @@ func (s *Store) countWaiting(ctx context.Context, userID int64, today fuzzy.Date
 			w.Inbox++
 		}
 	}
-	wishes, err := s.SteamWishlist(ctx, userID, today, loc)
+	wishes, err := s.Wishlist(ctx, userID, today, loc)
 	if err != nil {
 		return w, err
 	}

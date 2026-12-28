@@ -53,11 +53,11 @@ func TestStoreGames(t *testing.T) {
 	}
 	uids[0] = `a"b`
 	got, err := s.StoreGames(t.Context(), StoreSources["gog"], uids)
-	want := map[string]StoreGame{"u1": {7001, imageBase + "co1.jpg"}, "u2": {7001, imageBase + "co1.jpg"}, "u4": {7005, ""}}
+	want := map[string]StoreGame{"u1": {ID: 7001, CoverURL: imageBase + "co1.jpg"}, "u2": {ID: 7001, CoverURL: imageBase + "co1.jpg"}, "u4": {ID: 7005}}
 	if err != nil || !maps.Equal(got, want) {
 		t.Errorf("found %v, %v", got, err)
 	}
-	if len(*queries) != 2 || !strings.HasPrefix((*queries)[0], `fields uid,game.id,game.cover.image_id,game.version_parent.id,game.version_parent.cover.image_id; where external_game_source = 5 & uid = ("a\"b","x1",`) ||
+	if len(*queries) != 2 || !strings.HasPrefix((*queries)[0], "fields uid,game.id,"+storeFields("game.")+",game.version_parent.id,"+storeFields("game.version_parent.")+`; where external_game_source = 5 & uid = ("a\"b","x1",`) ||
 		!strings.HasSuffix((*queries)[1], `uid = ("x250"); sort id asc; limit 500;`) {
 		t.Errorf("asked %.200q", *queries)
 	}
@@ -90,14 +90,16 @@ func TestStoreGamesPages(t *testing.T) {
 	}
 }
 
-func TestCovers(t *testing.T) {
+func TestGamesByID(t *testing.T) {
 	t.Parallel()
-	s, queries := answering(t, func(_, _ string) string { return `[{"id":7001,"cover":{"image_id":"co1"}},{"id":7002}]` })
-	got, err := s.Covers(t.Context(), []int64{7001, 7002, 7003})
-	if err != nil || !maps.Equal(got, map[int64]StoreGame{7001: {7001, imageBase + "co1.jpg"}, 7002: {7002, ""}}) {
-		t.Errorf("covers %v, %v", got, err)
+	s, queries := answering(t, func(_, _ string) string {
+		return `[{"id":7001,"cover":{"image_id":"co1"}},{"id":7002,"release_dates":[{"date":1814313600,"date_format":4,"platform":6}]}]`
+	})
+	got, err := s.GamesByID(t.Context(), []int64{7001, 7002, 7003})
+	if err != nil || !maps.Equal(got, map[int64]StoreGame{7001: {ID: 7001, CoverURL: imageBase + "co1.jpg"}, 7002: {ID: 7002, Release: "2027", Quarter: 2}}) {
+		t.Errorf("games %v, %v", got, err)
 	}
-	if len(*queries) != 1 || (*queries)[0] != "fields cover.image_id; where id = (7001,7002,7003); limit 500;" {
+	if len(*queries) != 1 || (*queries)[0] != "fields "+storeFields("")+"; where id = (7001,7002,7003); limit 500;" {
 		t.Errorf("asked %q", *queries)
 	}
 }
@@ -156,7 +158,7 @@ func TestGamesByTitleQuery(t *testing.T) {
 	if err != nil || len(got) != 2 || got["Kite 3"] != got["Kite®  III"] || got["Kite 3"].CoverURL != imageBase+"co1.jpg" {
 		t.Errorf("found %v, %v", got, err)
 	}
-	if want := `fields name,game_type,platforms,parent_game,cover.image_id,version_parent.id,version_parent.cover.image_id,external_games.external_game_source; where slug = (` +
+	if want := `fields name,game_type,platforms,parent_game,` + storeFields("") + `,version_parent.id,` + storeFields("version_parent.") + `,external_games.external_game_source; where slug = (` +
 		`"kite-3","kite-3--1","kite-3--2","kite-3--3","kite-iii","kite-iii--1","kite-iii--2","kite-iii--3","kite-3","kite-3--1","kite-3--2","kite-3--3","kite-iii","kite-iii--1","kite-iii--2","kite-iii--3")` +
 		` | name ~ "Kite III" | name ~ "Kite 3"; limit 500;`; len(*queries) != 1 || (*queries)[0] != want {
 		t.Errorf("asked %q\nwant %q", *queries, want)

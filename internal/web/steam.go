@@ -21,12 +21,12 @@ type steamSettings struct {
 	LastSync      fuzzy.Date
 	Status        steamsync.Status
 	WantsWishlist bool
-	Wishlist      store.Wishlist
+	OnWishlist    int // games Steam listed on it
 }
 
 // NoWishlist says that Steam listed no wishlist, though it's wanted.
 func (st steamSettings) NoWishlist() bool {
-	return st.WantsWishlist && st.Wishlist.Listed == 0 && !st.Status.Pending && st.Status.Problem == "" && st.LastSync != ""
+	return st.WantsWishlist && st.OnWishlist == 0 && !st.Status.Pending && st.Status.Problem == "" && st.LastSync != ""
 }
 
 func (s *server) steamSettings(ctx context.Context, r *http.Request) (steamSettings, error) {
@@ -43,7 +43,7 @@ func (s *server) steamSettings(ctx context.Context, r *http.Request) (steamSetti
 	if st.WantsWishlist, err = s.store.SteamWishlistOn(ctx, u); err != nil {
 		return st, err
 	}
-	if st.Wishlist, err = s.store.SteamWishlist(ctx, u, fuzzy.DayOf(s.today(r)), s.today(r).Location()); err != nil {
+	if st.OnWishlist, err = s.store.SteamWished(ctx, u); err != nil {
 		return st, err
 	}
 	if s.Steam != nil && st.SteamID != "" {

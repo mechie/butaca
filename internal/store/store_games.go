@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/mechie/butaca/internal/fuzzy"
 )
 
 // Games owned on stores other than Steam (whose own are in steam.go): a
@@ -161,18 +163,20 @@ type StoreUnmatched struct {
 	IGDBID        int64 // known already: only its cover is wanted; 0: not known
 }
 
+func scanStoreUnmatched(r scanner) (StoreUnmatched, error) {
+	var g StoreUnmatched
+	var uids string
+	if err := r.Scan(&g.ID, &g.Service, &g.Name, &uids, &g.IGDBID); err != nil {
+		return g, err
+	}
+	return g, json.Unmarshal([]byte(uids), &g.IGDBUIDs)
+}
+
 // StoreToMatch returns up to limit of the user's games to ask IGDB about,
 // those never asked about first and bundled ones last; one it didn't know is asked about again
 // once recheck is past that.
 func (s *Store) StoreToMatch(ctx context.Context, userID int64, recheck time.Time, limit int) ([]StoreUnmatched, error) {
-	return queryList(ctx, s.q(ctx), func(r scanner) (StoreUnmatched, error) {
-		var g StoreUnmatched
-		var uids string
-		if err := r.Scan(&g.ID, &g.Service, &g.Name, &uids, &g.IGDBID); err != nil {
-			return g, err
-		}
-		return g, json.Unmarshal([]byte(uids), &g.IGDBUIDs)
-	}, `SELECT id, service, name, igdb_uids, coalesce(igdb_id, 0) FROM store_games WHERE `+storeToMatch+` AND user_id = ?
+	return queryList(ctx, s.q(ctx), scanStoreUnmatched, `SELECT id, service, name, igdb_uids, coalesce(igdb_id, 0) FROM store_games WHERE `+storeToMatch+` AND user_id = ?
 		ORDER BY bundled, matched_at NULLS FIRST, id LIMIT ?`, ts(recheck), userID, limit)
 }
 
@@ -181,6 +185,11 @@ func (s *Store) StoreToMatch(ctx context.Context, userID int64, recheck time.Tim
 type StoreMatch struct {
 	Game     int64
 	CoverURL string
+	// Release is when it's out on PC, as precise as IGDB knows it, and
+	// Quarter the quarter of its year when that's all there is: only kept
+	// for a wish.
+	Release fuzzy.Date
+	Quarter int
 	// Asked is the game as IGDB was asked about it: if a sync changed it
 	// since, the answer is to another question and isn't kept.
 	Asked StoreUnmatched
@@ -217,19 +226,22 @@ const storeCoverURL = `coalesce(igdb_cover, store_cover)`
 
 // StoreCover is a store game's cover, to download.
 type StoreCover struct {
-	ID  int64 // the game's row
-	URL string
+	ID   int64 // the game's row
+	Wish bool  // in store_wishes, not store_games
+	URL  string
 }
 
-// StoreCoversToFetch returns the user's store games whose cover isn't
-// downloaded yet, or is another now; not bundled ones, which no page
-// shows.
+// StoreCoversToFetch returns the user's store games and wishes whose
+// cover isn't downloaded yet, or is another now; not bundled ones, which
+// no page shows.
 func (s *Store) StoreCoversToFetch(ctx context.Context, userID int64) ([]StoreCover, error) {
 	return queryList(ctx, s.q(ctx), func(r scanner) (StoreCover, error) {
 		var c StoreCover
-		return c, r.Scan(&c.ID, &c.URL)
-	}, `SELECT id, `+storeCoverURL+` FROM store_games
-		WHERE user_id = ? AND gone_at IS NULL AND NOT bundled AND `+storeCoverURL+` IS NOT cover_from AND `+storeCoverURL+` IS NOT NULL ORDER BY id`, userID)
+		return c, r.Scan(&c.ID, &c.Wish, &c.URL)
+	}, `SELECT id, 0, `+storeCoverURL+` FROM store_games
+		WHERE user_id = ? AND gone_at IS NULL AND NOT bundled AND `+storeCoverURL+` IS NOT cover_from AND `+storeCoverURL+` IS NOT NULL
+		UNION ALL SELECT w.id, 1, `+storeCoverURL+` `+storeWishesListed+`
+		AND w.user_id = ? AND `+storeCoverURL+` IS NOT cover_from AND `+storeCoverURL+` IS NOT NULL ORDER BY 2, 1`, userID, userID)
 }
 
 // SetStoreCover records a store game's cover file, downloaded from c.URL,
@@ -237,16 +249,20 @@ func (s *Store) StoreCoversToFetch(ctx context.Context, userID int64) ([]StoreCo
 // URL now. It returns the file it replaces, if any, for the caller to
 // delete.
 func (s *Store) SetStoreCover(ctx context.Context, userID int64, c StoreCover, file string) (string, error) {
+	table := "store_games"
+	if c.Wish {
+		table = "store_wishes"
+	}
 	var old, now string
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		if err := tx.QueryRowContext(ctx, `SELECT coalesce(cover_path, ''), coalesce(`+storeCoverURL+`, '') FROM store_games WHERE id = ? AND user_id = ?`,
+		if err := tx.QueryRowContext(ctx, `SELECT coalesce(cover_path, ''), coalesce(`+storeCoverURL+`, '') FROM `+table+` WHERE id = ? AND user_id = ?`,
 			c.ID, userID).Scan(&old, &now); err != nil {
 			return notFound(err)
 		}
 		if now != c.URL {
 			return ErrStale
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE store_games SET cover_path = ?, cover_from = ? WHERE id = ?`, nullString(file), c.URL, c.ID)
+		_, err := tx.ExecContext(ctx, `UPDATE `+table+` SET cover_path = ?, cover_from = ? WHERE id = ?`, nullString(file), c.URL, c.ID)
 		return err
 	})
 	if err != nil || old == file {

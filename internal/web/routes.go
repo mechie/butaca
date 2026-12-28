@@ -146,6 +146,7 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("GET /settings/stores/{service}/sign-in", s.storeSignIn)
 	mux.HandleFunc("GET /settings/stores/{service}/callback", s.storeCallback)
 	mux.HandleFunc("POST /settings/stores/{service}/sync", s.storeSync)
+	mux.HandleFunc("POST /settings/stores/{service}/wishlist", s.storeWishlistSave)
 	mux.HandleFunc("POST /settings/stores/{service}/disconnect", s.storeDisconnect)
 	mux.HandleFunc("GET /settings/connections/{id}", s.connection)
 	mux.HandleFunc("POST /settings/connections/{id}/revoke", s.grantRevoke)
@@ -174,6 +175,8 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("POST /inbox/steam/{app}/ignore", s.gameIgnore)
 	mux.HandleFunc("POST /inbox/wishlist/{app}/track", s.wishTrack)
 	mux.HandleFunc("POST /inbox/wishlist/{app}/skip", s.wishSkip)
+	mux.HandleFunc("POST /inbox/wishlist/games/{id}/track", s.wishTrack)
+	mux.HandleFunc("POST /inbox/wishlist/games/{id}/skip", s.wishSkip)
 
 	mux.HandleFunc("GET /export/{format}", s.export)
 

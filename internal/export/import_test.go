@@ -29,6 +29,8 @@ INSERT INTO steam_games (user_id, app_id, name, minutes, cover_url, cover_path) 
 INSERT INTO store_accounts (user_id, service, name, secret, synced_at) VALUES (1, 'gog', 'sam-account', 'sam-refresh-token', '2026-10-01T00:00:00Z');
 INSERT INTO store_games (user_id, service, game_id, name, igdb_uids, igdb_id, matched_at, igdb_cover, cover_path, cover_from, ignored_at)
 	VALUES (1, 'gog', '11', 'Portal Two', '["a","b"]', 72, '2026-10-01T00:00:00Z', 'https://example.com/c.jpg', 's/11.jpg', 'https://example.com/c.jpg', '2026-10-02T00:00:00Z');
+INSERT INTO store_wishes (user_id, service, game_id, name, seen_at, synced_at, igdb_uids, igdb_id, asked_at, igdb_cover, cover_path, cover_from, skipped_at)
+	VALUES (1, 'gog', '12', 'Portal Three', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z', '["c"]', 73, '2026-10-01T00:00:00Z', 'https://example.com/w.jpg', 's/12.jpg', 'https://example.com/w.jpg', '2026-10-02T00:00:00Z');
 INSERT INTO steam_unlocks (user_id, app_id, key, unlocked_at) VALUES (1, 620, 'ACH_1', '2026-03-01T20:00:00Z'), (1, 620, 'ACH_2', NULL);
 UPDATE passes SET notes = 'Playthrough played' WHERE id = (SELECT max(p.id) FROM passes p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = 1 AND p.deleted_at IS NULL AND e.deleted_at IS NULL);
 INSERT INTO steam_playtime (user_id, steam_id, app_id, minutes, since, seen_at, state, added, entry_id, pass_id)
@@ -261,6 +263,11 @@ func TestImportRoundTrip(t *testing.T) {
 			if err := dst.QueryRowContext(t.Context(), `SELECT name || igdb_uids || igdb_id || ignored_at || coalesce(matched_at, igdb_cover, cover_path, cover_from, '') FROM store_games WHERE user_id = ?`, user).Scan(&game); err != nil ||
 				game != `Portal Two["a","b"]722026-10-02T00:00:00Z` {
 				t.Errorf("store game %q, %v", game, err)
+			}
+			var wish string
+			if err := dst.QueryRowContext(t.Context(), `SELECT name || igdb_uids || igdb_id || skipped_at || coalesce(asked_at, igdb_cover, cover_path, cover_from, '') FROM store_wishes WHERE user_id = ?`, user).Scan(&wish); err != nil ||
+				wish != `Portal Three["c"]732026-10-02T00:00:00Z` {
+				t.Errorf("store wish %q, %v", wish, err)
 			}
 			var account string
 			if err := dst.QueryRowContext(t.Context(), `SELECT service || name || connected || (synced_at IS NOT NULL) FROM store_accounts WHERE user_id = ?`, user).Scan(&account); err != nil || account != "gog01" {

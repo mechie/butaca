@@ -60,7 +60,7 @@ func (w wisher) wish(at time.Time, games map[int64]WishDetails) {
 // want checks what the inbox holds on a day: "out: A, B; coming: C".
 func (w wisher) want(today fuzzy.Date, want string) {
 	w.Helper()
-	l, err := w.s.SteamWishlist(w.ctx, w.u, today, time.UTC)
+	l, err := w.s.Wishlist(w.ctx, w.u, today, time.UTC)
 	w.ok(err)
 	var got []string
 	for _, p := range []struct {
@@ -93,7 +93,7 @@ func TestWishlistSeenLocally(t *testing.T) {
 	w.wish(time.Date(2026, 12, 11, 0, 30, 0, 0, time.UTC), map[int64]WishDetails{1: {Name: "Kelp", Release: "2026-12-10"}})
 	must[int64](w.T)(w.s.AddEntry(w.ctx, w.u, NewEntry{Type: "game", Title: "Kelp", Backlog: true, ExternalIDs: map[string]any{"steam": "1"}}))
 	for loc, want := range map[*time.Location]int{west: 1, time.UTC: 0} {
-		l, err := w.s.SteamWishlist(w.ctx, w.u, "2026-12-10", loc)
+		l, err := w.s.Wishlist(w.ctx, w.u, "2026-12-10", loc)
 		w.ok(err)
 		if n := must[Waiting](w.T)(w.s.Waiting(w.ctx, w.u, "2026-12-10", loc)).Inbox; len(l.Out) != want || n != want {
 			w.Errorf("%s: out %v and %d counted, want %d", loc, l.Out, n, want)
@@ -205,7 +205,7 @@ func TestWishlistSkip(t *testing.T) {
 		3: {Name: "Soon", Release: "2026-12-20"}, 4: {Name: "No match", Release: "2020"},
 	}
 	w.wish(wishDay, games)
-	w.ok(w.s.SkipSteamWish(w.ctx, w.u, 1, true), w.s.SkipSteamWish(w.ctx, w.u, 3, true))
+	w.ok(w.s.SkipWish(w.ctx, w.u, 0, 1, true), w.s.SkipWish(w.ctx, w.u, 0, 3, true))
 	const skipped = "offered: No match; skipped: Free, Soon"
 	w.want("2026-12-10", skipped)
 	// So does an edition wished for later, the first gone or not.
@@ -216,9 +216,9 @@ func TestWishlistSkip(t *testing.T) {
 	delete(games, 2)
 	w.wish(wishDay.Add(time.Hour), games)
 	w.want("2026-12-10", "offered: No match; skipped: Soon, Free, gold")
-	w.ok(w.s.SkipSteamWish(w.ctx, w.u, 5, false))
+	w.ok(w.s.SkipWish(w.ctx, w.u, 0, 5, false))
 	w.want("2026-12-10", "offered: No match, Free, gold; skipped: Soon")
-	w.ok(w.s.SkipSteamWish(w.ctx, w.u, 5, true))
+	w.ok(w.s.SkipWish(w.ctx, w.u, 0, 5, true))
 	delete(games, 5)
 	games[1], games[2] = WishDetails{Name: "Free", IGDBID: 71, Release: "2020"}, WishDetails{Name: "Free, deluxe", IGDBID: 71, Release: "2020"}
 	// They stay skipped through a sync, the day it's out, and off and on.
@@ -244,12 +244,12 @@ func TestWishlistSkip(t *testing.T) {
 	w.ok(w.s.SetSteamID(w.ctx, w.u, wishAccount))
 	w.want("2026-12-20", skipped)
 
-	w.ok(w.s.SkipSteamWish(w.ctx, w.u, 2, false), w.s.SkipSteamWish(w.ctx, w.u, 3, false))
+	w.ok(w.s.SkipWish(w.ctx, w.u, 0, 2, false), w.s.SkipWish(w.ctx, w.u, 0, 3, false))
 	w.want("2026-12-20", "out: Soon; offered: Free, No match")
-	if err := w.s.SkipSteamWish(w.ctx, w.u, 99, true); err != ErrNotFound {
+	if err := w.s.SkipWish(w.ctx, w.u, 0, 99, true); err != ErrNotFound {
 		t.Errorf("skipping a game not on it: %v", err)
 	}
-	if err := w.s.SkipSteamWish(w.ctx, w.u+1, 1, true); err != ErrNotFound {
+	if err := w.s.SkipWish(w.ctx, w.u+1, 0, 1, true); err != ErrNotFound {
 		t.Errorf("skipping another user's: %v", err)
 	}
 }
@@ -258,14 +258,14 @@ func TestSteamWish(t *testing.T) {
 	t.Parallel()
 	w := newWisher(t)
 	w.wish(wishDay, map[int64]WishDetails{1: {Name: "Kelp", CoverURL: "x"}, 2: {Name: "Moth", CoverURL: "x"}, 3: {}})
-	if l, err := w.s.SteamWishlist(w.ctx, w.u, "2026-12-10", time.UTC); err != nil || l.Listed != 3 {
-		t.Errorf("%d listed, %v", l.Listed, err)
+	if n, err := w.s.SteamWished(w.ctx, w.u); err != nil || n != 3 {
+		t.Errorf("%d listed, %v", n, err)
 	}
-	if g, err := w.s.SteamWish(w.ctx, w.u, 1); err != nil || g.Name != "Kelp" || !g.Added.Equal(wishDay.AddDate(0, 0, -1)) {
+	if g, err := w.s.Wish(w.ctx, w.u, 0, 1); err != nil || g.Name != "Kelp" || !g.Added.Equal(wishDay.AddDate(0, 0, -1)) {
 		t.Errorf("wish %+v, %v", g, err)
 	}
 	for _, x := range []struct{ user, app int64 }{{w.u, 3}, {w.u, 9}, {w.u + 1, 1}} {
-		if _, err := w.s.SteamWish(w.ctx, x.user, x.app); err != ErrNotFound {
+		if _, err := w.s.Wish(w.ctx, x.user, 0, x.app); err != ErrNotFound {
 			t.Errorf("user %d's app %d: %v", x.user, x.app, err)
 		}
 	}
@@ -282,7 +282,7 @@ func TestSteamWish(t *testing.T) {
 		}
 	}
 	toFetch(1, 2)
-	g, err := w.s.SteamWish(w.ctx, w.u, 1)
+	g, err := w.s.Wish(w.ctx, w.u, 0, 1)
 	w.ok(err)
 	url := g.CoverURL
 	if _, err := w.s.SetSteamWishCover(w.ctx, w.u, wishAccount, 1, url+"?old", "a.jpg"); err != ErrStale {
@@ -294,7 +294,7 @@ func TestSteamWish(t *testing.T) {
 		if old, err := w.s.SetSteamWishCover(w.ctx, w.u, wishAccount, 1, url, x.file); err != nil || old != x.old {
 			t.Errorf("%q replaced %q, %v", x.file, old, err)
 		}
-		if g, err := w.s.SteamWish(w.ctx, w.u, 1); err != nil || g.Cover != x.file {
+		if g, err := w.s.Wish(w.ctx, w.u, 0, 1); err != nil || g.Cover != x.file {
 			t.Errorf("cover %q, %v, want %q", g.Cover, err, x.file)
 		}
 		toFetch(2)
@@ -359,7 +359,7 @@ func TestDropSteamCovers(t *testing.T) {
 		var out []string
 		for app := int64(1); app <= 4; app++ {
 			g, err := w.s.SteamGame(w.ctx, w.u, app)
-			x, errW := w.s.SteamWish(w.ctx, w.u, app)
+			x, errW := w.s.Wish(w.ctx, w.u, 0, app)
 			w.ok(err, errW)
 			out = append(out, g.Cover, x.Cover)
 		}

@@ -31,7 +31,8 @@ Where things live that the package names don't say:
 - The inbox (`internal/web/inbox.go`) holds Steam play to place
   (`internal/store/steam_play.go`), untracked games on Steam and other
   stores (`internal/store/untracked.go`),
-  wishlist games (`internal/store/steam_wishlist.go`), new
+  wishlist games (`internal/store/wishlist.go`: Steam's and the other
+  stores'), new
   seasons of finished shows (`store.NewSeasons`) and new entries in
   followed series (`store.NewInSeries`).
 

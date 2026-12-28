@@ -59,7 +59,7 @@ func TestWishlistSync(t *testing.T) {
 	}
 	list := func() store.Wishlist {
 		t.Helper()
-		l, err := s.Store.SteamWishlist(ctx, u, fuzzy.DayOf(now), time.UTC)
+		l, err := s.Store.Wishlist(ctx, u, fuzzy.DayOf(now), time.UTC)
 		fatal(err)
 		return l
 	}
@@ -123,8 +123,9 @@ func TestWishlistSync(t *testing.T) {
 	check := func(when string) {
 		t.Helper()
 		l := list()
-		if got := wishNames(l.Coming); !slices.Equal(got, want) || l.Coming[0].Release != "2027-01-15" || l.Coming[1].Release != "2028" || l.Coming[1].Quarter != 0 ||
-			len(l.Offered) != 1 || l.Listed != 4 {
+		listed, err := s.Store.SteamWished(ctx, u)
+		if got := wishNames(l.Coming); err != nil || !slices.Equal(got, want) || l.Coming[0].Release != "2027-01-15" || l.Coming[1].Release != "2028" || l.Coming[1].Quarter != 0 ||
+			len(l.Offered) != 1 || listed != 4 {
 			t.Errorf("%s: %+v", when, l)
 		}
 	}
@@ -236,7 +237,7 @@ func TestWishlistCover(t *testing.T) {
 		if old, err := s.setCover(ctx, j, "x", c.file); err != nil || old != c.replaced {
 			t.Errorf("%s replaced %q, %v", c.file, old, err)
 		}
-		if g, err := s.Store.SteamWish(ctx, u, 101); err != nil || g.Cover != c.file {
+		if g, err := s.Store.Wish(ctx, u, 0, 101); err != nil || g.Cover != c.file {
 			t.Errorf("cover %q, %v", g.Cover, err)
 		}
 		if ok, err := s.Store.CoverVisible(ctx, u, c.file); err != nil || !ok {
@@ -263,7 +264,7 @@ func TestWishlistCutShort(t *testing.T) {
 	if err := s.wishlist(ctx, u, account, time.Now()); !errors.Is(err, fi.err) {
 		t.Errorf("cut short: %v", err)
 	}
-	if g, err := s.Store.SteamWish(ctx, u, 30); err != nil || g.Name != "Fern" {
+	if g, err := s.Store.Wish(ctx, u, 0, 30); err != nil || g.Name != "Fern" {
 		t.Errorf("kept %+v, %v", g, err)
 	}
 	fi.err = nil

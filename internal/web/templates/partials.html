@@ -243,6 +243,9 @@ Missing (offers None, on none), Label (its legend, unless Service) */}}
 {{/* One of service_field's choices. dict: Service, or None (its label), Cur */}}
 {{define "service_option"}}<label><input type="radio" name="service" value="{{.Service}}"{{if eq (or .Service "") .Cur}} checked{{end}}><span>{{with .Service}}{{serviceLogo .}}{{serviceName .}}{{else}}{{t .None}}{{end}}</span></label>{{end}}
 
+{{/* Where a wishlist game's forms go. */}}
+{{define "wish_path"}}/inbox/wishlist/{{if .AppID}}{{.AppID}}{{else}}games/{{pid .ID}}{{end}}{{end}}
+
 {{/* The logos of services, each named for screen readers. */}}
 {{define "service_logos"}}<span class="logos">{{range .}}{{service .}}{{end}}</span>{{end}}
 

@@ -1,11 +1,9 @@
 package store
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
-	"fmt"
-	"slices"
+	"strconv"
 	"time"
 
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -15,59 +13,6 @@ import (
 type SteamWish struct {
 	AppID int64
 	Added time.Time // zero: Steam didn't say
-}
-
-// WishlistGame is a game from the user's Steam wishlist.
-type WishlistGame struct {
-	AppID    int64
-	Name     string
-	Added    time.Time // to the wishlist; zero: Steam didn't say
-	Release  fuzzy.Date
-	Quarter  int // of Release's year, when no more is known; else 0
-	IGDBID   int64
-	Cover    string
-	CoverURL string // where Cover is from
-	EntryID  int64  // the library entry tracking it; 0: untracked
-
-	seen       time.Time // when a sync first listed it
-	listed     bool      // still on the wishlist
-	unreleased bool      // Steam says it isn't out, and no date is known
-	skipped    bool
-}
-
-// lastDay is when the game is out by, sorting after every day of the
-// month, quarter or year it's announced for.
-func (g WishlistGame) lastDay() fuzzy.Date {
-	switch {
-	case g.Quarter != 0:
-		return fuzzy.Date(fmt.Sprintf("%s-%02d-99", g.Release, 3*g.Quarter))
-	case g.Release.Precision() == fuzzy.Year:
-		return g.Release + "-12-99"
-	case g.Release.Precision() == fuzzy.Month:
-		return g.Release + "-99"
-	}
-	return g.Release
-}
-
-// out says whether the game is out on a day: on its release day, or once
-// the month, quarter or year it's announced for is over.
-func (g WishlistGame) out(day fuzzy.Date) bool {
-	switch {
-	case g.Release == "":
-		return !g.unreleased
-	case g.Release.Precision() == fuzzy.Day:
-		return g.Release <= day
-	}
-	return g.lastDay()[:7] < day[:7]
-}
-
-// Wishlist is what the user's Steam wishlist has for the inbox.
-type Wishlist struct {
-	Out     []WishlistGame // came out since a sync first listed them: new to the user, or waiting on their backlog
-	Offered []WishlistGame // out already then, for the backlog
-	Coming  []WishlistGame // not out yet
-	Skipped []WishlistGame
-	Listed  int // games on it, whatever becomes of them
 }
 
 // SetSteamWishlist turns reading the user's Steam wishlist on or off.
@@ -82,6 +27,14 @@ func (s *Store) SteamWishlistOn(ctx context.Context, userID int64) (bool, error)
 	var on bool
 	err := s.q(ctx).QueryRowContext(ctx, `SELECT steam_wishlist IS NOT NULL FROM users WHERE id = ?`, userID).Scan(&on)
 	return on, notFound(err)
+}
+
+// SteamWished counts the games on the wishlist of the user's Steam account,
+// whatever becomes of them.
+func (s *Store) SteamWished(ctx context.Context, userID int64) (n int, err error) {
+	err = s.q(ctx).QueryRowContext(ctx, `SELECT count(*) FROM steam_wishlist w JOIN users u ON u.id = w.user_id AND u.steam_id = w.steam_id
+		WHERE w.user_id = ? AND w.synced_at = (SELECT max(synced_at) FROM steam_wishlist l WHERE l.user_id = w.user_id AND l.steam_id = w.steam_id)`, userID).Scan(&n)
+	return n, err
 }
 
 // SaveSteamWishlist records the wishlist of the account steamID. Games no
@@ -219,136 +172,21 @@ func (s *Store) SetSteamWishCover(ctx context.Context, userID int64, steamID str
 }
 
 const wishlistCols = `w.app_id, w.name, coalesce(w.wished_at, ''), coalesce(w.release, ''), coalesce(w.quarter, 0), coalesce(w.igdb_id, 0), coalesce(w.cover_path, ''), coalesce(w.cover_url, ''),
-	w.seen_at, w.unreleased, w.skipped_at IS NOT NULL,
+	w.seen_at, w.unreleased, w.skipped_at IS NOT NULL, u.steam_wishlist IS NOT NULL,
 	w.synced_at = l.synced_at
 	FROM steam_wishlist w JOIN users u ON u.id = w.user_id AND u.steam_id = w.steam_id
 	JOIN (SELECT user_id, steam_id, max(synced_at) AS synced_at FROM steam_wishlist GROUP BY user_id, steam_id) l
 		ON l.user_id = w.user_id AND l.steam_id = w.steam_id`
 
 func scanWishlistGame(r scanner) (WishlistGame, error) {
-	var g WishlistGame
+	g := WishlistGame{Service: ServiceSteam}
 	var added, seen string
-	err := r.Scan(&g.AppID, &g.Name, &added, &g.Release, &g.Quarter, &g.IGDBID, &g.Cover, &g.CoverURL, &seen, &g.unreleased, &g.skipped, &g.listed)
-	if added != "" {
-		g.Added, _ = time.Parse(tsLayout, added)
-	}
-	g.seen, _ = time.Parse(tsLayout, seen)
+	err := r.Scan(&g.AppID, &g.Name, &added, &g.Release, &g.Quarter, &g.IGDBID, &g.Cover, &g.CoverURL, &seen, &g.unreleased, &g.skipped, &g.on, &g.listed)
+	g.Added, g.seen, g.GameID = parseTS(added), parseTS(seen), strconv.FormatInt(g.AppID, 10)
 	return g, err
 }
 
-// SteamWish returns a game from the user's wishlist.
-func (s *Store) SteamWish(ctx context.Context, userID, appID int64) (WishlistGame, error) {
-	g, err := scanWishlistGame(s.q(ctx).QueryRowContext(ctx, `SELECT `+wishlistCols+` WHERE w.user_id = ? AND w.app_id = ? AND w.name <> ''`, userID, appID))
-	if err != nil {
-		return g, notFound(err)
-	}
-	links, err := loadSteamLinks(ctx, s.q(ctx), userID)
-	g.EntryID = links.entry(g.AppID, g.IGDBID)
-	return g, err
-}
-
-// SkipSteamWish hides a wishlist game from the inbox for good, or brings
-// it back, with any other edition of it on the wishlist.
-func (s *Store) SkipSteamWish(ctx context.Context, userID, appID int64, skip bool) error {
-	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE steam_wishlist AS w SET skipped_at = CASE WHEN ?3 THEN coalesce(skipped_at, `+nowSQL+`) END
-		WHERE user_id = ?1 AND steam_id = (SELECT steam_id FROM users WHERE id = ?1)
-		AND EXISTS (SELECT 1 FROM steam_wishlist o WHERE o.user_id = w.user_id AND o.steam_id = w.steam_id AND o.app_id = ?2
-			AND (o.app_id = w.app_id OR o.igdb_id = w.igdb_id))`, userID, appID, skip))
-}
-
-// SteamWishlist sorts the user's Steam wishlist for the inbox on a day
-// in loc; it's empty while reading it is off. A game they own is left out, and
-// so is one in their library, unless it's waiting on their backlog when
-// it comes out: that's news even once it's bought or off the wishlist.
-func (s *Store) SteamWishlist(ctx context.Context, userID int64, today fuzzy.Date, loc *time.Location) (Wishlist, error) {
-	var l Wishlist
-	games, err := queryList(ctx, s.q(ctx), scanWishlistGame, `SELECT `+wishlistCols+`
-		WHERE w.user_id = ? AND u.steam_wishlist = 1 ORDER BY w.wished_at DESC NULLS LAST, w.name COLLATE NOCASE, w.app_id`, userID)
-	if err != nil || len(games) == 0 {
-		return l, err
-	}
-	owned, err := s.steamGames(ctx, userID)
-	if err != nil {
-		return l, err
-	}
-	links, err := loadSteamLinks(ctx, s.q(ctx), userID)
-	if err != nil {
-		return l, err
-	}
-	waiting, err := s.unplayedBacklog(ctx, userID)
-	if err != nil {
-		return l, err
-	}
-	type key struct{ app, igdb int64 }
-	had := map[key]bool{}
-	for _, g := range owned {
-		had[key{app: g.AppID}] = true
-		if g.IGDBID != 0 {
-			had[key{igdb: g.IGDBID}] = true
-		}
-	}
-	skipped := map[int64]bool{} // IGDB games, for editions wished for since
-	for _, g := range games {
-		if g.skipped && g.IGDBID != 0 {
-			skipped[g.IGDBID] = true
-		}
-	}
-	// Once per game, whichever of its editions are on the wishlist.
-	shown := map[key]bool{}
-	for _, g := range games {
-		if g.listed {
-			l.Listed++
-		}
-		k := key{igdb: g.IGDBID}
-		if g.IGDBID == 0 {
-			k = key{app: g.AppID}
-		}
-		if g.Name == "" || shown[k] {
-			continue
-		}
-		out := g.out(today)
-		news := out && g.Release != "" && g.lastDay() >= fuzzy.DayOf(g.seen.In(loc))
-		g.EntryID = links.entry(g.AppID, g.IGDBID)
-		if g.EntryID != 0 {
-			e, ok := waiting[g.EntryID]
-			if !ok || !news {
-				continue
-			}
-			g.Name, g.Cover = e.title, cmp.Or(e.cover, g.Cover)
-		} else if !g.listed || had[key{app: g.AppID}] || had[k] {
-			continue
-		}
-		shown[k] = true
-		switch {
-		case g.skipped || skipped[g.IGDBID]:
-			l.Skipped = append(l.Skipped, g)
-		case news:
-			l.Out = append(l.Out, g)
-		case out:
-			l.Offered = append(l.Offered, g)
-		default:
-			l.Coming = append(l.Coming, g)
-		}
-	}
-	slices.SortStableFunc(l.Out, func(a, b WishlistGame) int { return b.lastDay().Compare(a.lastDay()) })
-	slices.SortStableFunc(l.Coming, func(a, b WishlistGame) int { return a.lastDay().Compare(b.lastDay()) })
-	return l, nil
-}
-
-type backlogGame struct{ title, cover string }
-
-// unplayedBacklog is the games on the user's backlog with no
-// playthrough, by entry.
-func (s *Store) unplayedBacklog(ctx context.Context, userID int64) (map[int64]backlogGame, error) {
-	out := map[int64]backlogGame{}
-	_, err := queryList(ctx, s.q(ctx), func(r scanner) (int64, error) {
-		var id int64
-		var g backlogGame
-		err := r.Scan(&id, &g.title, &g.cover)
-		out[id] = g
-		return id, err
-	}, `SELECT e.id, `+shownTitle(ctx, "w")+`, coalesce(w.cover_path, '') FROM library_entries e JOIN works w ON w.id = e.work_id
-		WHERE e.user_id = ? AND e.in_backlog = 1 AND e.deleted_at IS NULL AND w.type = 'game'
-		AND NOT EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = e.id)`, userID)
-	return out, err
+// steamWishes are the rows of the user's Steam account, for wishes.
+func (s *Store) steamWishes(ctx context.Context, userID int64) ([]WishlistGame, error) {
+	return queryList(ctx, s.q(ctx), scanWishlistGame, `SELECT `+wishlistCols+` WHERE w.user_id = ? AND w.name <> '' ORDER BY w.app_id`, userID)
 }
