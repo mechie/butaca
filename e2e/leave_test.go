@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/chromedp/chromedp"
 )
@@ -287,6 +289,62 @@ func TestOfflinePageFollowsSettings(t *testing.T) {
 		page, err := chromedp.Run(ctx, chromedp.Evaluate[string](`caches.match("/offline").then(r => r.text())`, chromedp.EvalAwaitPromise))
 		return err == nil && strings.Contains(page, `<html lang="ca" data-theme="dark"`)
 	})
+}
+
+// A page that can't be reached gives way to the one kept for that, whose
+// Try again asks for the page that was wanted.
+func TestOfflineTryAgain(t *testing.T) {
+	s := start(t)
+	s.open("/library")
+	s.eventually("the service worker", func(ctx context.Context) bool {
+		on, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`!!navigator.serviceWorker.controller`))
+		return err == nil && on
+	})
+	var offline atomic.Bool
+	s.hold(func(*http.Request) bool {
+		if offline.Load() {
+			panic(http.ErrAbortHandler) // hangs up
+		}
+		return false
+	})
+	offline.Store(true)
+	s.open("/people/new?back=%2Fpeople")
+	s.wantContains("h1", "can't be reached")
+	offline.Store(false)
+	s.takeProblems() // what couldn't be loaded
+	s.tapToLoad(`[data-hook=error-page] a`)
+	if p := s.path(); p != "/people/new?back=%2Fpeople" || s.count(`input[name=name]`) != 1 {
+		t.Errorf("Try again leads to %s", p)
+	}
+}
+
+// A toast stays while the keyboard is on its Undo, whatever the pointer
+// does, and while the pointer is on it.
+func TestToastStays(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Glass Orchard", "start", "")
+	s.tapToLoad(saveForm)
+	s.tap(topDone)
+	s.tapToLoad(`[role=dialog] button[name=score][value="8"]`)
+	do := func(what, js string) {
+		step(s, what, chromedp.Evaluate[bool](`((t) => { `+js+`; return true; })(document.querySelector("[data-toast]"))`))
+	}
+	stays := func(when string) {
+		t.Helper()
+		time.Sleep(500 * time.Millisecond) // its 4.5 seconds are 45 ms by now
+		if s.count("[data-toast]:not(.gone)") != 1 {
+			t.Fatalf("the toast went %s", when)
+		}
+	}
+	do("the pointer on it", `const real = window.setTimeout; window.setTimeout = (f, ms) => real(f, ms / 100); t.dispatchEvent(new PointerEvent("pointerenter"))`)
+	stays("under the pointer")
+	do("the keyboard on its Undo", `t.querySelector("button").focus()`)
+	do("the pointer off it", `t.dispatchEvent(new PointerEvent("pointerleave"))`)
+	stays("with the keyboard on its Undo")
+	do("the pointer passing", `t.dispatchEvent(new PointerEvent("pointerenter")); t.dispatchEvent(new PointerEvent("pointerleave"))`)
+	stays("as the pointer passed")
+	do("the keyboard elsewhere", `t.querySelector("button").blur()`)
+	s.eventually("the toast to go", func(context.Context) bool { return s.count("[data-toast]") == 0 })
 }
 
 // A cover that's downloaded fades in; one the browser kept doesn't.
