@@ -253,14 +253,19 @@ func (s *Store) wishes(ctx context.Context, userID int64) ([]WishlistGame, error
 		g.title = titles.Numbered(g.Name)
 	}
 	groupWishes(list)
-	known := map[int]*comingWish{} // a copy IGDB has a date for, by group
+	known := map[int]comingWish{} // IGDB's date, by group; only a listed copy's is kept up to date
 	for _, g := range list {
-		if g.coming != nil && g.coming.igdb != "" && known[g.group] == nil {
-			known[g.group] = g.coming
+		if _, ok := known[g.group]; ok || !g.on || !g.listed {
+			continue
+		}
+		if g.coming != nil && g.coming.igdb != "" {
+			known[g.group] = *g.coming
+		} else if g.AppID != 0 && g.IGDBID != 0 && g.Release != "" {
+			known[g.group] = comingWish{igdb: g.Release, quarter: g.Quarter}
 		}
 	}
 	for i := range list {
-		if g := &list[i]; g.coming != nil && g.coming.igdb == "" && known[g.group] != nil {
+		if g := &list[i]; g.coming != nil && g.coming.igdb == "" && known[g.group].igdb != "" {
 			g.coming.igdb, g.coming.quarter = known[g.group].igdb, known[g.group].quarter
 			g.expect()
 		}

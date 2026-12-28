@@ -580,6 +580,19 @@ func TestWishCopiesChange(t *testing.T) {
 		if len(l.Coming) != 1 || l.Coming[0].Service != "epic" || l.Coming[0].Release != "2028" || l.Coming[0].Quarter != 2 {
 			t.Errorf("%+v", l)
 		}
+		// Off its wishlist, nor is its date asked about any more.
+		w.wishAt("gog", later(1))
+		l, err = w.s.Wishlist(w.ctx, w.u, "2026-12-11", time.UTC)
+		w.ok(err)
+		if len(l.Coming) != 1 || l.Coming[0].Release != "2027-02-02" || l.Coming[0].Quarter != 0 {
+			t.Errorf("off GOG's: %+v", l)
+		}
+		w.wish(wishDay.AddDate(0, 0, -20), map[int64]WishDetails{5: {Name: "Fern", IGDBID: 7, Release: "2028", Quarter: 3}})
+		l, err = w.s.Wishlist(w.ctx, w.u, "2027-02-03", time.UTC)
+		w.ok(err)
+		if len(l.Coming) != 1 || l.Coming[0].Service != "epic" || l.Coming[0].Release != "2028" || l.Coming[0].Quarter != 3 {
+			t.Errorf("Steam's too: %+v", l)
+		}
 	})
 	t.Run("the backlog's, still to come elsewhere", func(t *testing.T) {
 		t.Parallel()
