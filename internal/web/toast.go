@@ -24,8 +24,11 @@ type toast struct {
 	// no Entry, in several; no From, no Undo.
 	Entry, From, To int64
 	// Wish is the wishlist game it skipped, which Undo brings back.
-	Wish int64
+	Wish wishRef
 }
+
+// wishRef names a wishlist game by its row or, on Steam, its app.
+type wishRef struct{ ID, AppID int64 }
 
 const toastCookie = "toast"
 
@@ -43,8 +46,11 @@ func (s *server) setToast(w http.ResponseWriter, t toast) {
 		v.Set("f", s.IDs.Encode(t.From))
 		v.Set("to", s.IDs.Encode(t.To))
 	}
-	if t.Wish != 0 {
-		v.Set("w", strconv.FormatInt(t.Wish, 10))
+	if t.Wish.AppID != 0 {
+		v.Set("w", strconv.FormatInt(t.Wish.AppID, 10))
+	}
+	if t.Wish.ID != 0 {
+		v.Set("wi", s.IDs.Encode(t.Wish.ID))
 	}
 	http.SetCookie(w, &http.Cookie{Name: toastCookie, Value: base64.RawURLEncoding.EncodeToString([]byte(v.Encode())),
 		Path: "/", MaxAge: 60, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
@@ -73,7 +79,8 @@ func (s *server) takeToast(w http.ResponseWriter, r *http.Request) *toast {
 	t.Entry, _ = s.IDs.Decode(v.Get("e"))
 	t.From, _ = s.IDs.Decode(v.Get("f"))
 	t.To, _ = s.IDs.Decode(v.Get("to"))
-	t.Wish, _ = strconv.ParseInt(v.Get("w"), 10, 64)
+	t.Wish.AppID, _ = strconv.ParseInt(v.Get("w"), 10, 64)
+	t.Wish.ID, _ = s.IDs.Decode(v.Get("wi"))
 	return t
 }
 

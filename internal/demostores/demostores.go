@@ -23,6 +23,17 @@ type Store struct {
 	Ago           int    // days since it was read
 	SignedOut     bool
 	Games         []Game
+	Wishes        []Wish // nil: its wishlist isn't read
+}
+
+// Wish is a game on the wishlist there.
+type Wish struct {
+	ID, Name string
+	IGDB     int64
+	Days     int  // since it came out; below 0: until it does
+	Undated  bool // to come, no day known
+	Skipped  bool
+	Cover    string
 }
 
 // Game is a game owned there.
@@ -46,23 +57,30 @@ var All = []Store{
 		{ID: "1910021", Name: "Vesper Rail", Minutes: 45, Played: 90, Cover: "https://covers.example.com/vesper-rail.jpg"}, // IGDB has none
 		{ID: "1910022", Name: "Teacup Armada", IGDB: 9910022, Ignored: true},
 		{ID: "1910023", Name: "Glasshouse Gambit", IGDB: 9910023},
+	}, []Wish{
+		{ID: "1910029", Name: "The Quiet Cartographer", IGDB: 9910029, Days: 1500}, // on Steam's too
+		{ID: "1910031", Name: "Paper Lighthouse", IGDB: 9910031, Days: 6},
+		{ID: "1910032", Name: "Gravel & Grace", IGDB: 9910032, Days: 820},
+		{ID: "1910033", Name: "Tallow Street", Days: -55, Cover: "https://covers.example.com/tallow-street.jpg"}, // IGDB has none
+		{ID: "1910034", Name: "Bramble Post", Undated: true},
+		{ID: "1910035", Name: "Seven Sluices", IGDB: 9910035, Days: 300, Skipped: true},
 	}},
 	{"epic", "Orbit Gardener", 8, true, []Game{
 		{ID: "0a51f0c2", Name: "Marble Monastery", IGDB: 9910020, Minutes: 95, Played: 12},
 		{ID: "0b7be4d9", Name: "Copper Canyon Line", IGDB: 9910007},
 		{ID: "0c0d8812", Name: "Teacup Armada: Regatta Edition", IGDB: 9910022}, // ignored with GOG's
 		{ID: "0d3c5e77", Name: "Night Ferry Tycoon", Pending: true},
-	}},
+	}, nil},
 	{"itch", "orbit-gardener", 0, false, []Game{
 		{ID: "710001", Name: "Snail Courier"},
 		{ID: "710002", Name: "Vesper Rail"}, // GOG's, by its title
 		{ID: "710003", Name: "A Lamp for the Fog", Bundled: true},
 		{ID: "710004", Name: "Moth Hotel", IGDB: 9910017, Bundled: true}, // tracked
-	}},
+	}, nil},
 	{"battlenet", "", 120, false, []Game{
 		{ID: "ember-siege", Name: "Ember Siege", IGDB: 9910024},
 		{ID: "lantern-market", Name: "Lantern Market", IGDB: 9910003},
-	}},
+	}, nil},
 }
 
 // Owned lists the store's games as its connector does.
@@ -78,6 +96,20 @@ func (s Store) Owned(now time.Time) []storesync.Game {
 	return out
 }
 
+// Wished lists the store's wishlist as its connector does, as it was some
+// days ago.
+func (s Store) Wished(now time.Time, ago int) []storesync.Wish {
+	var out []storesync.Wish
+	for _, w := range s.Wishes {
+		x := storesync.Wish{ID: w.ID, Name: w.Name, Coming: w.Undated || w.Days < ago, CoverURL: w.Cover}
+		if !w.Undated {
+			x.Release = now.AddDate(0, 0, -w.Days)
+		}
+		out = append(out, x)
+	}
+	return out
+}
+
 // Connectors are every store's, none of which calls it.
 func Connectors() (accounts []storesync.Account, files []storesync.File) {
 	for _, s := range All {
@@ -86,6 +118,8 @@ func Connectors() (accounts []storesync.Account, files []storesync.File) {
 			files = append(files, file{s})
 		case s.Service == "itch":
 			accounts = append(accounts, signIn{owned{s}})
+		case s.Wishes != nil:
+			accounts = append(accounts, wisher{typed{owned{s}}})
 		default:
 			accounts = append(accounts, typed{owned{s}})
 		}
@@ -119,6 +153,13 @@ func (a typed) Connect(_ context.Context, input string) (storesync.Credentials, 
 		return storesync.Credentials{}, storesync.ErrInput
 	}
 	return a.credentials(), nil
+}
+
+// wisher is a typed account with a wishlist.
+type wisher struct{ typed }
+
+func (a wisher) Wishes(context.Context, string, func(string) error) ([]storesync.Wish, error) {
+	return a.s.Wished(time.Now(), 0), nil
 }
 
 // signIn is an account with a sign-in on its store's site: it lets anyone in, and

@@ -65,7 +65,7 @@ func TestSteamWishlist(t *testing.T) {
 
 	page := c.get("/inbox")
 	contains(t, "inbox", page, "Out now", "Tin Observatory", "out 24 Oct 2026 · on your wishlist",
-		"On your Steam wishlist", "Saltpan Express", "since ",
+		"On your wishlist", "Saltpan Express", "since ",
 		"coming 2 Nov 2026", "coming Q2 2027", "Kelp Radio", "to be announced",
 		`href="/inbox?show=seasons">New <span class="n">1</span>`, `href="/inbox?show=coming">Upcoming <span class="n">3</span>`)
 	lacks(t, "a quarter's made-up day", page, "30 Jun")

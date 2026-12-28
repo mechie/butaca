@@ -1461,7 +1461,7 @@ var en = map[string]string{
 	"playhistory.achievements.other": "%d achievements",
 
 	"wish.out_now":      "Out now",
-	"wish.offered":      "On your Steam wishlist",
+	"wish.offered":      "On your wishlist",
 	"wish.listed":       "on your wishlist",
 	"wish.since":        "since %s",
 	"wish.tba":          "to be announced",

@@ -41,8 +41,11 @@ var SlowKinds = []string{Kind}
 const syncLimit = 30 * time.Minute
 
 // recheck is how long a game IGDB didn't know waits before it's asked
-// about again.
-const recheck = 30 * 24 * time.Hour
+// about again, and daily one on a wishlist that isn't out: its date moves.
+const (
+	recheck = 30 * 24 * time.Hour
+	daily   = staleAfter
+)
 
 // matchBatch is how many games one job asks IGDB about: some 4
 // requests by ID and 10 by title. More take another job, after whatever
@@ -57,7 +60,7 @@ const coverEvery = 2 * time.Second
 type Matcher interface {
 	StoreGames(ctx context.Context, source int, uids []string) (map[string]igdb.StoreGame, error)
 	GamesByTitle(ctx context.Context, titles []string, source int) (map[string]igdb.StoreGame, error)
-	Covers(ctx context.Context, ids []int64) (map[int64]igdb.StoreGame, error)
+	GamesByID(ctx context.Context, ids []int64) (map[int64]igdb.StoreGame, error)
 }
 
 // crowded are the stores where anyone publishes, so that a title says
@@ -117,6 +120,24 @@ func (s *Syncer) typed(service string) Typed {
 // CanType says whether typing something connects a store's account.
 func (s *Syncer) CanType(service string) bool { return s.typed(service) != nil }
 
+// CanWish says whether the wishlist of a store's account can be read.
+func (s *Syncer) CanWish(service string) bool {
+	_, ok := s.account(service).(Wisher)
+	return ok
+}
+
+// SetWishlist turns reading the wishlist of the user's account on or off,
+// and reads it at once.
+func (s *Syncer) SetWishlist(ctx context.Context, userID int64, service string, on bool) error {
+	if !s.CanWish(service) {
+		return ErrService
+	}
+	if err := s.Store.SetStoreWishlist(ctx, userID, service, on); err != nil || !on {
+		return err
+	}
+	return s.SyncNow(ctx, userID, service)
+}
+
 type job struct {
 	UserID  int64  `json:"user_id"`
 	Service string `json:"service,omitempty"`
@@ -151,7 +172,7 @@ func (s *Syncer) Schedule(ctx context.Context) error {
 	if s.IGDB == nil {
 		return nil
 	}
-	users, err := s.Shared.StoreUsersToMatch(ctx, now.Add(-recheck))
+	users, err := s.Shared.StoreUsersToMatch(ctx, now.Add(-recheck), now.Add(-daily))
 	if err != nil {
 		return err
 	}
@@ -267,6 +288,8 @@ type Status struct {
 	State   State
 	Name    string    // the account's; "": not known
 	Synced  time.Time // when it was last read whole, or its file brought; zero: never
+	// CanWish: the account's wishlist can be read; Wishlist: and is.
+	CanWish, Wishlist bool
 	store.StoreCounts
 }
 
@@ -293,6 +316,7 @@ func (s *Syncer) Statuses(ctx context.Context, userID int64) ([]Status, error) {
 		if i := slices.IndexFunc(accounts, func(a store.StoreAccount) bool { return a.Service == service }); i >= 0 {
 			a := accounts[i]
 			st.Account, st.Name, st.Synced, st.StoreCounts = a.Connected, a.Name, a.Synced, counts[service]
+			st.CanWish, st.Wishlist = a.Connected && s.CanWish(service), a.Wishlist
 			if st.State, err = s.state(ctx, userID, a); err != nil {
 				return nil, err
 			}
@@ -354,7 +378,7 @@ func (s *Syncer) sync(ctx context.Context, payload json.RawMessage) error {
 	}
 	limited, cancel := context.WithTimeout(ctx, syncLimit)
 	defer cancel()
-	games, err := a.Games(limited, secret, func(renewed string) error {
+	renew := func(renewed string) error {
 		if renewed == "" {
 			return errors.New("renewed with no secret")
 		}
@@ -364,7 +388,8 @@ func (s *Syncer) sync(ctx context.Context, payload json.RawMessage) error {
 			secret = renewed
 		}
 		return err
-	})
+	}
+	games, err := a.Games(limited, secret, renew)
 	if err != nil {
 		return s.failed(ctx, j, secret, err)
 	}
@@ -376,7 +401,40 @@ func (s *Syncer) sync(ctx context.Context, payload json.RawMessage) error {
 		return err
 	}
 	s.Log.Info("store sync", "service", j.Service, "user", j.UserID, "games", len(games))
+	s.syncWishes(limited, a, j, func() string { return secret }, renew)
 	return s.identify(ctx, j.UserID)
+}
+
+// syncWishes reads the account's wishlist, if the user wants it. It's an
+// extra: without it, the sync has still worked, and the next one tries
+// again.
+func (s *Syncer) syncWishes(ctx context.Context, a Account, j job, secret func() string, renew func(string) error) {
+	w, ok := a.(Wisher)
+	if !ok {
+		return
+	}
+	n, err := func() (int, error) {
+		account, err := s.Store.StoreAccount(ctx, j.UserID, j.Service)
+		if err != nil || !account.Wishlist {
+			return 0, err
+		}
+		wishes, err := w.Wishes(ctx, secret(), renew)
+		if err != nil {
+			return 0, err
+		}
+		list := make([]store.StoreWish, len(wishes))
+		for i, x := range wishes {
+			list[i] = store.StoreWish(x)
+		}
+		return len(list), s.Store.SaveStoreWishes(ctx, j.UserID, j.Service, secret(), list, s.now())
+	}()
+	switch {
+	case errors.Is(err, store.ErrNotFound): // the user changed it meanwhile
+	case err != nil:
+		s.Log.Warn("store sync: wishlist not read", "service", j.Service, "user", j.UserID, "err", err)
+	default:
+		s.Log.Info("store wishlist", "service", j.Service, "user", j.UserID, "games", n)
+	}
 }
 
 // failed is what a sync that couldn't read an account ends with. Nothing

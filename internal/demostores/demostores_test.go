@@ -53,6 +53,28 @@ func TestConnectors(t *testing.T) {
 	}
 }
 
+func TestWished(t *testing.T) {
+	now := time.Date(2026, 11, 3, 9, 30, 20, 0, time.UTC)
+	s := Store{Wishes: []Wish{{ID: "a", Days: 6}, {ID: "b", Days: -5}, {ID: "c", Undated: true}}}
+	for ago, want := range map[int][]bool{0: {false, true, true}, 21: {true, true, true}, 6: {false, true, true}} {
+		for i, w := range s.Wished(now, ago) {
+			if w.Coming != want[i] || w.Release.IsZero() != (w.ID == "c") {
+				t.Errorf("%d days ago: %+v", ago, w)
+			}
+		}
+	}
+	accounts, _ := Connectors()
+	for _, a := range accounts {
+		if w, ok := a.(storesync.Wisher); ok != (a.Service() == "gog") {
+			t.Errorf("%s has a wishlist: %v", a.Service(), ok)
+		} else if ok {
+			if l, err := w.Wishes(t.Context(), Secret, nil); err != nil || len(l) == 0 {
+				t.Errorf("%s wishes for %v, %v", a.Service(), l, err)
+			}
+		}
+	}
+}
+
 func TestOwned(t *testing.T) {
 	now := time.Date(2026, 11, 3, 9, 30, 20, 0, time.UTC)
 	got := Store{Games: []Game{{ID: "a", Played: 2}, {ID: "b"}}}.Owned(now)

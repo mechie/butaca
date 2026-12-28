@@ -15,14 +15,15 @@ type StoreAccount struct {
 	Connected bool      // its games are read again by the sync
 	SignedOut bool      // connected, but the store no longer takes the credentials
 	Synced    time.Time // when its list was last read whole, or a file brought; zero: never
+	Wishlist  bool      // the user wants its wishlist read too
 }
 
-const storeAccountCols = `service, name, connected, connected AND signed_out_at IS NOT NULL, coalesce(synced_at, '')`
+const storeAccountCols = `service, name, connected, connected AND signed_out_at IS NOT NULL, coalesce(synced_at, ''), wishlist IS NOT NULL`
 
 func scanStoreAccount(r scanner) (StoreAccount, error) {
 	var a StoreAccount
 	var synced string
-	err := r.Scan(&a.Service, &a.Name, &a.Connected, &a.SignedOut, &synced)
+	err := r.Scan(&a.Service, &a.Name, &a.Connected, &a.SignedOut, &synced, &a.Wishlist)
 	a.Synced = parseTS(synced)
 	return a, err
 }
@@ -88,13 +89,14 @@ func (s *Store) DisconnectStore(ctx context.Context, userID int64, service strin
 	})
 }
 
-// forgetStoreGames takes away what a store listed, play included.
+// forgetStoreGames takes away what a store listed, play and wishlist
+// included.
 func forgetStoreGames(ctx context.Context, tx *sql.Tx, userID int64, service string) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE store_games SET gone_at = coalesce(gone_at, `+nowSQL+`), minutes = 0, last_played = NULL
 		WHERE user_id = ? AND service = ?`, userID, service); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `UPDATE store_accounts SET synced_at = NULL WHERE user_id = ? AND service = ?`, userID, service)
+	_, err := tx.ExecContext(ctx, `UPDATE store_accounts SET synced_at = NULL, wishlist_at = NULL WHERE user_id = ? AND service = ?`, userID, service)
 	return err
 }
 
@@ -129,8 +131,9 @@ func (s *Shared) StoresToSync(ctx context.Context, before time.Time) ([]UserStor
 		AND (synced_at IS NULL OR synced_at < ?) ORDER BY user_id, service`, ts(before))
 }
 
-// StoreUsersToMatch lists the users with store games IGDB should be asked
-// about (StoreToMatch).
-func (s *Shared) StoreUsersToMatch(ctx context.Context, recheck time.Time) ([]int64, error) {
-	return queryList(ctx, s.q(ctx), scanOne[int64], `SELECT DISTINCT user_id FROM store_games WHERE `+storeToMatch+` ORDER BY user_id`, ts(recheck))
+// StoreUsersToMatch lists the users with store games or wishes IGDB should
+// be asked about (StoreToMatch, StoreWishesToAsk).
+func (s *Shared) StoreUsersToMatch(ctx context.Context, recheck, daily time.Time) ([]int64, error) {
+	return queryList(ctx, s.q(ctx), scanOne[int64], `SELECT user_id FROM store_games WHERE `+storeToMatch+`
+		UNION SELECT w.user_id `+wishesToAsk+` ORDER BY user_id`, ts(recheck), ts(recheck), ts(daily))
 }

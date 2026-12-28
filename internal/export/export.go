@@ -110,6 +110,7 @@ var tables = []table{
 	// The other stores' mirror, for what the user ignored, and
 	// as a file they brought isn't read again.
 	{"store_games", "t.user_id = ?1"},
+	{"store_wishes", "t.user_id = ?1"}, // and skipped
 	// Matching imported works to providers: what the user decided (picked,
 	// kept custom) and the import's hints, which leave works.metadata when
 	// a work is matched. The candidates and an anime show's proposed

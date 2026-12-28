@@ -1596,7 +1596,7 @@ var ca = map[string]string{
 	"playhistory.achievements.other": "%d assoliments",
 
 	"wish.out_now":      "Ja disponibles",
-	"wish.offered":      "Desitjos de Steam",
+	"wish.offered":      "A la teva llista de desitjos",
 	"wish.listed":       "entre els desitjos",
 	"wish.since":        "des del %s",
 	"wish.tba":          "data per anunciar",

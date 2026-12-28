@@ -41,6 +41,17 @@ type Game struct {
 	Bundled bool
 }
 
+// Wish is a game on an account's wishlist.
+type Wish struct {
+	ID       string // the store's own, stable between syncs
+	Name     string
+	Added    time.Time // zero: the store doesn't say
+	Coming   bool      // not out there yet
+	Release  time.Time // there; zero: the store gives no day
+	IGDBUIDs []string  // as Game's
+	CoverURL string    // as Game's
+}
+
 // Credentials are a signed-in account. Secret is the connector's own to
 // read; it's never logged, exported or shown.
 type Credentials struct {
@@ -56,6 +67,13 @@ type Account interface {
 	// error. A store that replaces its secret on use calls renewed with the
 	// new one before going on, and stops if that fails.
 	Games(ctx context.Context, secret string, renewed func(secret string) error) ([]Game, error)
+}
+
+// Wisher is an Account whose wishlist can be read too.
+type Wisher interface {
+	Account
+	// Wishes lists the whole wishlist, or an error; renewed is as for Games.
+	Wishes(ctx context.Context, secret string, renewed func(secret string) error) ([]Wish, error)
 }
 
 // Typed is an Account connected with what the user types or pastes here.

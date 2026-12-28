@@ -139,8 +139,8 @@ func TestReplacedCovers(t *testing.T) {
 	covers := func() [3]string {
 		t.Helper()
 		owned, err := s.Store.SteamGame(ctx, u, 20)
-		a, errA := s.Store.SteamWish(ctx, u, 30)
-		b, errB := s.Store.SteamWish(ctx, u, 40)
+		a, errA := s.Store.Wish(ctx, u, 0, 30)
+		b, errB := s.Store.Wish(ctx, u, 0, 40)
 		if err := errors.Join(err, errA, errB); err != nil {
 			t.Fatal(err)
 		}
@@ -217,7 +217,7 @@ func TestMovedCover(t *testing.T) {
 		}, func() (string, error) { g, err := s.Store.SteamGame(ctx, u, 20); return g.Cover, err }},
 		{"wished.jpg", `{"user_id":1,"app_id":30,"wishlist":"` + account + `"}`, func(url string) error {
 			return s.Store.SetSteamWishDetails(ctx, u, account, []int64{30}, map[int64]store.WishDetails{30: {Name: "Fern", CoverURL: url}}, now)
-		}, func() (string, error) { g, err := s.Store.SteamWish(ctx, u, 30); return g.Cover, err }},
+		}, func() (string, error) { g, err := s.Store.Wish(ctx, u, 0, 30); return g.Cover, err }},
 	} {
 		name := "moving-" + strings.TrimSuffix(c.name, ".jpg") + "-good.jpg"
 		whilst.Store(name, func() {

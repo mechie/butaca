@@ -51,6 +51,7 @@ func (sd *seeder) stores() {
 		}
 		return s.SetStoreMatches(ctx, u, asked, sd.now)
 	})
+	sd.storeWishes()
 	sd.do("ignoring store games", func() error {
 		games, err := s.UntrackedGames(ctx, u, "")
 		if err != nil {
@@ -64,5 +65,49 @@ func (sd *seeder) stores() {
 			}
 		}
 		return nil
+	})
+}
+
+// storeWishes reads the wishlists there twice, as wishlist does Steam's.
+func (sd *seeder) storeWishes() {
+	ctx, s, u := sd.ctx, sd.s, sd.u
+	known, skipped := map[string]int64{}, map[string]bool{}
+	for _, d := range demostores.All {
+		if d.Wishes == nil {
+			continue
+		}
+		sd.do("the wishlist on "+d.Service, func() error { return s.SetStoreWishlist(ctx, u, d.Service, true) })
+		for _, ago := range []int{21, 0} {
+			var list []store.StoreWish
+			for _, w := range d.Wished(sd.now, ago) {
+				list = append(list, store.StoreWish(w))
+			}
+			sd.do("reading the wishlist on "+d.Service, func() error {
+				return s.SaveStoreWishes(ctx, u, d.Service, demostores.Secret, list, sd.now.AddDate(0, 0, -ago))
+			})
+		}
+		for _, w := range d.Wishes {
+			known[w.Name], skipped[w.Name] = w.IGDB, w.Skipped
+		}
+	}
+	sd.do("matching store wishes", func() error {
+		games, err := s.StoreWishesToAsk(ctx, u, sd.now, sd.now, 1000)
+		if err != nil {
+			return err
+		}
+		var asked []store.StoreMatch
+		for _, g := range games {
+			m := store.StoreMatch{Asked: g, Game: known[g.Name]}
+			if m.Game != 0 {
+				m.CoverURL = igdbCoverURL(m.Game)
+			}
+			asked = append(asked, m)
+			if skipped[g.Name] {
+				if err := s.SkipWish(ctx, u, g.ID, 0, true); err != nil {
+					return err
+				}
+			}
+		}
+		return s.SetStoreWishMatches(ctx, u, asked, sd.now)
 	})
 }

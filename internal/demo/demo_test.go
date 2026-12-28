@@ -401,6 +401,12 @@ var features = []struct{ name, query string }{
 	{"one with only a quarter", `SELECT count(*) FROM steam_wishlist WHERE quarter IS NOT NULL`},
 	{"one to be announced", `SELECT count(*) FROM steam_wishlist WHERE unreleased = 1`},
 	{"one skipped", `SELECT count(*) FROM steam_wishlist WHERE skipped_at IS NOT NULL`},
+	{"a wishlist game on another store too", `SELECT count(*) FROM store_wishes g JOIN steam_wishlist s USING (user_id, igdb_id)`},
+	{"one out there since it was first seen", `SELECT count(*) FROM store_wishes WHERE out_at IS NOT NULL`},
+	{"one out there already", `SELECT count(*) FROM store_wishes WHERE NOT coming AND out_at IS NULL AND skipped_at IS NULL`},
+	{"one with its day there, and the store's own cover", `SELECT count(*) FROM store_wishes WHERE coming AND release > date('now') AND igdb_id IS NULL AND store_cover IS NOT NULL`},
+	{"one there to be announced", `SELECT count(*) FROM store_wishes WHERE coming AND release IS NULL`},
+	{"one there skipped", `SELECT count(*) FROM store_wishes WHERE skipped_at IS NOT NULL`},
 	{"a Steam game IGDB wasn't asked about", `SELECT count(*) FROM steam_games WHERE matched_at IS NULL`},
 	{"a game with achievements locked and unlocked", `SELECT count(*) FROM v_steam_progress WHERE unlocked > 0 AND NOT complete`},
 	{"a game with every achievement unlocked, and no pass at 100%", `SELECT count(*) FROM v_steam_progress sp WHERE sp.complete

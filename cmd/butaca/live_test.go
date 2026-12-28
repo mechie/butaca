@@ -343,7 +343,7 @@ func TestLiveIGDBStores(t *testing.T) {
 	if want := map[string]int64{"Baldur's Gate 3": 119171, "OUTER WILDS": 11737, "Dishonored® - Definitive Edition": 533, "Hades": 113112}; !maps.Equal(got, want) {
 		t.Errorf("by title %v, want %v", got, want)
 	}
-	covers, err := m.Covers(ctx, []int64{1942})
+	covers, err := m.GamesByID(ctx, []int64{1942})
 	if err != nil || !strings.HasPrefix(covers[1942].CoverURL, "https://images.igdb.com/") {
 		t.Errorf("covers %v, %v", covers, err)
 	}

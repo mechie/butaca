@@ -649,21 +649,30 @@ listened (`docs/research/antennapod.md` has the format).
   shaded square per month (relies on colour alone), one folded line for all
   years (bars too thin to tap).
 
-### Steam wishlist (2026-12-24)
-- **Off until turned on** (`users.steam_wishlist`): a whole wishlist would
+### Wishlists (2026-12-24, other stores 2026-12-28)
+- **Off until turned on**, store by store: a whole wishlist would
   arrive at once.
-- **IGDB says what a game is and when it's out on PC**, Steam's store only what
-  IGDB can't: fewer undocumented calls, and the entry added comes from IGDB.
+- **IGDB says what a game is and when it's out on PC**, the store only what
+  IGDB can't, and that it's out: fewer undocumented calls, and the entry added comes from IGDB.
 - **A date is shown as precisely as it's known**: a quarter is a quarter,
   and the game is out once it's over.
 - **Out now is for games released since a sync first listed them**; others
   are offered for the backlog. It's worked out from `seen_at` and the
   user's today, so nothing has to run on the day. A wished game on the backlog
   without a playthrough shows there too, even bought or off the wishlist by then.
-- **An empty wishlist changes nothing**: Steam answers a hidden one the
-  same. So the last game taken off a wishlist stays until another is added.
-- **Skipping is for good**, on that Steam account and for every edition of
-  the game; it's undone from the toast or under Ignored.
+- **An empty Steam wishlist changes nothing**: Steam answers a hidden one the
+  same, which other stores don't. So the last game taken off a wishlist stays until another is added.
+- **Skipping is for good**, for every edition of the game and on every
+  wishlist that has it; it's undone from the toast or under Ignored.
+- **One list for every store** (`store.Wishlist`): a game on several is one
+  row with their logos, out if any store has it out, and gone once it's owned
+  on any. Copies are one game by IGDB's ID or, where IGDB doesn't know one of
+  them, by title.
+- **Steam's stays in its own table**: it's keyed by account, and what Steam
+  gives (no names, no word for hidden) needs asking about apart. Moving it
+  would risk what users skipped for nothing they'd see.
+- **A wishlist that can't be read doesn't fail the sync**: the library is
+  what counts as owned.
 
 ### Time played (2026-12-24)
 Stats and Wrapped count the time on a year's games the same way

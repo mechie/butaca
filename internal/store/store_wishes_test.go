@@ -1,0 +1,353 @@
+package store
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mechie/butaca/internal/fuzzy"
+)
+
+// connect gives the user an account at a store whose wishlist is read.
+func (w wisher) connect(service string) {
+	w.Helper()
+	w.ok(w.s.ConnectStore(w.ctx, w.u, service, "alex", service), w.s.SetStoreWishlist(w.ctx, w.u, service, true))
+}
+
+// wishAt is a store's whole wishlist, as a sync at finds it.
+func (w wisher) wishAt(service string, at time.Time, wishes ...StoreWish) {
+	w.Helper()
+	w.ok(w.s.SaveStoreWishes(w.ctx, w.u, service, service, wishes, at))
+}
+
+func (w wisher) toAsk(recheck, daily time.Time) []StoreUnmatched {
+	w.Helper()
+	return must[[]StoreUnmatched](w.T)(w.s.StoreWishesToAsk(w.ctx, w.u, recheck, daily, 100))
+}
+
+// identify says what IGDB has for the games, by name.
+func (w wisher) identify(at time.Time, known map[string]StoreMatch) {
+	w.Helper()
+	var list []StoreMatch
+	for _, g := range w.toAsk(at.AddDate(1, 0, 0), at.AddDate(1, 0, 0)) {
+		if m, ok := known[g.Name]; ok {
+			m.Asked = g
+			list = append(list, m)
+		}
+	}
+	w.ok(w.s.SetStoreWishMatches(w.ctx, w.u, list, at))
+}
+
+func (w wisher) wishRow(service, id string) int64 {
+	w.Helper()
+	var row int64
+	w.ok(w.s.DB.QueryRowContext(w.ctx, `SELECT id FROM store_wishes WHERE user_id = ? AND service = ? AND game_id = ?`, w.u, service, id).Scan(&row))
+	return row
+}
+
+func onDay(v string) time.Time {
+	t, _ := time.Parse(time.DateOnly, v)
+	return t
+}
+
+func TestStoreWishes(t *testing.T) {
+	t.Parallel()
+	w := newWisher(t)
+	if err := w.s.SetStoreWishlist(w.ctx, w.u, "gog", true); err != ErrNotFound {
+		t.Errorf("with no account: %v", err)
+	}
+	w.ok(w.s.ConnectStore(w.ctx, w.u, "gog", "alex", "gog"))
+	list := []StoreWish{{ID: "1", Name: "Kelp"}, {ID: "2", Name: " Moth Hotel "}, {ID: "3"}, {Name: "No ID"}}
+	if err := w.s.SaveStoreWishes(w.ctx, w.u, "gog", "gog", list, wishDay); err != ErrNotFound {
+		t.Errorf("saved a wishlist that's off: %v", err)
+	}
+	w.connect("gog")
+	if err := w.s.SaveStoreWishes(w.ctx, w.u, "gog", "old", list, wishDay); err != ErrNotFound {
+		t.Errorf("saved with another secret: %v", err)
+	}
+	w.wishAt("gog", wishDay, list...)
+	w.want("2026-12-10", "offered: 3, Kelp, Moth Hotel")
+
+	// Off it, a game goes, and back on it's as it was.
+	w.ok(w.s.SkipWish(w.ctx, w.u, w.wishRow("gog", "1"), 0, true))
+	w.wishAt("gog", wishDay.Add(time.Hour), list[1])
+	w.want("2026-12-10", "offered: Moth Hotel")
+	w.wishAt("gog", wishDay.Add(2*time.Hour), list[:2]...)
+	const both = "offered: Moth Hotel; skipped: Kelp"
+	w.want("2026-12-10", both)
+	w.ok(w.s.SetStoreWishlist(w.ctx, w.u, "gog", false))
+	w.want("2026-12-10", "")
+	w.ok(w.s.SetStoreWishlist(w.ctx, w.u, "gog", true))
+	w.want("2026-12-10", both)
+	// An empty list is one too.
+	w.wishAt("gog", wishDay.Add(3*time.Hour))
+	w.want("2026-12-10", "")
+	w.wishAt("gog", wishDay.Add(4*time.Hour), list[:2]...)
+
+	// Another account's isn't this one's, until it's read.
+	w.ok(w.s.ConnectStore(w.ctx, w.u, "gog", "sam", "gog"))
+	w.want("2026-12-10", "")
+	w.connect("gog")
+	w.wishAt("gog", wishDay.Add(5*time.Hour), list[:2]...)
+	w.ok(w.s.DisconnectStore(w.ctx, w.u, "gog"))
+	w.want("2026-12-10", "")
+	if a, err := w.s.StoreAccounts(w.ctx, w.u); err != nil || len(a) != 0 {
+		t.Errorf("accounts %v, %v", a, err)
+	}
+}
+
+// When a game is to come is IGDB's to say, and that it's out the store's.
+func TestStoreWishDates(t *testing.T) {
+	t.Parallel()
+	const d0 = "2026-12-10"
+	for _, c := range []struct {
+		name  string
+		wish  StoreWish
+		igdb  StoreMatch
+		out   int // days until a sync finds it out; 0: never
+		wants map[fuzzy.Date]string
+	}{
+		{"out", StoreWish{}, StoreMatch{}, 0, map[fuzzy.Date]string{d0: "offered"}},
+		{"out, by IGDB's date later", StoreWish{}, StoreMatch{Release: "2028"}, 0, map[fuzzy.Date]string{d0: "offered"}},
+		{"out long ago", StoreWish{Release: onDay("2020-03-01")}, StoreMatch{}, 0, map[fuzzy.Date]string{d0: "offered"}},
+		{"out that day", StoreWish{Release: day(d0)}, StoreMatch{}, 0, map[fuzzy.Date]string{d0: "out"}},
+		{"the store's day", StoreWish{Coming: true, Release: onDay("2026-12-20")}, StoreMatch{}, 0, map[fuzzy.Date]string{"2026-12-19": "coming", "2026-12-20": "out"}},
+		{"IGDB's over it", StoreWish{Coming: true, Release: onDay("2026-12-31")}, StoreMatch{Release: "2027", Quarter: 1}, 0, map[fuzzy.Date]string{"2027-03-31": "coming", "2027-04-01": "out"}},
+		{"IGDB's over by then", StoreWish{Coming: true, Release: onDay("2026-12-20")}, StoreMatch{Release: "2026-12-10"}, 0, map[fuzzy.Date]string{"2026-12-19": "coming", "2026-12-20": "out"}},
+		{"both over by then", StoreWish{Coming: true, Release: onDay("2026-12-09")}, StoreMatch{Release: "2026-11"}, 0, map[fuzzy.Date]string{"2030-01-01": "coming"}},
+		{"the store's for that day", StoreWish{Coming: true, Release: day(d0)}, StoreMatch{}, 0, map[fuzzy.Date]string{d0: "out"}},
+		{"no date", StoreWish{Coming: true}, StoreMatch{}, 0, map[fuzzy.Date]string{"2030-01-01": "coming"}},
+		{"out since, undated", StoreWish{Coming: true}, StoreMatch{Release: "2028"}, 3, map[fuzzy.Date]string{"2026-12-13": "out"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			w := newWisher(t)
+			w.connect("gog")
+			c.wish.ID, c.wish.Name = "1", "Kelp"
+			w.wishAt("gog", wishDay, c.wish)
+			w.identify(wishDay, map[string]StoreMatch{"Kelp": c.igdb})
+			if c.out > 0 {
+				c.wish.Coming = false
+				w.wishAt("gog", wishDay.AddDate(0, 0, c.out), c.wish)
+			}
+			for on, want := range c.wants {
+				w.want(on, want+": Kelp")
+			}
+		})
+	}
+
+	// It came out the day it was seen to, not the store's date for
+	// another platform's, before or after; one the store dates between is.
+	w := newWisher(t)
+	w.connect("gog")
+	wishes := []StoreWish{{ID: "1", Name: "Early"}, {ID: "2", Name: "Late"}, {ID: "3", Name: "Between"}, {ID: "4", Name: "First"}, {ID: "5", Name: "Last"}}
+	dates := []string{"2019-05-01", "2027-01-01", "2026-12-12", "2026-12-10", "2026-12-14"}
+	for _, coming := range []bool{true, false, false} {
+		for i := range wishes {
+			wishes[i].Coming = coming
+			if !coming {
+				wishes[i].Release = day(dates[i])
+			}
+		}
+		at := wishDay
+		if !coming {
+			at = wishDay.AddDate(0, 0, 4)
+		}
+		w.wishAt("gog", at, wishes...)
+	}
+	l, err := w.s.Wishlist(w.ctx, w.u, "2026-12-14", time.UTC)
+	w.ok(err)
+	got := map[string]fuzzy.Date{}
+	for _, g := range l.Out {
+		got[g.Name] = g.Release
+	}
+	want := map[string]fuzzy.Date{"Early": "2026-12-14", "Late": "2026-12-14", "Between": "2026-12-12", "First": "2026-12-10", "Last": "2026-12-14"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("out %v, want %v", got, want)
+	}
+	// Put off again, it's still to come.
+	wishes[0].Coming, wishes[0].Release = true, time.Time{}
+	w.wishAt("gog", wishDay.AddDate(0, 0, 5), wishes[0])
+	w.want("2026-12-16", "coming: Early")
+}
+
+// A game is one, on however many wishlists.
+func TestWishlistsTogether(t *testing.T) {
+	t.Parallel()
+	w := newWisher(t)
+	w.connect("gog")
+	w.connect("epic")
+	added := wishDay.Add(-36 * time.Hour) // between Kelp and Moth Hotel
+	w.wish(wishDay, map[int64]WishDetails{1: {Name: "Kelp", IGDBID: 71, Release: "2020"}, 2: {Name: "Moth Hotel", IGDBID: 72, Release: "2028"},
+		3: {Name: "Fern", Release: "2020"}, 4: {Name: "Prism", IGDBID: 74, Release: "2006"}})
+	w.wishAt("gog", wishDay, StoreWish{ID: "a", Name: "Kelp: Deluxe"}, StoreWish{ID: "b", Name: "Moth Hotel"}, StoreWish{ID: "c", Name: "FERN™", Added: added},
+		StoreWish{ID: "d", Name: "Prism"})
+	w.wishAt("epic", wishDay, StoreWish{ID: "x", Name: "Moth Hotel"}, StoreWish{ID: "y", Name: "Saltpan"})
+	// Two of one title that IGDB tells apart are two.
+	w.identify(wishDay, map[string]StoreMatch{"Kelp: Deluxe": {Game: 71}, "Prism": {Game: 75}})
+	const all = "offered: Kelp, FERN™, Moth Hotel, Prism, Prism, Saltpan"
+	w.want("2026-12-10", all)
+	l, err := w.s.Wishlist(w.ctx, w.u, "2026-12-10", time.UTC)
+	w.ok(err)
+	services := func(g WishlistGame) string { return strings.Join(g.Services, "+") }
+	var on []string
+	for _, g := range l.Offered {
+		on = append(on, services(g))
+	}
+	if got := strings.Join(on, " "); got != "steam+gog steam+gog steam+gog+epic steam gog epic" {
+		t.Errorf("on %s", got)
+	}
+
+	// Each finds the others, and skipping one skips all.
+	moth := w.wishRow("epic", "x")
+	g, err := w.s.Wish(w.ctx, w.u, moth, 0)
+	if err != nil || g.Service != "epic" || services(g) != "steam+gog+epic" || fmt.Sprint(g.ExternalIDs) != "map[epic:x gog:b steam:2]" {
+		t.Errorf("wish %+v, %v", g, err)
+	}
+	w.ok(w.s.SkipWish(w.ctx, w.u, moth, 0, true))
+	w.want("2026-12-10", "offered: Kelp, FERN™, Prism, Prism, Saltpan; skipped: Moth Hotel")
+	w.ok(w.s.SkipWish(w.ctx, w.u, 0, 2, false))
+	w.want("2026-12-10", all)
+	for _, x := range []struct{ user, row int64 }{{w.u + 1, moth}, {w.u, 999}, {w.u, 0}} {
+		if _, err := w.s.Wish(w.ctx, x.user, x.row, 0); err != ErrNotFound {
+			t.Errorf("user %d's %d: %v", x.user, x.row, err)
+		}
+		if err := w.s.SkipWish(w.ctx, x.user, x.row, 0, true); err != ErrNotFound {
+			t.Errorf("skipping user %d's %d: %v", x.user, x.row, err)
+		}
+	}
+	// Skipped, it stays so on a wishlist that has it later.
+	w.ok(w.s.SkipWish(w.ctx, w.u, 0, 1, true), w.s.SetSteamWishlist(w.ctx, w.u, false))
+	w.wishAt("epic", wishDay, StoreWish{ID: "x", Name: "Moth Hotel"}, StoreWish{ID: "y", Name: "Saltpan"}, StoreWish{ID: "z", Name: "Kelp"})
+	w.want("2026-12-10", "offered: FERN™, Moth Hotel, Prism, Saltpan; skipped: Kelp, Kelp: Deluxe")
+	w.ok(w.s.SetSteamWishlist(w.ctx, w.u, true), w.s.SkipWish(w.ctx, w.u, 0, 1, false))
+	w.wishAt("epic", wishDay.Add(time.Second), StoreWish{ID: "x", Name: "Moth Hotel"}, StoreWish{ID: "y", Name: "Saltpan"})
+	w.want("2026-12-10", all)
+	// One no longer read isn't said to have it.
+	w.ok(w.s.SetStoreWishlist(w.ctx, w.u, "gog", false))
+	if g, err := w.s.Wish(w.ctx, w.u, moth, 0); err != nil || services(g) != "steam+epic" {
+		t.Errorf("with GOG's off: %+v, %v", g, err)
+	}
+	w.ok(w.s.SetStoreWishlist(w.ctx, w.u, "gog", true))
+
+	// Owned anywhere, by its game or by its title where IGDB doesn't know
+	// one of the two, it's gone from all.
+	w.ok(w.s.SaveStoreGames(w.ctx, w.u, "epic", "epic", []StoreOwned{{ID: "k", Name: "Kelp Gold", IGDBID: 71}, {ID: "p", Name: "Prism", IGDBID: 75}, {ID: "f", Name: "Fern", IGDBID: 73}, {ID: "m", Name: "Moth hotel"}}, wishDay))
+	w.want("2026-12-10", "offered: Prism, Saltpan")
+	w.ok(w.s.SaveStoreGames(w.ctx, w.u, "epic", "epic", nil, wishDay))
+	w.want("2026-12-10", all)
+	// So is one in the library, by any of its IDs.
+	must[int64](t)(w.s.AddEntry(w.ctx, w.u, NewEntry{Type: "game", Title: "Hotel of moths", ExternalIDs: map[string]any{"gog": "b"}}))
+	w.want("2026-12-10", "offered: Kelp, FERN™, Prism, Prism, Saltpan")
+}
+
+// Out at one store, a game is out, whichever is read first; on the backlog
+// too, and once.
+func TestWishOutSomewhere(t *testing.T) {
+	t.Parallel()
+	w := newWisher(t)
+	w.connect("gog")
+	w.wish(wishDay, map[int64]WishDetails{1: {Name: "Kelp", Release: "2028"}, 2: {Name: "Moth", Release: "2020"}, 3: {Name: "Fern", Release: "2026-12-12"}})
+	w.wishAt("gog", wishDay, StoreWish{ID: "1", Name: "Kelp"}, StoreWish{ID: "2", Name: "Moth", Coming: true}, StoreWish{ID: "3", Name: "Fern", Coming: true, Release: onDay("2026-12-12")})
+	w.want("2026-12-10", "offered: Kelp, Moth; coming: Fern")
+	w.connect("epic")
+	w.wishAt("epic", wishDay, StoreWish{ID: "x", Name: "Fern"})
+	w.want("2026-12-10", "offered: Kelp, Moth, Fern")
+	l, err := w.s.Wishlist(w.ctx, w.u, "2026-12-10", time.UTC)
+	w.ok(err)
+	if g := l.Offered[2]; g.Service != "epic" || strings.Join(g.Services, "+") != "steam+gog+epic" || len(g.ExternalIDs) != 3 {
+		t.Errorf("Fern %+v", g)
+	}
+	w.wishAt("epic", wishDay.Add(time.Second))
+	must[int64](t)(w.s.AddEntry(w.ctx, w.u, NewEntry{Type: "game", Title: "My fern", Backlog: true, ExternalIDs: map[string]any{"gog": "3"}}))
+	w.want("2026-12-10", "offered: Kelp, Moth")
+	w.want("2026-12-12", "out: My fern; offered: Kelp, Moth")
+}
+
+func TestStoreWishesToAsk(t *testing.T) {
+	t.Parallel()
+	w := newWisher(t)
+	w.connect("gog")
+	w.wishAt("gog", wishDay, StoreWish{ID: "1", Name: "Known", IGDBUIDs: []string{"1"}}, StoreWish{ID: "2", Name: "Unknown"}, StoreWish{ID: "3", Name: "Coming", Coming: true}, StoreWish{ID: "4", Name: "Coverless"})
+	w.identify(wishDay, map[string]StoreMatch{"Known": {Game: 71, CoverURL: "a"}, "Unknown": {}, "Coming": {Game: 73, CoverURL: "b", Release: "2028", Quarter: 2}, "Coverless": {Game: 74}})
+	before, after := wishDay, wishDay.Add(time.Second)
+	asks := func(what string, recheck, daily time.Time, want ...string) {
+		t.Helper()
+		var names []string
+		for _, g := range w.toAsk(recheck, daily) {
+			names = append(names, g.Name)
+		}
+		if !slices.Equal(names, want) {
+			t.Errorf("%s: %v, want %v", what, names, want)
+		}
+		if users := must[[]int64](t)(shared(w.s).StoreUsersToMatch(w.ctx, recheck, daily)); (len(users) == 1) != (len(want) > 0) {
+			t.Errorf("%s: users %v", what, users)
+		}
+	}
+	asks("just asked", before, before)
+	asks("a day later", before, after, "Coming")
+	asks("a month later", after, after, "Unknown", "Coming", "Coverless")
+	if got := must[[]StoreUnmatched](t)(w.s.StoreWishesToAsk(w.ctx, w.u, after, after, 2)); len(got) != 2 {
+		t.Errorf("two at most: %v", got)
+	}
+	if got := must[[]StoreUnmatched](t)(w.s.StoreWishesToAsk(w.ctx, w.u+1, after, after, 2)); len(got) != 0 {
+		t.Errorf("another user's: %v", got)
+	}
+
+	// No answer leaves the date there was; another, its precision too.
+	coming := func(what string, m StoreMatch, release fuzzy.Date, quarter int) {
+		t.Helper()
+		w.identify(wishDay, map[string]StoreMatch{"Coming": m})
+		g, err := w.s.Wish(w.ctx, w.u, w.wishRow("gog", "3"), 0)
+		if err != nil || g.Release != release || g.Quarter != quarter || g.IGDBID != 73 || g.CoverURL != "b" {
+			t.Errorf("%s: %+v, %v", what, g, err)
+		}
+	}
+	coming("no answer", StoreMatch{}, "2028", 2)
+	coming("a day", StoreMatch{Game: 73, Release: "2028-04-05"}, "2028-04-05", 0)
+
+	// Its name or IDs changed, one IGDB didn't know is asked about anew.
+	w.wishAt("gog", wishDay, StoreWish{ID: "1", Name: "Known, renamed"}, StoreWish{ID: "2", Name: "Unknown", IGDBUIDs: []string{"2"}}, StoreWish{ID: "4", Name: ""})
+	asks("renamed", before, before, "Unknown")
+	stale := w.toAsk(before, before)[0]
+	stale.IGDBUIDs = nil
+	w.ok(w.s.SetStoreWishMatches(w.ctx, w.u, []StoreMatch{{Asked: stale, Game: 99}}, wishDay))
+	asks("answered about what it was", before, before, "Unknown")
+	w.ok(w.s.SetStoreWishlist(w.ctx, w.u, "gog", false))
+	asks("off", after, after)
+}
+
+func TestStoreWishCovers(t *testing.T) {
+	t.Parallel()
+	w := newWisher(t)
+	w.connect("gog")
+	w.ok(w.s.SaveStoreGames(w.ctx, w.u, "gog", "gog", []StoreOwned{{ID: "9", Name: "Owned", CoverURL: "owned"}}, wishDay))
+	w.wishAt("gog", wishDay, StoreWish{ID: "1", Name: "Kelp", CoverURL: "store"}, StoreWish{ID: "2", Name: "Moth"})
+	owned, wished := StoreCover{ID: rowOf(t, w.s, w.u, "gog", "9"), URL: "owned"}, StoreCover{ID: w.wishRow("gog", "1"), Wish: true, URL: "store"}
+	todo := func(want ...StoreCover) {
+		t.Helper()
+		if got := must[[]StoreCover](t)(w.s.StoreCoversToFetch(w.ctx, w.u)); !slices.Equal(got, want) {
+			t.Errorf("to fetch %+v, want %+v", got, want)
+		}
+	}
+	todo(owned, wished)
+	if _, err := w.s.SetStoreCover(w.ctx, w.u, StoreCover{ID: wished.ID, Wish: true, URL: "old"}, "x.jpg"); !errors.Is(err, ErrStale) {
+		t.Errorf("a cover from elsewhere: %v", err)
+	}
+	must[string](t)(w.s.SetStoreCover(w.ctx, w.u, wished, "wished.jpg"))
+	todo(owned)
+	if g, err := w.s.Wish(w.ctx, w.u, wished.ID, 0); err != nil || g.Cover != "wished.jpg" || g.CoverURL != "store" {
+		t.Errorf("wish %+v, %v", g, err)
+	}
+	if !must[bool](t)(w.s.CoverVisible(w.ctx, w.u, "wished.jpg")) || must[bool](t)(w.s.CoverVisible(w.ctx, w.u+1, "wished.jpg")) {
+		t.Error("the cover is the user's to see, and only theirs")
+	}
+	w.identify(wishDay, map[string]StoreMatch{"Kelp": {Game: 71, CoverURL: "igdb"}})
+	wished.URL = "igdb"
+	todo(owned, wished)
+	w.ok(w.s.SetStoreWishlist(w.ctx, w.u, "gog", false))
+	todo(owned)
+}

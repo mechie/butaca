@@ -51,7 +51,7 @@ func (sd *seeder) wishlist() {
 	sd.do("describing the wishlist", func() error { return s.SetSteamWishDetails(ctx, u, demoSteamID, apps, details, sd.now) })
 	for _, g := range games {
 		if g.skipped {
-			sd.do("skipping a wishlist game", func() error { return s.SkipSteamWish(ctx, u, g.app, true) })
+			sd.do("skipping a wishlist game", func() error { return s.SkipWish(ctx, u, 0, g.app, true) })
 		}
 	}
 }

@@ -108,14 +108,19 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 		filter = inboxAll
 	}
 	filters := gameFilters
-	if !st.WantsWishlist || st.SteamID == "" {
+	if (!st.WantsWishlist || st.SteamID == "") && !slices.ContainsFunc(accounts, func(a store.StoreAccount) bool { return a.Wishlist }) {
 		filters = slices.DeleteFunc(slices.Clone(gameFilters), func(f string) bool { return f == inboxWishlist })
 		if filter == inboxWishlist {
 			filter = store.SteamPlayed
 		}
 	}
 	gamesTab := slices.Contains(gameFilters, filter)
-	wishlist := st.Wishlist
+	today := fuzzy.DayOf(s.today(r))
+	wishlist, err := s.store.Wishlist(ctx, u, today, s.today(r).Location())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	owned, err := s.store.UntrackedGames(ctx, u, "")
 	if err != nil {
 		s.fail(w, r, err)
@@ -134,12 +139,10 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 	}
 	tabs := store.CountUntracked(owned)
 	tabs[inboxWishlist] = len(wishlist.Offered)
-	if onStore == "" || onStore == store.ServiceSteam {
-		tabs[store.SteamIgnored] += len(wishlist.Skipped)
-	} else {
-		wishlist.Skipped = nil
+	if onStore != "" {
+		wishlist.Skipped = slices.DeleteFunc(wishlist.Skipped, func(g store.WishlistGame) bool { return !slices.Contains(g.Services, onStore) })
 	}
-	today := fuzzy.DayOf(s.today(r))
+	tabs[store.SteamIgnored] += len(wishlist.Skipped)
 	shows, err := s.store.NewSeasons(ctx, u, today)
 	if err != nil {
 		s.fail(w, r, err)

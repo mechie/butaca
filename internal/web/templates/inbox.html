@@ -164,11 +164,11 @@
       <button name="ignore" value="1">{{t "steam.ignore"}}</button>
     </form>
     {{- else if .Wish}}
-    {{if .Backlog}}<form method="post" action="/inbox/wishlist/{{.Wish.AppID}}/track">
+    {{if .Backlog}}<form method="post" action="{{template "wish_path" .Wish}}/track">
       {{template "games_keep" .Data}}
       <button name="then" value="backlog">{{t "inbox.backlog"}}</button>
     </form>{{end}}
-    <form method="post" action="/inbox/wishlist/{{.Wish.AppID}}/skip">
+    <form method="post" action="{{template "wish_path" .Wish}}/skip">
       {{template "games_keep" .Data}}
       <button>{{t "inbox.skip"}}</button>
     </form>
@@ -290,25 +290,25 @@
 </li>
 {{end}}{{end}}
 
-{{/* A Steam wishlist game in the inbox. dict: Game (a wishRow), Data (the
+{{/* A wishlist game in the inbox. dict: Game (a wishRow), Data (the
    inbox's), Kind: out (now), offered (for the backlog), coming or skipped */}}
 {{define "wish_row"}}{{$d := .Data}}{{$kind := .Kind}}{{with .Game}}
 <li class="row">
   {{with .Cover}}<img class="thumb" src="/covers/{{thumb .}}" alt="" loading="lazy" width="40" height="60">{{else}}<span class="thumb gap" aria-hidden="true"></span>{{end}}
   <span class="row-main">
     {{if .EntryID}}<a class="title" data-hook="title" href="/entries/{{pid .EntryID}}">{{.Name}}</a>{{else}}<span class="title">{{.Name}}</span>{{end}}
-    <span class="meta">{{if eq $kind "out"}}{{t "inbox.series_out" .When}} · {{if .EntryID}}{{t "play.on_backlog"}}{{else}}{{t "wish.listed"}}{{end}}
+    <span class="meta">{{template "service_logos" .Services}} · {{if eq $kind "out"}}{{t "inbox.series_out" .When}} · {{if .EntryID}}{{t "play.on_backlog"}}{{else}}{{t "wish.listed"}}{{end}}
       {{- else if eq $kind "coming"}}{{with .When}}{{t "inbox.series_coming" .}}{{else}}{{t "wish.tba"}}{{end}} · {{t "wish.listed"}}
       {{- else}}{{with .Since}}{{t "wish.since" (date .)}}{{else}}{{t "wish.listed"}}{{end}}{{end}}</span>
   </span>
   <div class="actions">
     {{if eq $kind "skipped"}}
-    <form method="post" action="/inbox/wishlist/{{.AppID}}/skip">
+    <form method="post" action="{{template "wish_path" .}}/skip">
       {{template "games_keep" $d}}
       <button class="small" name="skip" value="0">{{t "steam.unignore"}}</button>
     </form>
     {{else}}
-    <form method="post" action="/inbox/wishlist/{{.AppID}}/track">
+    <form method="post" action="{{template "wish_path" .}}/track">
       {{template "games_keep" $d}}
       {{if eq $kind "out"}}<button class="small primary" name="then" value="start">{{t "steam.track_start"}}</button>
       <button class="small" name="then" value="done">{{t "steam.track_done"}}</button>

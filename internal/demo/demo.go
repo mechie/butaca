@@ -104,7 +104,7 @@ func (sd *seeder) covers(dir string) {
 				break
 			}
 			var name string
-			if name, err = writeCover(dir, "store "+strconv.FormatInt(c.ID, 10), igdbCover); err == nil {
+			if name, err = writeCover(dir, fmt.Sprint("store ", c.ID, c.Wish), igdbCover); err == nil {
 				_, err = sd.s.SetStoreCover(sd.ctx, sd.u, c, name)
 			}
 		}

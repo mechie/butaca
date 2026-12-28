@@ -319,7 +319,7 @@ func TestStoreToMatch(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("%s: due %q, want %q", what, got, want)
 		}
-		if users := must[[]int64](t)(shared(s).StoreUsersToMatch(ctx, at)); (len(users) == 1) != (len(want) > 0) {
+		if users := must[[]int64](t)(shared(s).StoreUsersToMatch(ctx, at, at)); (len(users) == 1) != (len(want) > 0) {
 			t.Errorf("%s: users due %v", what, users)
 		}
 		return list
@@ -400,33 +400,33 @@ func TestStoreCovers(t *testing.T) {
 			t.Errorf("to fetch %+v, want %+v", got, want)
 		}
 	}
-	todo(StoreCover{a, "igdb-a"}, StoreCover{b, "store-b"})
+	todo(StoreCover{ID: a, URL: "igdb-a"}, StoreCover{ID: b, URL: "store-b"})
 	set := func(c StoreCover, file string) string {
 		t.Helper()
 		return must[string](t)(s.SetStoreCover(ctx, u, c, file))
 	}
-	set(StoreCover{a, "igdb-a"}, "a1.jpg")
-	set(StoreCover{b, "store-b"}, "")
+	set(StoreCover{ID: a, URL: "igdb-a"}, "a1.jpg")
+	set(StoreCover{ID: b, URL: "store-b"}, "")
 	todo()
 	if !must[bool](t)(s.CoverVisible(ctx, u, "a1.jpg")) || must[bool](t)(s.CoverVisible(ctx, other, "a1.jpg")) {
 		t.Error("the cover is the user's to see, and only theirs")
 	}
-	if _, err := s.SetStoreCover(ctx, u, StoreCover{a, "store-a"}, "a2.jpg"); !errors.Is(err, ErrStale) {
+	if _, err := s.SetStoreCover(ctx, u, StoreCover{ID: a, URL: "store-a"}, "a2.jpg"); !errors.Is(err, ErrStale) {
 		t.Errorf("a cover from elsewhere: %v", err)
 	}
-	if _, err := s.SetStoreCover(ctx, other, StoreCover{a, "igdb-a"}, "a2.jpg"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.SetStoreCover(ctx, other, StoreCover{ID: a, URL: "igdb-a"}, "a2.jpg"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("another user's game: %v", err)
 	}
 	// Asking IGDB again tries again what couldn't be had; a new cover
 	// replaces the old, and no answer leaves it.
 	check(t, s.SetStoreMatches(ctx, u, []StoreMatch{{Asked: asked(t, s, u, "itch", "a"), Game: 7001}, {Asked: asked(t, s, u, "itch", "b")}}, storeAt))
-	todo(StoreCover{b, "store-b"})
+	todo(StoreCover{ID: b, URL: "store-b"})
 	check(t, s.SetStoreMatches(ctx, u, []StoreMatch{{Asked: asked(t, s, u, "itch", "a"), Game: 7001, CoverURL: "igdb-a2"}}, storeAt))
-	todo(StoreCover{a, "igdb-a2"}, StoreCover{b, "store-b"})
-	if old := set(StoreCover{a, "igdb-a2"}, "a2.jpg"); old != "a1.jpg" {
+	todo(StoreCover{ID: a, URL: "igdb-a2"}, StoreCover{ID: b, URL: "store-b"})
+	if old := set(StoreCover{ID: a, URL: "igdb-a2"}, "a2.jpg"); old != "a1.jpg" {
 		t.Errorf("replaced %q", old)
 	}
-	if old := set(StoreCover{a, "igdb-a2"}, "a2.jpg"); old != "" {
+	if old := set(StoreCover{ID: a, URL: "igdb-a2"}, "a2.jpg"); old != "" {
 		t.Errorf("replaced itself: %q", old)
 	}
 }
