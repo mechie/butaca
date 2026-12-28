@@ -180,7 +180,8 @@ func (it item) name() string { return strings.TrimSpace(it.Title) }
 func (it item) cover() string {
 	for _, kind := range []string{"DieselGameBoxTall", "OfferImageTall"} {
 		for _, img := range it.Images {
-			if img.Type == kind && strings.HasPrefix(img.URL, "https://"+CoverHost+"/") {
+			u, err := url.Parse(img.URL)
+			if img.Type == kind && err == nil && u.Scheme == "https" && slices.Contains(CoverHosts, u.Host) {
 				return img.URL
 			}
 		}

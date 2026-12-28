@@ -36,6 +36,7 @@ type fakeEpic struct {
 	refusal  string // the grant's, with HTTP 400
 	fail     map[string]int
 	answer   map[string]string
+	wishes   func(start int) string // the wishlist's page from there
 	requests []*http.Request
 	forms    []url.Values
 }
@@ -46,6 +47,8 @@ const (
 	itemsPath    = "/catalog/api/shared/bulk/items"
 	playtimePath = "/library/api/public/playtime/account/" + account + "/all"
 )
+
+const wishesPath = "/graphql"
 
 func offersPath(ns string) string { return "/catalog/api/shared/namespace/" + ns + "/offers" }
 
@@ -72,11 +75,23 @@ func (f *fakeEpic) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintf(w, `{"errorCode":%q,"errorMessage":"Sorry the token '%s' is invalid"}`, f.refusal, r.PostForm.Get("refresh_token"))
 			return
 		}
+	} else if r.URL.Path == wishesPath {
+		if c, err := r.Cookie("EPIC_EG1"); err != nil || c.Value != access || r.Header.Get("Authorization") != "" {
+			f.t.Errorf("the wishlist asked for with %v, %v", r.Cookies(), err)
+		}
 	} else if got := r.Header.Get("Authorization"); got != "bearer "+access {
 		f.t.Errorf("%s asked as %q", r.URL.Path, got)
 	}
 	if status := f.fail[r.URL.Path]; status != 0 {
 		w.WriteHeader(status)
+		return
+	}
+	if r.URL.Path == wishesPath && f.wishes != nil {
+		var q struct{ Variables struct{ Start, Count int } }
+		if err := json.NewDecoder(r.Body).Decode(&q); err != nil || q.Variables.Count != wishesPage {
+			f.t.Errorf("asked for %+v, %v", q, err)
+		}
+		fmt.Fprint(w, f.wishes(q.Variables.Start))
 		return
 	}
 	if body, ok := f.answer[r.URL.Path]; ok {
@@ -143,7 +158,7 @@ func fake(t *testing.T) (*fakeEpic, *API) {
 		return c
 	}
 	a := New(client("epic-account"), client("epic"))
-	a.AccountBase, a.LibraryBase, a.CatalogBase = srv.URL, srv.URL, srv.URL
+	a.AccountBase, a.LibraryBase, a.CatalogBase, a.StoreBase = srv.URL, srv.URL, srv.URL, srv.URL
 	return f, a
 }
 
@@ -834,8 +849,10 @@ func TestBigLibrary(t *testing.T) {
 }
 
 func TestCover(t *testing.T) {
-	if !slices.Contains(registry.StoreCoverHosts, CoverHost) {
-		t.Error("covers can't be downloaded: registry.StoreCoverHosts lacks the host")
+	for _, host := range CoverHosts {
+		if !slices.Contains(registry.StoreCoverHosts, host) {
+			t.Errorf("covers can't be downloaded: registry.StoreCoverHosts lacks %s", host)
+		}
 	}
 	for in, want := range map[string]string{
 		`[{"type":"DieselGameBox","url":"https://cdn1.epicgames.com/wide"}]`:                                                                        "",

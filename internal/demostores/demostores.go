@@ -70,7 +70,10 @@ var All = []Store{
 		{ID: "0b7be4d9", Name: "Copper Canyon Line", IGDB: 9910007},
 		{ID: "0c0d8812", Name: "Teacup Armada: Regatta Edition", IGDB: 9910022}, // ignored with GOG's
 		{ID: "0d3c5e77", Name: "Night Ferry Tycoon", Pending: true},
-	}, nil},
+	}, []Wish{
+		{ID: "0e5512ab", Name: "Paper Lighthouse", IGDB: 9910031, Days: 6}, // on GOG's too
+		{ID: "0f98c3d4", Name: "Kiln & Kettle", IGDB: 9910036, Days: -90},
+	}},
 	{"itch", "orbit-gardener", 0, false, []Game{
 		{ID: "710001", Name: "Snail Courier"},
 		{ID: "710002", Name: "Vesper Rail"}, // GOG's, by its title
