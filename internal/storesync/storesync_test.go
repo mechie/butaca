@@ -631,7 +631,7 @@ func TestStopReadingGivesUp(t *testing.T) {
 	t.Parallel()
 	w := setup(t)
 	stopped := false
-	_, done := w.read(w.u, "epic", func() { stopped = true })
+	done := w.read(w.u, "epic", func() { stopped = true })
 	soon, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
 	if w.stopReading(soon, w.u, "epic") || !stopped {
@@ -644,6 +644,24 @@ func TestStopReadingGivesUp(t *testing.T) {
 	if !w.stopReading(soon, w.u, "epic") {
 		t.Error("waited for one that's over")
 	}
+}
+
+// A sync can end between the account's deletion and the look for syncs: a
+// sign-in it left is told all the same, but only by that disconnect.
+func TestStopReadingEnded(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	done := w.read(w.u, "gog", func() {})
+	w.setLoose(w.u, "gog", true)
+	done()
+	if w.stopReading(t.Context(), w.u, "gog") {
+		t.Error("took the sign-in for ended")
+	}
+	if !w.stopReading(t.Context(), w.u, "epic") || !w.stopReading(t.Context(), w.u+1, "gog") {
+		t.Error("told for another account")
+	}
+	w.ok(w.Connect(t.Context(), w.u, "gog", "alex:one"))
+	w.disconnect(w.u, "gog")
 }
 
 // A store may give the same secret again, so an account connected while the

@@ -101,9 +101,10 @@ Connecting a store saves what its sync signs in with in the database
   both as signed out until they're connected again. Restoring a snapshot
   from v0.7.0 or before drops what it holds.
 - Disconnect deletes it and tells the store to stop taking it, and says
-  so when it may still work there. Epic can only be asked to end a
-  session. Whether that ends the saved token too isn't known, so Butaca
-  tries it once more.
+  so when it may still work there. That's about the sign-in it had, not
+  about ones replaced earlier, by a sync or by signing in again. Epic can
+  only be asked to end a session. Whether that ends the saved token too
+  isn't known, so Butaca tries it once more.
 
 What can still hold one that works: snapshots taken by v0.7.0 or before,
 copies of them elsewhere, the `replaced-*` folders a restore leaves beside

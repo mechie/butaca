@@ -87,27 +87,27 @@ type Syncer struct {
 	mu       sync.Mutex
 	changing map[string]chan struct{} // by key, held while an account is connected or disconnected
 	reading  map[string]*reading      // by key, the accounts being read
+	loose    map[string]bool          // by key: a sync's new secret for an account gone meanwhile may still work; cleared by the next disconnect
 }
 
 // reading is an account being read.
 type reading struct {
-	stop  context.CancelFunc
-	done  chan struct{} // closed when it ends
-	loose bool          // once done: the store replaced the secret of an account gone meanwhile, and may still take the new one
+	stop context.CancelFunc
+	done chan struct{} // closed when it ends
 }
 
 // read notes that the user's account at a store is being read until done,
 // for a disconnect to stop it.
-func (s *Syncer) read(userID int64, service string, stop context.CancelFunc) (r *reading, done func()) {
+func (s *Syncer) read(userID int64, service string, stop context.CancelFunc) (done func()) {
 	k := key(userID, service)
-	r = &reading{stop: stop, done: make(chan struct{})}
+	r := &reading{stop: stop, done: make(chan struct{})}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.reading == nil {
 		s.reading = map[string]*reading{}
 	}
 	s.reading[k] = r
-	return r, func() {
+	return func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		delete(s.reading, k)
@@ -117,21 +117,35 @@ func (s *Syncer) read(userID int64, service string, stop context.CancelFunc) (r 
 
 // stopReading stops a sync of the user's account at a store, just
 // disconnected, and waits for it. It says whether that leaves nothing
-// signed in: the store may have been replacing the secret.
+// signed in: the store may have been replacing the secret, in one that has
+// ended since the account went too.
 func (s *Syncer) stopReading(ctx context.Context, userID int64, service string) bool {
+	k := key(userID, service)
 	s.mu.Lock()
-	r := s.reading[key(userID, service)]
+	r := s.reading[k]
 	s.mu.Unlock()
-	if r == nil {
-		return true
+	if r != nil {
+		r.stop()
+		select {
+		case <-r.done:
+		case <-ctx.Done():
+			return false
+		}
 	}
-	r.stop()
-	select {
-	case <-r.done:
-		return !r.loose
-	case <-ctx.Done():
-		return false
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.loose[k]
+}
+
+// setLoose notes whether a sync's new secret for the user's account at a
+// store, gone meanwhile, may still work.
+func (s *Syncer) setLoose(userID int64, service string, loose bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.loose == nil {
+		s.loose = map[string]bool{}
 	}
+	s.loose[key(userID, service)] = loose
 }
 
 // hold keeps the user's account at a store from being connected and
@@ -333,13 +347,15 @@ const endLimit = 25 * time.Second
 // Disconnect forgets the user's account at a store, or the games they
 // brought from it: none counts as owned there any more. A sync of it is
 // stopped, and saves nothing. The sign-in is then ended at the store, if it has
-// a way: ended is false if that didn't work.
+// a way: ended is false if that didn't work, or not for the one a sync was
+// just replacing it with. Those replaced before aren't looked at.
 func (s *Syncer) Disconnect(ctx context.Context, userID int64, service string) (ended bool, err error) {
 	release, err := s.hold(ctx, userID, service)
 	if err != nil {
 		return false, err
 	}
 	defer release()
+	s.setLoose(userID, service, false) // before the account goes: from then on a sync may leave one
 	secret, err := s.Store.DisconnectStore(ctx, userID, service)
 	if err != nil {
 		return false, err
@@ -497,7 +513,7 @@ func (s *Syncer) sync(ctx context.Context, payload json.RawMessage) error {
 	limited, cancel := context.WithTimeout(ctx, syncLimit)
 	defer cancel()
 	// Before the secret is asked for: whoever deletes it then finds the sync.
-	r, done := s.read(j.UserID, j.Service, cancel)
+	done := s.read(j.UserID, j.Service, cancel)
 	defer done()
 	secret, err := s.Store.StoreSecret(ctx, j.UserID, j.Service)
 	if errors.Is(err, store.ErrNotFound) {
@@ -510,14 +526,14 @@ func (s *Syncer) sync(ctx context.Context, payload json.RawMessage) error {
 		if renewed == "" {
 			return errors.New("renewed with no secret")
 		}
-		// Kept even as the server stops: the store has dropped the old one.
+		// Kept even as the server stops: the store may have dropped the old one.
 		err := s.Store.RenewStoreSecret(context.WithoutCancel(ctx), j.UserID, j.Service, secret, renewed)
 		if errors.Is(err, store.ErrNotFound) {
 			// Disconnected meanwhile, or signed in again: no one else has it.
 			ending, cancel := context.WithTimeout(context.WithoutCancel(ctx), endLimit)
 			defer cancel()
 			if !s.end(ending, j.UserID, j.Service, renewed) {
-				r.loose = true
+				s.setLoose(j.UserID, j.Service, true)
 			}
 		}
 		if err == nil {
