@@ -38,11 +38,12 @@ type WishlistGame struct {
 	ExternalIDs map[string]any
 
 	title      string    // as compared
-	group      wishGroup // the game it is, whichever store's
+	group      int       // copies of one game share it
 	seen       time.Time // when a sync first listed it
 	on         bool      // the user wants that wishlist read
 	listed     bool      // still on the wishlist
 	unreleased bool      // the store says it isn't out, and no date is known
+	released   bool      // the store says it's out, whatever the date
 	skipped    bool
 }
 
@@ -82,60 +83,80 @@ func (m games[T]) find(igdbID int64, title string) (T, bool) {
 	return none, false
 }
 
-// wishGroup is what a game's copies on wishlists share: the entry tracking
-// them, else their IGDB game, else, for those IGDB doesn't know, a title.
-type wishGroup struct {
-	entry, igdb int64
-	title       string
-}
-
-// groupWishes says which of the games are one. One IGDB doesn't know is the
-// first it does by that title: two it tells apart are never one for their
-// title.
+// groupWishes says which of the games are one: those with one entry or one
+// IGDB game, and one IGDB doesn't know with another store's of its title.
+// Two that IGDB, or a store, tells apart are never one for their title.
 func groupWishes(list []WishlistGame) {
-	tracked := games[int64]{}
+	entries := map[int64]int64{} // by IGDB game
 	for _, g := range list {
-		if g.EntryID != 0 {
-			tracked.add(g.IGDBID, g.title, g.EntryID)
+		if _, ok := entries[g.IGDBID]; !ok && g.IGDBID != 0 && g.EntryID != 0 {
+			entries[g.IGDBID] = g.EntryID
 		}
 	}
-	for found := true; found; { // one found by its title may be another's by its ID
-		found = false
-		for i := range list {
-			g := &list[i]
-			if g.EntryID != 0 {
-				continue
-			}
-			if id, ok := tracked.find(g.IGDBID, g.title); ok {
-				g.EntryID, found = id, true
-				tracked.add(g.IGDBID, g.title, id)
-			}
+	type group struct {
+		entry, igdb int64
+		copies      []int // in list
+	}
+	var groups []*group
+	byKey, titled := map[[2]int64]*group{}, map[string][]*group{}
+	for i, g := range list {
+		key := [2]int64{cmp.Or(g.EntryID, entries[g.IGDBID]), 0}
+		if key[0] == 0 {
+			key[1] = g.IGDBID
+		}
+		to := byKey[key]
+		if to == nil || key == [2]int64{} {
+			to = &group{entry: key[0]}
+			byKey[key] = to
+			groups = append(groups, to)
+		}
+		to.igdb = cmp.Or(to.igdb, g.IGDBID)
+		to.copies = append(to.copies, i)
+		if g.title != "" && !slices.Contains(titled[g.title], to) {
+			titled[g.title] = append(titled[g.title], to)
 		}
 	}
-	titled := map[string]wishGroup{}
-	for i := range list {
-		g := &list[i]
-		switch {
-		case g.EntryID != 0:
-			g.group = wishGroup{entry: g.EntryID}
-		case g.IGDBID != 0:
-			g.group = wishGroup{igdb: g.IGDBID}
-			if _, ok := titled[g.title]; !ok {
-				titled[g.title] = g.group
+	apart := func(a, b *group) bool {
+		return a == b || a.entry != 0 && b.entry != 0 || slices.ContainsFunc(a.copies, func(i int) bool {
+			return slices.ContainsFunc(b.copies, func(j int) bool { return list[i].Service == list[j].Service })
+		})
+	}
+	for _, g := range groups {
+		if g.igdb != 0 {
+			continue
+		}
+		var best *group
+		for _, i := range g.copies {
+			for _, o := range titled[list[i].title] {
+				if len(o.copies) > 0 && !apart(g, o) && (best == nil || best.entry == 0 && (o.entry != 0 || best.igdb == 0 && o.igdb != 0)) {
+					best = o
+				}
 			}
-		case g.title == "":
-			g.group = wishGroup{title: g.Service + " " + g.GameID}
+		}
+		if best != nil {
+			best.entry = cmp.Or(best.entry, g.entry)
+			for _, i := range g.copies {
+				if t := list[i].title; !slices.Contains(titled[t], best) {
+					titled[t] = append(titled[t], best)
+				}
+			}
+			best.copies, g.copies = append(best.copies, g.copies...), nil
 		}
 	}
-	for i := range list {
-		if g := &list[i]; g.group == (wishGroup{}) {
-			g.group = cmp.Or(titled[g.title], wishGroup{title: g.title})
+	for n, g := range groups {
+		for _, i := range g.copies {
+			list[i].group, list[i].EntryID = n, g.entry
 		}
 	}
 }
 
-// also notes that o is the same game on other wishlists.
+// also notes that o is the same game on other wishlists, and what only it
+// knows.
 func (g *WishlistGame) also(o WishlistGame) {
+	g.IGDBID = cmp.Or(g.IGDBID, o.IGDBID)
+	if g.Cover == "" && (o.Cover != "" || g.CoverURL == "") {
+		g.Cover, g.CoverURL = o.Cover, o.CoverURL
+	}
 	for _, service := range o.Services {
 		if !slices.Contains(g.Services, service) {
 			g.Services = append(g.Services, service)
@@ -163,6 +184,8 @@ func (g WishlistGame) lastDay() fuzzy.Date {
 // the month, quarter or year it's announced for is over.
 func (g WishlistGame) out(day fuzzy.Date) bool {
 	switch {
+	case g.released:
+		return true
 	case g.Release == "":
 		return !g.unreleased
 	case g.Release.Precision() == fuzzy.Day:
@@ -284,20 +307,34 @@ func (s *Store) Wishlist(ctx context.Context, userID int64, today fuzzy.Date, lo
 	if err != nil {
 		return l, err
 	}
-	owned, apps := games[bool]{}, map[int64]bool{}
+	// Two of one title on Steam are two games, so a title there only counts
+	// for the other stores' wishlists.
+	owned, offSteam, apps := games[bool]{}, games[bool]{}, map[int64]bool{}
 	for _, c := range copies {
-		if !c.gone {
-			owned.add(c.IGDBID, titles.Numbered(c.Name), true)
-			apps[c.app] = c.app != 0
+		if c.gone {
+			continue
 		}
+		title := titles.Numbered(c.Name)
+		owned.add(c.IGDBID, title, true)
+		if c.app != 0 {
+			apps[c.app], title = true, ""
+		}
+		offSteam.add(c.IGDBID, title, true)
 	}
-	skipped, mine := map[wishGroup]bool{}, map[wishGroup]bool{}
+	skipped, mine, first := map[int]bool{}, map[int]bool{}, map[int]time.Time{}
 	for _, g := range list {
 		if g.skipped { // on a wishlist read now or not
 			skipped[g.group] = true
 		}
-		if have, _ := owned.find(g.IGDBID, g.title); have || apps[g.AppID] {
+		have := owned
+		if g.AppID != 0 {
+			have = offSteam
+		}
+		if is, _ := have.find(g.IGDBID, g.title); is || apps[g.AppID] {
 			mine[g.group] = true
+		}
+		if at, ok := first[g.group]; g.on && g.listed && (!ok || g.seen.Before(at)) {
+			first[g.group] = g.seen
 		}
 	}
 	const coming, offered, news = 0, 1, 2
@@ -306,7 +343,8 @@ func (s *Store) Wishlist(ctx context.Context, userID int64, today fuzzy.Date, lo
 		kind int
 	}
 	var shown []wish
-	at := map[wishGroup]int{} // in shown
+	at := map[int]int{}   // in shown, by group
+	old := map[int]bool{} // out somewhere before any wishlist had it
 	for _, g := range list {
 		if !g.on {
 			continue
@@ -314,8 +352,16 @@ func (s *Store) Wishlist(ctx context.Context, userID int64, today fuzzy.Date, lo
 		w := wish{g, coming}
 		if g.out(today) {
 			w.kind = offered
-			if g.Release != "" && g.lastDay() >= fuzzy.DayOf(g.seen.In(loc)) {
+			seen := g.seen
+			if at, ok := first[g.group]; ok && at.Before(seen) {
+				seen = at
+			}
+			switch {
+			case g.Release == "":
+			case g.lastDay() >= fuzzy.DayOf(seen.In(loc)):
 				w.kind = news
+			default:
+				old[g.group] = true
 			}
 		}
 		if g.EntryID != 0 {
@@ -334,7 +380,7 @@ func (s *Store) Wishlist(ctx context.Context, userID int64, today fuzzy.Date, lo
 			continue
 		}
 		was := shown[i]
-		if w.kind > was.kind {
+		if w.kind > was.kind || w.kind == coming && was.kind == coming && was.Release == "" && w.Release != "" {
 			shown[i] = w
 			shown[i].also(was.WishlistGame)
 			continue
@@ -343,11 +389,12 @@ func (s *Store) Wishlist(ctx context.Context, userID int64, today fuzzy.Date, lo
 	}
 	for _, w := range shown {
 		switch {
+		case w.EntryID != 0 && old[w.group]:
 		case skipped[w.group]:
 			l.Skipped = append(l.Skipped, w.WishlistGame)
-		case w.kind == news:
+		case w.kind == news && !old[w.group]:
 			l.Out = append(l.Out, w.WishlistGame)
-		case w.kind == offered:
+		case w.kind != coming:
 			l.Offered = append(l.Offered, w.WishlistGame)
 		default:
 			l.Coming = append(l.Coming, w.WishlistGame)

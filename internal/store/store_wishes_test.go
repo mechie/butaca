@@ -120,6 +120,8 @@ func TestStoreWishDates(t *testing.T) {
 		{"both over by then", StoreWish{Coming: true, Release: onDay("2026-12-09")}, StoreMatch{Release: "2026-11"}, 0, map[fuzzy.Date]string{"2030-01-01": "coming"}},
 		{"the store's for that day", StoreWish{Coming: true, Release: day(d0)}, StoreMatch{}, 0, map[fuzzy.Date]string{d0: "out"}},
 		{"no date", StoreWish{Coming: true}, StoreMatch{}, 0, map[fuzzy.Date]string{"2030-01-01": "coming"}},
+		{"out, elsewhere later", StoreWish{Release: onDay("2027-06-01")}, StoreMatch{}, 0, map[fuzzy.Date]string{d0: "offered", "2027-06-02": "offered"}},
+		{"seen out a day ahead of the user's", StoreWish{Coming: true}, StoreMatch{}, 1, map[fuzzy.Date]string{d0: "out"}},
 		{"out since, undated", StoreWish{Coming: true}, StoreMatch{Release: "2028"}, 3, map[fuzzy.Date]string{"2026-12-13": "out"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -360,33 +362,118 @@ func TestWishGroups(t *testing.T) {
 	c := WishlistGame{ID: 3, Service: "epic", title: "fog lamp", IGDBID: 42}
 	d := WishlistGame{ID: 4, Service: "epic", title: "fog lamp", IGDBID: 43}
 	tracked := WishlistGame{ID: 5, Service: "itch", title: "fog lamp", EntryID: 9}
-	untitled, other := WishlistGame{ID: 6, Service: "gog", GameID: "6"}, WishlistGame{ID: 7, Service: "gog", GameID: "7"}
+	untitled, other := WishlistGame{ID: 6, Service: "gog"}, WishlistGame{ID: 7, Service: "epic"}
+	twin := WishlistGame{ID: 8, Service: "steam", title: "fog lamp"}
+	mine := WishlistGame{ID: 9, Service: "steam", title: "fog lamp", IGDBID: 44, EntryID: 8}
+	renamed := WishlistGame{ID: 10, Service: "gog", title: "lamp", EntryID: 9}
+	late := WishlistGame{ID: 11, Service: "steam", title: "lamp"}
 	for _, x := range []struct {
 		list []WishlistGame
 		want string
 	}{
 		{[]WishlistGame{a, b, c}, "1=2=3"}, {[]WishlistGame{b, a, c}, "2=1=3"}, {[]WishlistGame{c, b, a}, "3=2=1"},
 		{[]WishlistGame{a, c, d}, "1=3 4"}, {[]WishlistGame{d, c, a}, "4=1 3"}, {[]WishlistGame{b, a}, "2 1"},
-		{[]WishlistGame{b, c, tracked}, "2=3=5"}, {[]WishlistGame{tracked, c, b}, "5=3=2"},
+		{[]WishlistGame{b, c, tracked}, "2=3=5(9)"}, {[]WishlistGame{tracked, c, b}, "5=3=2(9)"},
 		{[]WishlistGame{untitled, other}, "6 7"},
+		{[]WishlistGame{a, twin}, "1 8"}, {[]WishlistGame{a, mine}, "1 9(8)"}, {[]WishlistGame{a, twin, c}, "1=3 8"},
+		{[]WishlistGame{tracked, mine}, "5(9) 9(8)"},
+		{[]WishlistGame{c, tracked, a}, "3=5=1(9)"}, {[]WishlistGame{a, tracked, c}, "1=5=3(9)"},
+		{[]WishlistGame{renamed, tracked, c, late}, "10=5=3=11(9)"},
+		{[]WishlistGame{b, {ID: 12, Service: "epic", IGDBID: 42, EntryID: 9}}, "2=12(9)"},
 	} {
 		groupWishes(x.list)
-		var order []wishGroup
-		of := map[wishGroup][]string{}
+		var order []int
+		of := map[int][]string{}
+		entry := map[int]int64{}
 		for _, g := range x.list {
 			if of[g.group] == nil {
-				order = append(order, g.group)
+				order, entry[g.group] = append(order, g.group), g.EntryID
+			}
+			if g.EntryID != entry[g.group] {
+				t.Errorf("one game on entries %d and %d", g.EntryID, entry[g.group])
 			}
 			of[g.group] = append(of[g.group], fmt.Sprint(g.ID))
 		}
 		var got []string
 		for _, k := range order {
-			got = append(got, strings.Join(of[k], "="))
+			s := strings.Join(of[k], "=")
+			if entry[k] != 0 {
+				s += fmt.Sprintf("(%d)", entry[k])
+			}
+			got = append(got, s)
 		}
 		if s := strings.Join(got, " "); s != x.want {
 			t.Errorf("got %s, want %s", s, x.want)
 		}
 	}
+}
+
+// A row has what any of its copies knows, whichever it's shown as.
+func TestWishKnowsWhatCopiesDo(t *testing.T) {
+	t.Parallel()
+	w := newWisher(t)
+	w.connect("gog")
+	w.connect("epic")
+	w.wishAt("gog", wishDay, StoreWish{ID: "a", Name: "Fern", Added: wishDay.AddDate(0, 0, -9)})
+	w.identify(wishDay, map[string]StoreMatch{"Fern": {Game: 7, CoverURL: "https://images.igdb.com/fern.jpg"}})
+	w.wishAt("epic", wishDay, StoreWish{ID: "x", Name: "Fern", Added: wishDay.AddDate(0, 0, -1)})
+	check := func(g WishlistGame) {
+		t.Helper()
+		if g.Service != "epic" || g.IGDBID != 7 || g.CoverURL != "https://images.igdb.com/fern.jpg" {
+			t.Errorf("%+v", g)
+		}
+	}
+	l, err := w.s.Wishlist(w.ctx, w.u, "2026-12-10", time.UTC)
+	w.ok(err)
+	if len(l.Offered) != 1 {
+		t.Fatalf("%+v", l)
+	}
+	check(l.Offered[0])
+	check(must[WishlistGame](t)(w.s.Wish(w.ctx, w.u, w.wishRow("epic", "x"), 0)))
+
+	// The one that has a date gives it.
+	w.wishAt("gog", wishDay, StoreWish{ID: "b", Name: "Moss", Coming: true, Release: onDay("2027-02-02"), Added: wishDay.AddDate(0, 0, -9)})
+	w.wishAt("epic", wishDay, StoreWish{ID: "y", Name: "Moss", Coming: true, Added: wishDay.AddDate(0, 0, -1)})
+	l, err = w.s.Wishlist(w.ctx, w.u, "2026-12-10", time.UTC)
+	w.ok(err)
+	if len(l.Coming) != 1 || l.Coming[0].Release != "2027-02-02" || len(l.Coming[0].Services) != 2 {
+		t.Errorf("coming %+v", l.Coming)
+	}
+}
+
+// Two of one title on Steam are two games: owning, tracking or skipping
+// one leaves the other.
+func TestSteamTwins(t *testing.T) {
+	t.Parallel()
+	w := newWisher(t)
+	w.wish(wishDay, map[int64]WishDetails{1: {Name: "Prism", Release: "2006"}, 2: {Name: "Prism", IGDBID: 5, Release: "2020"}})
+	const both = "offered: Prism, Prism"
+	w.want("2026-12-10", both)
+	w.ok(w.s.SkipWish(w.ctx, w.u, 0, 1, true))
+	w.want("2026-12-10", "offered: Prism; skipped: Prism")
+	w.ok(w.s.SkipWish(w.ctx, w.u, 0, 1, false))
+	must[int64](t)(w.s.AddEntry(w.ctx, w.u, NewEntry{Type: "game", Title: "Prism", ExternalIDs: map[string]any{"steam": "1"}}))
+	w.want("2026-12-10", "offered: Prism")
+}
+
+// Come out at one store, a game out at another before it was wished for
+// isn't news.
+func TestWishOutElsewhereBefore(t *testing.T) {
+	t.Parallel()
+	w := newWisher(t)
+	w.connect("gog")
+	w.connect("epic")
+	w.wishAt("gog", wishDay, StoreWish{ID: "a", Name: "Kelp", Coming: true, Release: onDay("2026-12-12")})
+	w.want("2026-12-12", "out: Kelp")
+	w.wishAt("epic", wishDay, StoreWish{ID: "x", Name: "Kelp", Release: onDay("2020-03-01")})
+	w.want("2026-12-12", "offered: Kelp")
+	// Wished for again once out, it still came out since.
+	w = newWisher(t)
+	w.connect("gog")
+	w.connect("epic")
+	w.wishAt("gog", wishDay, StoreWish{ID: "a", Name: "Kelp", Coming: true, Release: onDay("2026-12-12")})
+	w.wishAt("epic", wishDay.AddDate(0, 0, 9), StoreWish{ID: "x", Name: "Kelp", Release: onDay("2026-12-12")})
+	w.want("2026-12-19", "out: Kelp")
 }
 
 // Two editions on one backlog entry are one, to skip as to show.

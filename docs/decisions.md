@@ -667,7 +667,8 @@ listened (`docs/research/antennapod.md` has the format).
 - **One list for every store** (`store.Wishlist`): a game on several is one
   row with their logos, out if any store has it out, and gone once it's owned
   on any. Copies are one game by IGDB's ID or, where IGDB doesn't know one of
-  them, by title.
+  them, by title: never two on one store. One out somewhere before it was
+  wished for isn't news when it reaches another store.
 - **Steam's stays in its own table**: it's keyed by account, and what Steam
   gives (no names, no word for hidden) needs asking about apart. Moving it
   would risk what users skipped for nothing they'd see.
