@@ -93,44 +93,24 @@ func (s *Store) q(ctx context.Context) querier { return conn(ctx, s.DB) }
 
 func (s *Shared) q(ctx context.Context) querier { return conn(ctx, s.DB) }
 
-func conn(ctx context.Context, db *sql.DB) querier {
-	if tx, ok := ctx.Value(txKey{}).(*sql.Tx); ok {
-		return tx
-	}
-	return db
-}
-
-type txKey struct{}
+func conn(ctx context.Context, d *sql.DB) querier { return db.Conn(ctx, d) }
 
 // withTx runs fn in one transaction that every Store and Shared method
 // called with fn's context joins, so they commit or roll back together.
-func withTx(ctx context.Context, db *sql.DB, fn func(ctx context.Context, tx *sql.Tx) error) error {
-	if tx, ok := ctx.Value(txKey{}).(*sql.Tx); ok {
-		return fn(ctx, tx)
-	}
-	return inTx(ctx, db, func(tx *sql.Tx) error { return fn(context.WithValue(ctx, txKey{}, tx), tx) })
+func withTx(ctx context.Context, d *sql.DB, fn func(ctx context.Context, tx *sql.Tx) error) error {
+	return db.InTx(ctx, d, fn)
 }
 
 // Together runs fn in one transaction that every Store and Shared method
-// called with fn's context joins, so that what fn reads can't change
-// before it writes. An error from fn rolls everything back.
+// called with fn's context joins, and every job queued with it, so that
+// what fn reads can't change before it writes. An error from fn rolls
+// everything back.
 func (s *Shared) Together(ctx context.Context, fn func(ctx context.Context) error) error {
 	return withTx(ctx, s.DB, func(ctx context.Context, _ *sql.Tx) error { return fn(ctx) })
 }
 
-func inTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
-	if tx, ok := ctx.Value(txKey{}).(*sql.Tx); ok {
-		return fn(tx)
-	}
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := fn(tx); err != nil {
-		return err
-	}
-	return tx.Commit()
+func inTx(ctx context.Context, d *sql.DB, fn func(*sql.Tx) error) error {
+	return db.InTx(ctx, d, func(_ context.Context, tx *sql.Tx) error { return fn(tx) })
 }
 
 // mustAffect turns "no row matched" into ErrNotFound.
@@ -295,11 +275,7 @@ func scanOne[T any](r scanner) (T, error) {
 }
 
 // querier is a *sql.DB or *sql.Tx.
-type querier interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}
+type querier = db.Querier
 
 func queryList[T any](ctx context.Context, q querier, scan func(scanner) (T, error), query string, args ...any) ([]T, error) {
 	rows, err := q.QueryContext(ctx, query, args...)
