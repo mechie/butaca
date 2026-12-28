@@ -330,7 +330,7 @@ Invalid (the people were refused) */}}
   <legend>{{t "recommendations.title"}} <span class="muted">{{t "form.optional"}}</span></legend>
   <label{{if .Invalid}} class="invalid"{{end}}>{{t "recommendations.people"}}
     <input name="people" list="people" data-people="recommended" value="{{.Form.Get "people"}}" autocomplete="off" placeholder="{{t "people.placeholder"}}"></label>
-  <label>{{t "recommendations.free_text"}}
+  <label{{if .Invalid}} class="invalid"{{end}}>{{t "recommendations.free_text"}}
     <input name="free_text" value="{{.Form.Get "free_text"}}" autocomplete="off" placeholder="{{t "recommendations.free_text_hint"}}"></label>
   <label>{{t "form.note"}} <input name="note" value="{{.Form.Get "note"}}" autocomplete="off"></label>
 </fieldset>

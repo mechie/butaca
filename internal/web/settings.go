@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"slices"
@@ -102,15 +103,15 @@ func (s *server) settingsSave(w http.ResponseWriter, r *http.Request) {
 	if locale != "" && !i18n.Supported(locale) {
 		locale = ""
 	}
-	if err := s.store.SetLocale(r.Context(), userID(r), locale); err != nil {
+	err := s.shared.Together(r.Context(), func(ctx context.Context) error {
+		if err := s.store.SetLocale(ctx, userID(r), locale); err != nil || !r.PostForm.Has("theme") {
+			return err
+		}
+		return s.store.SetTheme(ctx, userID(r), r.PostForm.Get("theme"))
+	})
+	if err != nil {
 		s.fail(w, r, err)
 		return
-	}
-	if r.PostForm.Has("theme") {
-		if err := s.store.SetTheme(r.Context(), userID(r), r.PostForm.Get("theme")); err != nil {
-			s.fail(w, r, err)
-			return
-		}
 	}
 	seeOther(w, r, "/settings")
 }

@@ -48,14 +48,9 @@ func (s *server) gameTrack(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	entryID := g.EntryID
-	if entryID == 0 {
-		if entryID, ok = s.addGame(w, r, g.IGDBID, g.CoverURL, store.NewEntry{Title: g.Name, Backlog: then == afterBacklog, ExternalIDs: g.ExternalIDs()}); !ok {
-			return
-		}
-		if g.AppID != 0 {
-			s.queueAchievements(ctx, u, entryID)
-		}
+	entryID, ok := s.addGame(w, r, g.EntryID, g.IGDBID, g.CoverURL, store.NewEntry{Title: g.Name, Backlog: then == afterBacklog, ExternalIDs: g.ExternalIDs()})
+	if !ok {
+		return
 	}
 	if then == afterBacklog {
 		s.gameBacklogged(w, r, entryID)
@@ -91,15 +86,9 @@ func (s *server) playedOn(r *http.Request, g store.UntrackedGame, entryID int64,
 	return q
 }
 
-// gameBacklogged ends a tap on Backlog: one that was in the library
-// already goes on it too.
+// gameBacklogged ends a tap on Backlog.
 func (s *server) gameBacklogged(w http.ResponseWriter, r *http.Request, entryID int64) {
-	ctx, u := r.Context(), userID(r)
-	if err := s.store.SetBacklog(ctx, u, entryID, true); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	e, err := s.store.Entry(ctx, u, entryID)
+	e, err := s.store.Entry(r.Context(), userID(r), entryID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -110,21 +99,37 @@ func (s *server) gameBacklogged(w http.ResponseWriter, r *http.Request, entryID 
 
 // addGame adds a game owned or wished for to the library: the IGDB game
 // when there is one, else a custom game like own, whose IDs are the
-// stores', and IGDB's if it's known but can't be asked. Not ok, it has answered the request.
-func (s *server) addGame(w http.ResponseWriter, r *http.Request, igdbID int64, cover string, own store.NewEntry) (entryID int64, ok bool) {
+// stores', and IGDB's if it's known but can't be asked. Its achievements
+// are read too. A game in the library already, as entry, only goes on the
+// backlog, if own does. Not ok, it has answered the request.
+func (s *server) addGame(w http.ResponseWriter, r *http.Request, entry, igdbID int64, cover string, own store.NewEntry) (entryID int64, ok bool) {
 	ctx, u := r.Context(), userID(r)
+	if entry != 0 {
+		if own.Backlog {
+			if err := s.store.SetBacklog(ctx, u, entry, true); err != nil {
+				s.fail(w, r, err)
+				return 0, false
+			}
+		}
+		return entry, true
+	}
 	src := s.source("igdb")
 	if src == nil || igdbID == 0 {
 		own.Type = "game"
 		if igdbID != 0 {
 			own.ExternalIDs["igdb"] = igdbID
 		}
-		entryID, err := s.store.AddEntry(ctx, u, own)
-		if err != nil {
-			s.fail(w, r, err)
-			return 0, false
-		}
-		e, err := s.store.Entry(ctx, u, entryID)
+		var e store.Entry
+		err := s.shared.Together(ctx, func(ctx context.Context) error {
+			var err error
+			if entryID, err = s.store.AddEntry(ctx, u, own); err != nil {
+				return err
+			}
+			if e, err = s.store.Entry(ctx, u, entryID); err != nil {
+				return err
+			}
+			return s.queueAchievements(ctx, u, entryID)
+		})
 		if err != nil {
 			s.fail(w, r, err)
 			return 0, false
@@ -143,7 +148,19 @@ func (s *server) addGame(w http.ResponseWriter, r *http.Request, igdbID int64, c
 	if app := own.ExternalIDs[store.ServiceSteam]; app != nil && work.ExternalIDs[store.ServiceSteam] == nil {
 		work.ExternalIDs[store.ServiceSteam] = app
 	}
-	added, err := s.store.AddFromCatalog(ctx, u, store.CatalogFrom("game", src.ID(), work), own.Backlog)
+	var added store.Added
+	err = s.shared.Together(ctx, func(ctx context.Context) error {
+		var err error
+		if added, err = s.store.AddFromCatalog(ctx, u, store.CatalogFrom("game", src.ID(), work), own.Backlog); err != nil {
+			return err
+		}
+		if added.Existed && own.Backlog {
+			if err := s.store.SetBacklog(ctx, u, added.EntryID, true); err != nil {
+				return err
+			}
+		}
+		return s.queueAchievements(ctx, u, added.EntryID)
+	})
 	if err != nil {
 		s.fail(w, r, err)
 		return 0, false

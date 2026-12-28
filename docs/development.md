@@ -101,6 +101,14 @@ demo use lives in `_test.go` files or `*test` packages (`dbtest`,
 `go test ./internal/store -run '^$' -bench Waiting` times More's counts
 on a library 4,000 entries bigger than the demo, counted and kept.
 
+`TestWriteFaults` sends every form in `sweepRoutes` once for each write it
+makes, with that write failing, and fails unless the answer is an error,
+nothing was saved and the form sent again saves. A form that saves in several steps takes one transaction
+(`store.Shared.Together`), with the jobs it queues in it and its requests to
+other sites outside it. Covers are the exception: one that can't be had is
+only logged. A route whose form there saves nothing is in `savesNothing`,
+with where it's tested instead.
+
 Large libraries are seeded in `internal/web/large_test.go`: the demo's
 first user gets thousands of entries more. `TestPagesStayIndexed` runs
 every page as the other user and fails on a statement that reads
@@ -326,7 +334,7 @@ and the Dockerfile sets it from its `VERSION` build argument
 | `cmd/butaca` | the subcommands (`butaca help` lists them) |
 | `cmd/butaca-demo` | the demo library behind a header-adding proxy; the demo site's files |
 | `cmd/butaca-wasm` | the app for the demo site, run by its service worker (`GOOS=js`) |
-| `internal/db` | open, read-only hardening, migrations, change-log triggers, snapshots, restore, watching for commits |
+| `internal/db` | open, read-only hardening, migrations, change-log triggers, snapshots, restore, watching for commits, the transaction a context carries |
 | `internal/store` | every read and write the app makes, scoped to the signed-in user |
 | `internal/web` | handlers, middleware, templates, static files |
 | `internal/provider` | the client every provider call goes through (pacing, backoff, circuit breaker, response cache), and one package per provider |

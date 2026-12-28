@@ -95,15 +95,15 @@ func Pending(ctx context.Context, db *sql.DB, fsys fs.FS) ([]Migration, error) {
 }
 
 // SchemaVersion returns the highest applied migration, 0 for a new database.
-func SchemaVersion(ctx context.Context, db *sql.DB) (int, error) {
+func SchemaVersion(ctx context.Context, q Querier) (int, error) {
 	var exists bool
-	err := db.QueryRowContext(ctx,
+	err := q.QueryRowContext(ctx,
 		`SELECT count(*) > 0 FROM sqlite_schema WHERE type = 'table' AND name = 'schema_migrations'`).Scan(&exists)
 	if err != nil || !exists {
 		return 0, err
 	}
 	var v int
-	err = db.QueryRowContext(ctx, `SELECT coalesce(max(version), 0) FROM schema_migrations`).Scan(&v)
+	err = q.QueryRowContext(ctx, `SELECT coalesce(max(version), 0) FROM schema_migrations`).Scan(&v)
 	return v, err
 }
 

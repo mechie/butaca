@@ -110,7 +110,8 @@ func (withEpisodes) Episodes(context.Context, string, int) (json.RawMessage, err
 	return json.RawMessage(`{"episodes":[]}`), nil
 }
 
-// A refreshed TMDB show has its seasons' episodes fetched again too.
+// A refreshed TMDB show has its seasons' episodes fetched again too; a
+// film has none.
 func TestRefreshQueuesEpisodes(t *testing.T) {
 	t.Parallel()
 	d := dbtest.Migrated(t)
@@ -118,13 +119,18 @@ func TestRefreshQueuesEpisodes(t *testing.T) {
 	alex := newApp(t, d, withSources(src), func(c *Config) {
 		c.Refresh = &refresh.Refresher{Shared: &store.Shared{DB: d}, Queue: &jobs.Queue{DB: d}, Sources: []provider.Source{src}, Log: slog.New(slog.DiscardHandler)}
 	})
-	entry := alex.post("/add/catalog", form("source", "tmdb", "id", "201", "type", "show", "then", "none"))
-	if _, err := d.Exec(`DELETE FROM jobs`); err != nil {
-		t.Fatal(err)
-	}
-	alex.post(entry+"/refresh", url.Values{})
-	var n int
-	if err := d.QueryRow(`SELECT count(*) FROM jobs WHERE kind = ?`, refresh.KindEpisodes).Scan(&n); err != nil || n != 1 {
-		t.Errorf("episodes jobs after a refresh: %d, %v", n, err)
+	for _, c := range []struct {
+		typ, id string
+		want    int
+	}{{"show", "201", 1}, {"movie", "101", 0}} {
+		entry := alex.post("/add/catalog", form("source", "tmdb", "id", c.id, "type", c.typ, "then", "none"))
+		if _, err := d.Exec(`DELETE FROM jobs`); err != nil {
+			t.Fatal(err)
+		}
+		alex.post(entry+"/refresh", url.Values{})
+		var n int
+		if err := d.QueryRow(`SELECT count(*) FROM jobs WHERE kind = ?`, refresh.KindEpisodes).Scan(&n); err != nil || n != c.want {
+			t.Errorf("episodes jobs after a %s's refresh: %d, %v", c.typ, n, err)
+		}
 	}
 }

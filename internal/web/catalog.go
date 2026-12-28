@@ -323,10 +323,10 @@ func (s *server) addCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), searchTimeout)
 	defer cancel()
-	var added store.Added
+	var added addedWork
 	work, err := src.Fetch(ctx, typ, id)
 	if err == nil {
-		added, err = s.addFetched(r, src, typ, work, then == afterBacklog)
+		added, err = s.addFetched(r, src, typ, work, then == afterBacklog, nil)
 		if err != nil && !errors.Is(err, store.ErrIncomplete) {
 			s.fail(w, r, err)
 			return
@@ -344,9 +344,8 @@ func (s *server) addCatalog(w http.ResponseWriter, r *http.Request) {
 }
 
 // afterAdd goes where an add form's button says: logging it started or
-// finished, or to the entry. A work already in the library says so, and
-// still gets what the button asked: the backlog, or its sheet.
-func (s *server) afterAdd(w http.ResponseWriter, r *http.Request, added store.Added, then string) {
+// finished, or to the entry. A work already in the library says so.
+func (s *server) afterAdd(w http.ResponseWriter, r *http.Request, added addedWork, then string) {
 	if added.Existed {
 		ctx, u := r.Context(), userID(r)
 		e, err := s.store.Entry(ctx, u, added.EntryID)
@@ -355,15 +354,8 @@ func (s *server) afterAdd(w http.ResponseWriter, r *http.Request, added store.Ad
 			return
 		}
 		t := toast{Msg: "toast.already_have", Title: e.Work.Shown()}
-		if then == afterBacklog {
-			t.Summary = reqCtx(ctx).printer.T("toast.already_backlogged")
-			if !e.InBacklog {
-				if err := s.store.SetBacklog(ctx, u, e.ID, true); err != nil {
-					s.fail(w, r, err)
-					return
-				}
-				t.Summary = reqCtx(ctx).printer.T("toast.now_backlogged")
-			}
+		if added.Backlog != "" {
+			t.Summary = reqCtx(ctx).printer.T(added.Backlog)
 		}
 		s.setToast(w, t)
 	}
@@ -379,25 +371,57 @@ func (s *server) afterAdd(w http.ResponseWriter, r *http.Request, added store.Ad
 	seeOther(w, r, s.sheetURL(added.EntryID, then, q))
 }
 
-// addFetched adds a fetched provider work to the user's library, then
-// starts what a new work needs: its follow-up jobs (an anime show's
-// season walk) and its cover.
-func (s *server) addFetched(r *http.Request, src provider.Source, typ string, work *provider.Work, backlog bool) (store.Added, error) {
-	added, err := s.store.AddFromCatalog(r.Context(), userID(r), store.CatalogFrom(typ, src.ID(), work), backlog)
+// addedWork is what addFetched did.
+type addedWork struct {
+	store.Added
+	Backlog string // what it did with the backlog for a work in the library already, a message ID; "": nothing asked
+}
 
+// addFetched adds a fetched provider work to the user's library, and to
+// the backlog if asked (one in the library already too), with the
+// follow-up jobs a new work needs (an anime show's season walk) and what
+// also saves for its entry (nil: nothing), then fetches its cover.
+func (s *server) addFetched(r *http.Request, src provider.Source, typ string, work *provider.Work, backlog bool, also func(ctx context.Context, entryID int64) error) (addedWork, error) {
+	u := userID(r)
+	var added addedWork
+	err := s.shared.Together(r.Context(), func(ctx context.Context) error {
+		var err error
+		if added.Added, err = s.store.AddFromCatalog(ctx, u, store.CatalogFrom(typ, src.ID(), work), backlog); err != nil {
+			return err
+		}
+		if added.Created && s.Refresh != nil {
+			if err := s.Refresh.AfterAdd(ctx, src.ID(), typ, added.WorkID); err != nil {
+				return err
+			}
+		}
+		if !added.Existed && typ == "game" {
+			if err := s.queueAchievements(ctx, u, added.EntryID); err != nil {
+				return err
+			}
+		}
+		if added.Existed && backlog {
+			e, err := s.store.Entry(ctx, u, added.EntryID)
+			if err != nil {
+				return err
+			}
+			added.Backlog = "toast.already_backlogged"
+			if !e.InBacklog {
+				if err := s.store.SetBacklog(ctx, u, e.ID, true); err != nil {
+					return err
+				}
+				added.Backlog = "toast.now_backlogged"
+			}
+		}
+		if also == nil {
+			return nil
+		}
+		return also(ctx, added.EntryID)
+	})
 	if err != nil {
 		return added, err
 	}
-	if added.Created && s.Refresh != nil {
-		if err := s.Refresh.AfterAdd(r.Context(), src.ID(), typ, added.WorkID); err != nil {
-			s.Log.Error("queueing work's follow-up", "work", added.WorkID, "err", err)
-		}
-	}
 	if !added.Existed {
-		s.fetchCovers(r.Context(), added, work)
-		if typ == "game" {
-			s.queueAchievements(r.Context(), userID(r), added.EntryID)
-		}
+		s.fetchCovers(r.Context(), added.Added, work)
 	}
 	return added, nil
 }

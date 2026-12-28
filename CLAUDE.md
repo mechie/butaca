@@ -122,6 +122,10 @@ Use placeholders (`<host>`, `example.ts.net`) and invented data
   What no user owns (shared works for background jobs, the users
   themselves) is on `store.Shared`, each method listed in that test with
   why it's safe; handlers pass it only IDs the store gave them.
+- **A form saves all or nothing.** One that writes in several steps, or
+  queues a job for what it saves, does it in `s.shared.Together` with no
+  request to another site inside (`TestWriteFaults` fails each write of
+  every form in `sweepRoutes`, but for covers).
 - **Page data is typed.** `pageData` (`internal/web/render.go`) names
   each page's `.Data` type; `TestPageData` fails on a page missing there
   or a field its templates name that the type lacks.

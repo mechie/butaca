@@ -2,6 +2,7 @@ package export
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/pid"
 )
@@ -439,6 +441,14 @@ func TestImportDryRun(t *testing.T) {
 	dst.QueryRowContext(t.Context(), `SELECT locale FROM users WHERE id = ?`, user).Scan(&locale)
 	if locale.Valid {
 		t.Error("a dry run changed settings")
+	}
+	// In a transaction already open, it's refused, so that this rolls back.
+	err = db.InTx(t.Context(), dst, func(ctx context.Context, _ *sql.Tx) error {
+		_, err := Import(ctx, dst, user, data, ids, true)
+		return err
+	})
+	if empty, _ := Empty(t.Context(), dst, user); !errors.Is(err, errDry) || !empty {
+		t.Errorf("a dry run in a transaction: %v", err)
 	}
 }
 

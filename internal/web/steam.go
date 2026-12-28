@@ -80,15 +80,15 @@ func (s *server) steamIDSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := userID(r)
-	if err := s.store.SetSteamID(r.Context(), u, id); err != nil {
+	err := s.shared.Together(r.Context(), func(ctx context.Context) error {
+		if err := s.store.SetSteamID(ctx, u, id); err != nil {
+			return err
+		}
+		return s.syncSteam(ctx, u)
+	})
+	if err != nil {
 		s.fail(w, r, err)
 		return
-	}
-	if id != "" {
-		if err := s.Steam.SyncNow(r.Context(), u); err != nil {
-			s.fail(w, r, err)
-			return
-		}
 	}
 	seeOther(w, r, storeURL(store.ServiceSteam))
 }
@@ -98,30 +98,29 @@ func (s *server) steamSyncNow(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	u := userID(r)
-	id, err := s.store.SteamID(r.Context(), u)
-	if err != nil {
+	if err := s.syncSteam(r.Context(), userID(r)); err != nil {
 		s.fail(w, r, err)
 		return
-	}
-	if id != "" {
-		if err := s.Steam.SyncNow(r.Context(), u); err != nil {
-			s.fail(w, r, err)
-			return
-		}
 	}
 	redirect(w, r, storeURL(store.ServiceSteam))
 }
 
+// syncSteam queues a sync at once, if the user has set a Steam ID.
+func (s *server) syncSteam(ctx context.Context, userID int64) error {
+	id, err := s.store.SteamID(ctx, userID)
+	if err != nil || id == "" {
+		return err
+	}
+	return s.Steam.SyncNow(ctx, userID)
+}
+
 // queueAchievements reads what a game just added has at Steam, instead
 // of at the next sync.
-func (s *server) queueAchievements(ctx context.Context, userID, entryID int64) {
+func (s *server) queueAchievements(ctx context.Context, userID, entryID int64) error {
 	if s.Steam == nil {
-		return
+		return nil
 	}
-	if err := s.Steam.QueueAchievements(ctx, userID, entryID); err != nil {
-		s.Log.Error("queueing achievements", "user", userID, "err", err)
-	}
+	return s.Steam.QueueAchievements(ctx, userID, entryID)
 }
 
 // fromSteam fills the log sheet f, opened from the Steam inbox, with what

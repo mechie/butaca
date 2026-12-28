@@ -163,7 +163,14 @@ func (s *server) rematch(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	res, err := s.store.RematchEntry(ctx, u, id, store.CatalogFrom(typ, src.ID(), work))
+	var res store.Rematched
+	err = s.shared.Together(ctx, func(ctx context.Context) error {
+		var err error
+		if res, err = s.store.RematchEntry(ctx, u, id, store.CatalogFrom(typ, src.ID(), work)); err != nil || !res.Created || s.Refresh == nil {
+			return err
+		}
+		return s.Refresh.AfterAdd(ctx, src.ID(), typ, res.WorkID)
+	})
 	switch {
 	case errors.Is(err, store.ErrSeasonMissing):
 		s.renderRematch(w, r, http.StatusConflict, "rematch.season_missing")
@@ -174,11 +181,6 @@ func (s *server) rematch(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.fail(w, r, err)
 		return
-	}
-	if res.Created && s.Refresh != nil {
-		if err := s.Refresh.AfterAdd(ctx, src.ID(), typ, res.WorkID); err != nil {
-			s.Log.Error("queueing work's follow-up", "work", res.WorkID, "err", err)
-		}
 	}
 	if res.DroppedCover != "" && s.Covers != nil {
 		if err := s.Covers.Remove(res.DroppedCover); err != nil {
