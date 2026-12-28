@@ -465,6 +465,7 @@ var en = map[string]string{
 	"rate.title":                   "Quick rating",
 	"rate.any_type":                "Any type",
 	"rate.any_year":                "Any year",
+	"rate.to_rate":                 "To rate",
 	"rate.left.one":                "%d to go",
 	"rate.left.other":              "%d to go",
 	"rate.skip":                    "Skip",

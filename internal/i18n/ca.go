@@ -485,8 +485,9 @@ var ca = map[string]string{
 	"action.close":        "Tanca",
 
 	"rate.title":                   "Puntuació ràpida",
-	"rate.any_type":                "Qualsevol tipus",
-	"rate.any_year":                "Qualsevol any",
+	"rate.any_type":                "Tipus",
+	"rate.any_year":                "Any",
+	"rate.to_rate":                 "Per puntuar",
 	"rate.left.one":                "En queda %d",
 	"rate.left.other":              "En queden %d",
 	"rate.skip":                    "Salta",

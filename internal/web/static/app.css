@@ -1522,11 +1522,14 @@ details.description[open] .more, details.description:not([open]) .less { display
 /* Quick-rating mode: filters as chips, how many to go, one card, and the
    score buttons kept in thumb reach above the tab bar however long the
    notes. */
-.rate-filters { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; margin-bottom: var(--s-3); }
-.rate-filters label { flex-direction: row; }
+/* One row at any width: each filter gets the room its choice needs, and
+   the longest are cut first. */
+.rate-filters { display: grid; grid-template-columns: repeat(3, minmax(0, auto)); gap: 0 var(--s-2); margin-bottom: var(--s-3); }
+.rate-filters select.select-chip { width: 100%; min-width: 0; field-sizing: content; }
+.rate-filters button { grid-column: 1 / -1; justify-self: start; }
 select.select-chip { --inset: 14px; min-height: var(--tap); height: var(--tap); border-radius: var(--r-pill); font-size: 0.875rem; font-weight: 600; }
+@media (max-width: 355px) { .rate-filters select.select-chip { --inset: 8px; } }
 .rate-filters label { padding: 4px 0; }
-.rate-filters .chip span { min-height: var(--tap); padding: 0 14px; border-radius: var(--r-pill); font-weight: 600; }
 .to-go { display: flex; flex-direction: column; gap: 6px; margin: 0 0 var(--s-3); font-size: 0.8125rem; }
 .to-go svg.bar { height: 6px; border-radius: 3px; }
 .done-fill { fill: var(--done); }
@@ -1544,6 +1547,14 @@ select.select-chip { --inset: 14px; min-height: var(--tap); height: var(--tap); 
   background: var(--bg); padding: var(--s-2) 0; display: flex; flex-direction: column; gap: var(--s-2);
 }
 .rate-pick form { display: flex; flex-direction: column; gap: var(--s-2); }
+/* Beside a tab bar, the scores rest just above it: the page fills the
+   screen, and toasts float clear of them. */
+@media (max-width: 59.99rem) {
+  body:has(.rate-pick) { display: flex; flex-direction: column; min-height: 100dvh; padding-bottom: calc(var(--bar) + var(--s-3)); }
+  body:has(.rate-pick) > main { flex: 1; display: flex; flex-direction: column; }
+  body:has(.rate-pick) > main > .rate-pick { margin-top: auto; }
+  body:has(.rate-pick) > main > .toast.float { bottom: min(var(--bar) + 200px, 100dvh - 70px); }
+}
 /* A confirmation, as the toast would show it (a notice without JS). */
 .toast { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-2) var(--s-3) var(--s-4); overflow-wrap: anywhere; border-radius: 12px; background: var(--fg); color: var(--bg); box-shadow: var(--shadow-2); font-weight: 600; animation: rise 0.18s ease-out; }
 .toast a, .toast form { flex: none; margin-left: auto; color: inherit; font-weight: 800; }
