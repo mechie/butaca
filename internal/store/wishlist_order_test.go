@@ -147,7 +147,7 @@ func (w wisher) inbox(today fuzzy.Date, dates bool) string {
 	}
 	slices.Sort(out)
 	if n := must[Waiting](w.T)(w.s.Waiting(w.ctx, w.u, today, time.UTC)); n.Inbox != len(l.Out)+len(l.Offered) {
-		out = append(out, fmt.Sprintf("but the inbox counts %d", n.Inbox))
+		w.Errorf("on %s the inbox counts %d of:\n%s", today, n.Inbox, strings.Join(out, "\n"))
 	}
 	return strings.Join(out, "\n")
 }
