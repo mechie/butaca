@@ -100,7 +100,7 @@ func (s *Store) Companions(ctx context.Context, userID int64, typ string, year, 
 		slices.SortFunc(c.ByType, func(a, b TypeCount) int {
 			return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(slices.Index(WorkTypes, a.Type), slices.Index(WorkTypes, b.Type)))
 		})
-		if limit > 0 && i == limit {
+		if i == limit {
 			break
 		}
 		out.People = append(out.People, *c)

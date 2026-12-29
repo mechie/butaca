@@ -125,14 +125,10 @@ func (s *Store) NewInSeries(ctx context.Context, userID int64, today fuzzy.Date)
 // undated ones last.
 func sortNews(ns []SeriesNews, date func(SeriesNews) fuzzy.Date, latest bool) {
 	slices.SortStableFunc(ns, func(a, b SeriesNews) int {
-		da, db := date(a), date(b)
-		switch {
-		case latest:
-			return db.Compare(da)
-		case da == "" || db == "":
-			return len(db) - len(da)
+		if latest {
+			return date(b).Compare(date(a))
 		}
-		return da.Compare(db)
+		return date(a).Compare(date(b))
 	})
 }
 
