@@ -48,6 +48,22 @@ func (c *client) sendExport(file []byte) *httptest.ResponseRecorder {
 	return w
 }
 
+// An export too large to keep in memory is on disk while it's imported.
+func TestImportLargeFile(t *testing.T) {
+	t.Parallel()
+	alex := newClient(t)
+	alex.post("/add", form("type", "live_event", "title", "Moonlight Fair", "then", "none"))
+	file := alex.req(http.MethodGet, "/export/json", nil).Body.Bytes()
+	file = append(file, bytes.Repeat([]byte(" "), 5<<20)...)
+	robin := alex.as(robin)
+	if w := robin.sendExport(file); w.Code != http.StatusSeeOther {
+		t.Fatalf("import: %d %s", w.Code, pageMessage(w.Body.String()))
+	}
+	if page := robin.get("/library"); !strings.Contains(page, "Moonlight Fair") {
+		t.Error("nothing was imported")
+	}
+}
+
 func TestImportPage(t *testing.T) {
 	t.Parallel()
 	alex := newClient(t)
