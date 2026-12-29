@@ -267,7 +267,9 @@ func (f *sweepFixture) faulty(t *testing.T, n int) (*sql.DB, *writes, *db.Change
 		t.Fatal(err)
 	}
 	// As db.Open sets a connection up.
-	c, err := (&sqlite.SQLite{}).OpenConnector("file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_txlock=immediate")
+	dsn := url.URL{Scheme: "file", OmitHost: true, Path: path,
+		RawQuery: "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_txlock=immediate"}
+	c, err := (&sqlite.SQLite{}).OpenConnector(dsn.String())
 	if err != nil {
 		t.Fatal(err)
 	}
