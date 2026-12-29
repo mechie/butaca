@@ -273,30 +273,20 @@ func TestOnce(t *testing.T) {
 // browser that goes away doesn't stop a save halfway.
 func TestOnceAtOnce(t *testing.T) {
 	t.Parallel()
-	c := newClient(t)
+	s := &server{Config: Config{Now: testNow}}
 	gone, cancel := context.WithCancel(t.Context())
 	cancel()
-	var wg sync.WaitGroup
-	for range 8 {
-		wg.Go(func() {
-			c.req(http.MethodPost, "/people", form("name", "Quinn", "once", "K"))
-		})
-	}
-	wg.Wait()
-	if n := strings.Count(c.get("/people"), ">Quinn<"); n != 1 {
-		t.Errorf("%d people from one form sent 8 times at once", n)
-	}
-
-	s := &server{Config: Config{Now: testNow}}
-	saved := 0
+	saving, finish := make(chan struct{}, 2), make(chan struct{})
 	save := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := r.Context().Err(); err != nil {
 			t.Errorf("saving: %v", err)
 		}
-		saved++
+		saving <- struct{}{}
+		<-finish
 		seeOther(w, r, "/done")
 	})
-	for range 2 {
+	var wg sync.WaitGroup
+	send := func() {
 		r := httptest.NewRequest(http.MethodPost, "/", nil).WithContext(gone)
 		r.PostForm = url.Values{"once": {"K"}}
 		w := httptest.NewRecorder()
@@ -305,8 +295,18 @@ func TestOnceAtOnce(t *testing.T) {
 			t.Errorf("led to %q", to)
 		}
 	}
-	if saved != 1 {
-		t.Errorf("saved %d times", saved)
+	wg.Go(send)
+	<-saving
+	wg.Go(send)
+	select {
+	case <-saving:
+		t.Error("the second is saved too, while the first is")
+	case <-time.After(100 * time.Millisecond): // it waits
+	}
+	close(finish)
+	wg.Wait()
+	if len(saving) > 0 {
+		t.Error("the second is saved too, after the first")
 	}
 }
 
@@ -331,6 +331,14 @@ func TestOnceForms(t *testing.T) {
 	}
 	if of(1, 2*onceKept+2) == a {
 		t.Error("a form is remembered for more than two days")
+	}
+	// Two days without any forget them all, and no less does.
+	third := 2*onceKept + 2
+	if of(2, third+2*onceKept) != b {
+		t.Error("a form is forgotten after two days without any")
+	}
+	if of(2, third+4*onceKept+1) == b || len(o.before) != 0 {
+		t.Errorf("%d forms remembered after more than two days without any", len(o.before))
 	}
 }
 

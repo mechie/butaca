@@ -45,7 +45,11 @@ const onceKept = 24 * time.Hour
 func (o *onceForms) of(key onceKey, clock func() time.Time) *onceForm {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if now := clock(); now.Sub(o.since) > onceKept {
+	now := clock()
+	if gone := now.Sub(o.since); gone > onceKept {
+		if gone > 2*onceKept { // nothing was sent in the one just gone
+			o.kept = nil
+		}
 		o.since, o.kept, o.before = now, map[onceKey]*onceForm{}, o.kept
 	}
 	f := o.kept[key]
