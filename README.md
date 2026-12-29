@@ -15,7 +15,8 @@ Supports English and Catalan.
 
 - An always-on machine with Docker and enough RAM for two 128MB containers.
 - A [Tailscale](https://tailscale.com) tailnet (free plan is enough).
-- Optional: free API keys from metadata providers that require them.
+- Optional: free API keys from metadata providers and game stores that require them.
+- Optional: additional RAM for a third 128MB container to enable the remote MCP service.
 
 See the [quickstart](docs/quickstart.md) to get up and going.
 
@@ -38,9 +39,11 @@ See the [quickstart](docs/quickstart.md) to get up and going.
   - Podcast Index\* (podcasts)
   - TMDB\* (movies and shows)
 - **Updating**: providers are polled regularly for new seasons, sequels, wishlists, and so on.
+- **Syncing**: your game libraries from Epic Games\*, GoG\*, itch.io\*, and Steam\*.
+  Also pulls in game activity and achievements from Steam,
+  and your wishlists from Epic Games, GoG, and Steam.
 - **Importing**: podcast history can be pulled via AntennaPod backups,
-  game activity and achievements are synced several times daily from your Steam library,
-  and supports migrating from one butaca library to a new one.
+  and your Battle.net library via bookmarklet or copy-paste.
 - **Owned games**: remembers which stores you own each game on, so you can tell at a glance where to play it.
   Steam is read for you, and the others are filled in from your playthroughs or by hand.
 - **Stats**: crawls your history for neat insights (hours watched and played, scoring curve, companions, etc),
@@ -48,8 +51,8 @@ See the [quickstart](docs/quickstart.md) to get up and going.
 - **Mobile**: meant primarily for mobile use (desktop fully supported),
   and installable as a [progressive web application (PWA)](https://web.dev/learn/pwa/installation).
 - **Querying**: optionally can run as an [MCP](https://modelcontextprotocol.io) server,
-  so AI assistants (local or remote) can answer questions about your library
-  as well as help with basic updates such as adding or removing works from your backlog.
+  so AI assistants (local or remote) can search and answer questions about your library
+  as well as help with updates such as adding or removing works from your backlog, logging passes, and so on.
 
 \*: these providers require registering an account with them to access their API,
     and are thus disabled by default.
