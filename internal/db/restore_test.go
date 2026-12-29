@@ -592,12 +592,14 @@ func TestMovedAside(t *testing.T) {
 		"loop.db": "loop.db", "one.db": "two.db", "two.db": "one.db",
 		"far.db":  filepath.Join(links, "unmounted", "butaca.db"),
 		"past.db": "unmounted/../here.db",
+		// Only this one's folder is found missing before it's found to go round.
+		"round.db": "unmounted/../round.db",
 	} {
 		if err := os.Symlink(to, filepath.Join(links, from)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"loop.db", "one.db"} {
+	for _, name := range []string{"loop.db", "one.db", "round.db"} {
 		if err := MovedAside(filepath.Join(links, name)); err == nil {
 			t.Errorf("%s: a link that leads nowhere passes for a missing database", name)
 		}
