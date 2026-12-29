@@ -328,7 +328,7 @@ func (s *Store) CollectionNamed(ctx context.Context, userID int64, name string) 
 func namedCollection(ctx context.Context, q querier, userID int64, name string) (int64, error) {
 	var id int64
 	err := q.QueryRowContext(ctx, `SELECT id FROM collections WHERE user_id = ? AND name = ? COLLATE NOCASE AND deleted_at IS NULL
-		ORDER BY id LIMIT 1`, userID, name).Scan(&id)
+		ORDER BY name = ? DESC, id LIMIT 1`, userID, name, name).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return first(sameNamed(ctx, q, userID, name, `SELECT id, name FROM collections WHERE user_id = ? AND deleted_at IS NULL ORDER BY id`))
 	}

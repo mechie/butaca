@@ -95,6 +95,12 @@ func TestNamesInAnyAlphabetsCapitals(t *testing.T) {
 	if got := with("Àngel", "àngel", "ÀNGEL"); !slices.Equal(got, []string{"Àngel", "àngel"}) {
 		t.Errorf("both of them are %q", got)
 	}
+	for _, n := range []string{"Sam", "sam"} {
+		must[int64](t)(s.AddPerson(ctx, u, n))
+	}
+	if got := with("sam"); !slices.Equal(got, []string{"sam"}) {
+		t.Errorf("sam, saved apart from Sam, is %q", got)
+	}
 	game := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "board_game", Title: "Harbor Lights"}))
 	must[int64](t)(s.AddPlay(ctx, u, game, PlayInput{Outcome: "competitive", Others: []string{"Àngel"}, Winners: []string{"àngel"}}))
 	won := map[int64]bool{}
@@ -125,5 +131,10 @@ func TestNamesInAnyAlphabetsCapitals(t *testing.T) {
 	}
 	if got := must[[]string](t)(s.CollectionNames(ctx, u)); !slices.Equal(got, []string{"Catala", "Català"}) {
 		t.Errorf("collections %q", got)
+	}
+	sea := must[int64](t)(s.CollectionByName(ctx, u, "By the sea", "custom"))
+	check(t, s.UpdateCollection(ctx, u, sea, "catala", "custom", ""))
+	if c := must[Collection](t)(s.CollectionNamed(ctx, u, "catala")); c.ID != sea {
+		t.Errorf("catala, saved apart from Catala, is %q", c.Name)
 	}
 }

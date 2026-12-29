@@ -51,8 +51,10 @@ func foldName(s string) string {
 // each spelling names is for resolvePeople to say.
 func cleanNames(names []string) []string {
 	var out []string
+	seen := map[string]bool{}
 	for _, n := range names {
-		if n = strings.Join(strings.Fields(n), " "); n != "" && !slices.Contains(out, n) {
+		if n = strings.Join(strings.Fields(n), " "); n != "" && !seen[n] {
+			seen[n] = true
 			out = append(out, n)
 		}
 	}
@@ -61,7 +63,8 @@ func cleanNames(names []string) []string {
 
 // resolvePeople maps names to the user's people. A name matches an alias
 // first (one alias may name several people), then a person's name, both
-// ignoring case and tidied as cleanNames does. Unknown names become new
+// ignoring case and tidied as cleanNames does; of two people whose names
+// differ by capitals alone, the one spelled so. Unknown names become new
 // people. Each person comes once.
 func resolvePeople(ctx context.Context, tx *sql.Tx, userID int64, names []string) ([]int64, error) {
 	names = cleanNames(names)
@@ -87,7 +90,7 @@ func resolvePeople(ctx context.Context, tx *sql.Tx, userID int64, names []string
 		}
 		var id int64
 		err = tx.QueryRowContext(ctx, `SELECT id FROM people WHERE user_id = ? AND deleted_at IS NULL AND name = ? COLLATE NOCASE
-			ORDER BY id LIMIT 1`, userID, name).Scan(&id)
+			ORDER BY name = ? DESC, id LIMIT 1`, userID, name, name).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
 			id, err = first(sameNamed(ctx, tx, userID, name, `SELECT id, name FROM people WHERE user_id = ? AND deleted_at IS NULL ORDER BY id`))
 		}
