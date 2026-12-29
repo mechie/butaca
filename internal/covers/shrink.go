@@ -203,10 +203,7 @@ func decodedBytes(cfg image.Config, format string, body []byte) (int64, error) {
 		perPixel = jpegBytesPerPixel(body)
 	case "png":
 		perPixel = 4
-		// A transparent colour makes a grey image one in colour. The name of
-		// the chunk that holds it can turn up by chance too, but in a few
-		// megabytes hardly ever does.
-		transparent := bytes.Contains(body, []byte("tRNS"))
+		transparent := pngTransparent(body) // which makes a grey image one in colour
 		switch cfg.ColorModel {
 		case color.GrayModel:
 			if !transparent {
@@ -235,6 +232,21 @@ func decodedBytes(cfg image.Config, format string, body []byte) (int64, error) {
 		return webpBytes(body, image.Pt(cfg.Width, cfg.Height))
 	}
 	return int64(float64(cfg.Width) * float64(cfg.Height) * perPixel), nil
+}
+
+// pngTransparent reports whether a PNG has a chunk that makes a colour
+// transparent (or some of its palette's), before its pixels as it must be.
+func pngTransparent(png []byte) bool {
+	for rest := png[min(8, len(png)):]; len(rest) >= 8; {
+		switch string(rest[4:8]) {
+		case "tRNS":
+			return true
+		case "IDAT":
+			return false
+		}
+		rest = rest[min(12+int(binary.BigEndian.Uint32(rest)), len(rest)):] // its length, name, data and checksum
+	}
+	return false
 }
 
 // jpegBytesPerPixel works out what jpeg16 needs for a JPEG, which

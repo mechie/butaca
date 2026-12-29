@@ -102,7 +102,7 @@ func FuzzWebPBytes(f *testing.F) {
 			return
 		}
 		need, err := webpBytes(body, image.Pt(cfg.Width, cfg.Height))
-		if err != nil {
+		if err != nil || need > maxDecodedBytes { // never decoded, and counted no further
 			return
 		}
 		used := int64(totalAlloc(func() { _, _ = webp.Decode(bytes.NewReader(body)) }))

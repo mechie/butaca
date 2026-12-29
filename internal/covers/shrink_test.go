@@ -287,7 +287,7 @@ func TestDecodedBytes(t *testing.T) {
 	t.Parallel()
 	interlaced := make([]byte, 29)
 	interlaced[28] = 1
-	transparent := []byte("\x00\x00\x00\x02tRNS")
+	transparent := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x02tRNS")
 	for name, c := range map[string]struct {
 		model  color.Model
 		format string
@@ -313,6 +313,34 @@ func TestDecodedBytes(t *testing.T) {
 		cfg := image.Config{ColorModel: c.model, Width: 10, Height: 10}
 		if got, err := decodedBytes(cfg, c.format, c.body); got != c.want || err != nil {
 			t.Errorf("%s: %d bytes, want %d (%v)", name, got, c.want, err)
+		}
+	}
+}
+
+// Only a chunk named tRNS before the pixels makes a PNG transparent, not
+// those letters elsewhere.
+func TestPNGTransparent(t *testing.T) {
+	t.Parallel()
+	const signature = "\x89PNG\r\n\x1a\n"
+	chunk := func(name, data string) string {
+		return string(binary.BigEndian.AppendUint32(nil, uint32(len(data)))) + name + data + "\x00\x00\x00\x00"
+	}
+	for name, c := range map[string]struct {
+		png  string
+		want bool
+	}{
+		"first":             {signature + chunk("tRNS", ""), true},
+		"after others":      {signature + chunk("IHDR", "123") + chunk("tEXt", "IDAT") + chunk("tRNS", "12"), true},
+		"cut after name":    {signature + "\x00\x00\x00\x02tRNS", true},
+		"cut in name":       {signature + "\x00\x00\x00\x02tRN", false},
+		"in text":           {signature + chunk("tEXt", "Note\x00tRNS") + chunk("IDAT", ""), false},
+		"after the pixels":  {signature + chunk("IDAT", "") + chunk("tRNS", ""), false},
+		"past a long chunk": {signature + "\x00\x00\x01\x00tEXt" + chunk("tRNS", ""), false},
+		"none":              {signature + chunk("IHDR", ""), false},
+		"nothing":           {"", false},
+	} {
+		if got := pngTransparent([]byte(c.png)); got != c.want {
+			t.Errorf("%s: %v", name, got)
 		}
 	}
 }

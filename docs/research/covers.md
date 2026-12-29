@@ -91,11 +91,11 @@ container and heap, counting memory that can't be reclaimed:
 | 8 JPEGs of 30 megapixels, 4.5 MB | 99 MiB, 16 s | 98 MiB, 20 s, 2.5× the CPU | 99 MiB, 16 s |
 | 1 JPEG of 30 megapixels, 16 MB | 106 MiB, 2.5 s | 104 MiB, 3–4 s | 104 MiB, 3 s |
 
-Ordinary covers are what fills the container: images that take little skip
-the `debug.FreeOSMemory` calls in `load`. SQLite's memory is mapped outside
-Go's heap, so `GOMEMLIMIT` doesn't count it and needs room left for it.
-Nor does it count files in a tmpfs, as the container's `/tmp` is, so
-large uploads go to the data folder.
+Ordinary covers are what fills the container: one under 1600 pixels a side
+that takes 8 MiB or less skips the `debug.FreeOSMemory` calls in `load`.
+SQLite's memory is mapped outside Go's heap, so `GOMEMLIMIT` doesn't count
+it and needs room left for it. Nor does it count files in a tmpfs, as the
+container's `/tmp` is, so large uploads go to the data folder.
 
 Uploads, measured 2026-12-24 on the whole server (about 40 MB idle) with
 a 128 MB limit and no swap. "Before" had no budget, read an export whole
