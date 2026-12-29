@@ -35,8 +35,9 @@ var firstKnows = map[string]string{
 }
 
 // TestSentAgain sends each route's form (sweepRoutes) twice. Where the
-// second changes something, or can't tell what the first did, every form that posts there has a key, and
-// with it the second changes nothing and leads where the first did.
+// second changes something, or can't tell what the first did, every form
+// that posts there has a key, and with it the second changes nothing and
+// leads where the first did.
 func TestSentAgain(t *testing.T) {
 	t.Parallel()
 	f := loadSweepFixture(t)
@@ -309,25 +310,30 @@ func TestOnceAtOnce(t *testing.T) {
 	}
 }
 
-// A form is remembered for a day, and forgotten when the next one comes
-// after that.
+// A form is remembered for a day since it was last sent, as it may only
+// have been saved then, and forgotten when the next one comes after that.
 func TestOnceForms(t *testing.T) {
 	t.Parallel()
 	var o onceForms
-	now := testNow()
-	a := o.of([32]byte{1}, now)
-	b := o.of([32]byte{2}, now.Add(time.Hour))
-	if o.of([32]byte{1}, now.Add(onceKept)) != a || a == b {
-		t.Error("a form isn't itself for a day, or is another")
+	at := func(d time.Duration) time.Time { return testNow().Add(d) }
+	a, b, c := o.of([32]byte{1}, at(0)), o.of([32]byte{2}, at(time.Hour)), o.of([32]byte{3}, at(2*time.Hour))
+	if a == b || o.of([32]byte{2}, at(23*time.Hour)) != b {
+		t.Error("a form isn't itself, or is another")
 	}
-	if o.of([32]byte{1}, now.Add(onceKept+1)) == a {
+	if o.of([32]byte{1}, at(onceKept)) != a {
+		t.Error("a form is forgotten within a day")
+	}
+	if o.of([32]byte{3}, at(26*time.Hour+1)) == c {
 		t.Error("a form is remembered for more than a day")
 	}
-	if o.of([32]byte{2}, now.Add(onceKept+1)) != b {
-		t.Error("a form is forgotten with an older one")
+	if o.of([32]byte{2}, at(23*time.Hour+onceKept)) != b {
+		t.Error("a form sent again is forgotten within a day of that")
 	}
-	if len(o.kept) != 2 || len(o.order) != 2 {
-		t.Errorf("%d forms kept, %d in order; want 2", len(o.kept), len(o.order))
+	if o.of([32]byte{1}, at(2*onceKept+1)) == a {
+		t.Error("a form sent again is remembered for more than a day since")
+	}
+	if len(o.kept) != 3 || len(o.order) != 3 {
+		t.Errorf("%d forms kept, %d in order; want 3", len(o.kept), len(o.order))
 	}
 }
 

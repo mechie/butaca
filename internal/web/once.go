@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 )
@@ -19,7 +20,7 @@ import (
 type onceForms struct {
 	mu    sync.Mutex
 	kept  map[[sha256.Size]byte]*onceForm
-	order []*onceForm // the oldest first
+	order []*onceForm // the longest since it was sent first
 }
 
 // A onceForm is locked while it's being saved, so another like it waits
@@ -27,14 +28,14 @@ type onceForms struct {
 type onceForm struct {
 	sync.Mutex
 	key     [sha256.Size]byte
-	at      time.Time
+	at      time.Time         // when it was last sent
 	says    [sha256.Size]byte // what it said, once saved
 	to      string            // the page that saving it led to; "" until then
 	cookies []string          // that answer's: its toast
 }
 
-// onceKept is how long a form is remembered: a phone put away after a
-// failed save may only try again the next morning.
+// onceKept is how long a form is remembered since it was last sent: a
+// phone put away after a failed save may only try again the next morning.
 const onceKept = 24 * time.Hour
 
 // of is the form with that key, new unless it was sent before.
@@ -45,14 +46,18 @@ func (o *onceForms) of(key [sha256.Size]byte, now time.Time) *onceForm {
 		delete(o.kept, o.order[0].key)
 		o.order = o.order[1:]
 	}
-	if f := o.kept[key]; f != nil {
-		return f
-	}
 	if o.kept == nil {
 		o.kept = map[[sha256.Size]byte]*onceForm{}
 	}
-	f := &onceForm{key: key, at: now}
-	o.kept[key] = f
+	f := o.kept[key]
+	if f == nil {
+		f = &onceForm{key: key}
+		o.kept[key] = f
+	} else {
+		i := slices.Index(o.order, f)
+		o.order = slices.Delete(o.order, i, i+1)
+	}
+	f.at = now
 	o.order = append(o.order, f)
 	return f
 }
