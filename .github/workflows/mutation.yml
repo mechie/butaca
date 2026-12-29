@@ -32,6 +32,7 @@ jobs:
     timeout-minutes: 300
     strategy:
       fail-fast: false
+      max-parallel: 10 # half of what the account can run at once
       matrix:
         target: ${{ fromJSON(needs.targets.outputs.targets) }}
     steps:
