@@ -115,28 +115,37 @@ func MovedAside(dbPath string) error {
 
 // behindLinks is the file that path leads to through any links, there or
 // not: SQLite keeps a database's companions beside that file, not beside a
-// link to it.
+// link to it. A folder on the way that isn't there is taken for one still
+// to be made, as serve may make it for the backups.
 func behindLinks(path string) (string, error) {
 	real, err := filepath.EvalSymlinks(path)
 	if !errors.Is(err, os.ErrNotExist) {
 		return real, err
 	}
-	for {
-		to, err := os.Readlink(path)
-		if err != nil {
-			return path, nil // not a link: what's missing
-		}
-		if !filepath.IsAbs(to) {
-			// A ".." in it is the parent of the folder itself, which path
-			// may name through a link.
-			dir, err := filepath.EvalSymlinks(filepath.Dir(path))
-			if err != nil {
-				return "", err
-			}
-			to = filepath.Join(dir, to)
-		}
-		path = to
+	if path, err = filepath.Abs(path); err != nil {
+		return "", err
 	}
+	// A name at a time, as the system does: ".." is the parent of where a
+	// link led, not of the link.
+	const sep = string(filepath.Separator)
+	at, names := sep, strings.Split(path, sep)
+	for links := 0; len(names) > 0; {
+		next := filepath.Join(at, names[0])
+		names = names[1:]
+		to, err := os.Readlink(next)
+		if err != nil {
+			at = next // not a link, or not there
+			continue
+		}
+		if links++; links > 255 { // as many as EvalSymlinks follows
+			return "", fmt.Errorf("%s: too many links", path)
+		}
+		if filepath.IsAbs(to) {
+			at = sep
+		}
+		names = append(strings.Split(to, sep), names...)
+	}
+	return at, nil
 }
 
 // swap puts the database at tmp in the place of the one at dbPath, which

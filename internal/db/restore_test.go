@@ -575,19 +575,49 @@ func TestMovedAside(t *testing.T) {
 		t.Fatal(err)
 	}
 	moved("up from a linked folder", filepath.Join(folder, "butaca.db"), filepath.Join(up, "replaced-1"))
+	// By its text alone, this one would lead back to itself.
+	over := t.TempDir()
+	if err := errors.Join(os.Symlink(filepath.Join(up, "a"), filepath.Join(over, "folder")),
+		os.Symlink("folder/../butaca.db", filepath.Join(over, "butaca.db"))); err != nil {
+		t.Fatal(err)
+	}
+	moved("through a linked folder and up", filepath.Join(over, "butaca.db"), filepath.Join(up, "replaced-1"))
 
 	put("butaca.db")
 	moved("restored", path, "")
 	moved("restored, through links", link, "")
 
 	// What can't be looked at isn't missing.
-	loop := filepath.Join(links, "loop.db")
-	if err := os.Symlink("loop.db", loop); err != nil {
+	for from, to := range map[string]string{
+		"loop.db": "loop.db", "one.db": "two.db", "two.db": "one.db",
+		"far.db":  filepath.Join(links, "unmounted", "butaca.db"),
+		"past.db": "unmounted/../here.db",
+	} {
+		if err := os.Symlink(to, filepath.Join(links, from)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"loop.db", "one.db"} {
+		if err := MovedAside(filepath.Join(links, name)); err == nil {
+			t.Errorf("%s: a link that leads nowhere passes for a missing database", name)
+		}
+	}
+	moved("a new library in a folder not made yet", filepath.Join(links, "far.db"), "")
+	if err := errors.Join(os.WriteFile(filepath.Join(links, "here.db"), nil, 0o600), os.Mkdir(filepath.Join(links, "replaced-1"), 0o700),
+		os.WriteFile(filepath.Join(links, "replaced-1", "here.db"), nil, 0o600)); err != nil {
 		t.Fatal(err)
 	}
-	if err := MovedAside(loop); err == nil {
-		t.Error("a link that leads nowhere passes for a missing database")
+	moved("a library past a folder not made yet", filepath.Join(links, "past.db"), "")
+	if err := errors.Join(os.Remove(filepath.Join(links, "here.db")), os.Symlink(filepath.Join(up, "butaca.db"), filepath.Join(links, "here.db"))); err != nil {
+		t.Fatal(err)
 	}
+	moved("past a folder not made yet, through another link", filepath.Join(links, "past.db"), filepath.Join(up, "replaced-1"))
+	if err := errors.Join(os.Symlink("folder/../none/butaca.db", filepath.Join(links, "beside.db")),
+		os.MkdirAll(filepath.Join(links, "none", "replaced-1"), 0o700),
+		os.WriteFile(filepath.Join(links, "none", "replaced-1", "butaca.db"), nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	moved("another library, where the link's text alone leads", filepath.Join(links, "beside.db"), "")
 }
 
 // Run again after one cut off, a restore puts the database where the link
