@@ -441,6 +441,38 @@ func TestTrackedMeanwhile(t *testing.T) {
 	}
 }
 
+// mergedGame is IGDB answering with the game another was merged into.
+type mergedGame struct{ fakeGames }
+
+func (mergedGame) Fetch(context.Context, string, string) (*provider.Work, error) {
+	return &provider.Work{Candidate: provider.Candidate{Source: "igdb", ID: "7011", Type: "game", Title: "Lantern Drift"},
+		ExternalIDs: map[string]any{"igdb": int64(7011)}, Raw: []byte(`{"id":7011}`)}, nil
+}
+
+// A game in the library as another of IGDB's isn't added twice, and goes
+// on the backlog if that's what was tapped.
+func TestTrackedAsAnother(t *testing.T) {
+	t.Parallel()
+	c, _, r, _ := newSteamClient(t, true, withSources(mergedGame{}))
+	c.post("/settings/steam", form("steam_id", "76561190000000001"))
+	runJobs(t, r)
+	c.post("/add/catalog", form("source", "igdb", "id", "7011", "type", "game", "then", "none"))
+	for i, then := range []string{"start", "backlog"} {
+		c.post("/inbox/steam/10/track", form("then", then, "show", "played"))
+		var entries, backlog int
+		if err := r.Queue.DB.QueryRowContext(t.Context(), `SELECT count(*), sum(in_backlog) FROM library_entries`).Scan(&entries, &backlog); err != nil {
+			t.Fatal(err)
+		}
+		if entries != 1 || backlog != i {
+			t.Errorf("%s: %d entries, %d on the backlog, want %d", then, entries, backlog, i)
+		}
+		// Forget what the first tap learned, that it's this game.
+		if _, err := r.Queue.DB.ExecContext(t.Context(), `UPDATE works SET external_ids = '{"igdb": 7011}'`); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // Whichever way a game is added, its achievements are read; and without a
 // Steam ID, asking for a sync queues none.
 func TestAddedGamesAchievements(t *testing.T) {

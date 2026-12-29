@@ -3,6 +3,7 @@ package web
 import (
 	"cmp"
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -48,7 +49,10 @@ func (s *server) gameTrack(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	entryID, ok := s.addGame(w, r, g.EntryID, g.IGDBID, g.CoverURL, store.NewEntry{Title: g.Name, Backlog: then == afterBacklog, ExternalIDs: g.ExternalIDs()})
+	entryID, ok := s.addGame(w, r, g.EntryID, func(ctx context.Context) (int64, error) {
+		g, err := s.store.UntrackedGame(ctx, u, id, app)
+		return g.EntryID, err
+	}, g.IGDBID, g.CoverURL, store.NewEntry{Title: g.Name, Backlog: then == afterBacklog, ExternalIDs: g.ExternalIDs()})
 	if !ok {
 		return
 	}
@@ -101,61 +105,60 @@ func (s *server) gameBacklogged(w http.ResponseWriter, r *http.Request, entryID 
 // when there is one, else a custom game like own, whose IDs are the
 // stores', and IGDB's if it's known but can't be asked. Its achievements
 // are read too. A game in the library already, as entry, only goes on the
-// backlog, if own does. Not ok, it has answered the request.
-func (s *server) addGame(w http.ResponseWriter, r *http.Request, entry, igdbID int64, cover string, own store.NewEntry) (entryID int64, ok bool) {
+// backlog, if own does; so does one that got there since entry was read,
+// as tracked says (0: it isn't there). Not ok, it has answered the request.
+func (s *server) addGame(w http.ResponseWriter, r *http.Request, entry int64, tracked func(context.Context) (int64, error),
+	igdbID int64, cover string, own store.NewEntry) (entryID int64, ok bool) {
 	ctx, u := r.Context(), userID(r)
+	backlog := func(ctx context.Context, entry int64) error {
+		if !own.Backlog {
+			return nil
+		}
+		return s.store.SetBacklog(ctx, u, entry, true)
+	}
 	if entry != 0 {
-		if own.Backlog {
-			if err := s.store.SetBacklog(ctx, u, entry, true); err != nil {
-				s.fail(w, r, err)
-				return 0, false
-			}
+		if err := backlog(ctx, entry); err != nil {
+			s.fail(w, r, err)
+			return 0, false
 		}
 		return entry, true
 	}
 	src := s.source("igdb")
-	if src == nil || igdbID == 0 {
-		own.Type = "game"
-		if igdbID != 0 {
-			own.ExternalIDs["igdb"] = igdbID
-		}
-		var e store.Entry
-		err := s.shared.Together(ctx, func(ctx context.Context) error {
-			var err error
-			if entryID, err = s.store.AddEntry(ctx, u, own); err != nil {
-				return err
-			}
-			if e, err = s.store.Entry(ctx, u, entryID); err != nil {
-				return err
-			}
-			return s.queueAchievements(ctx, u, entryID)
-		})
-		if err != nil {
-			s.fail(w, r, err)
+	var work *provider.Work // IGDB's
+	if src != nil && igdbID != 0 {
+		fctx, cancel := context.WithTimeout(ctx, searchTimeout)
+		defer cancel()
+		var err error
+		if work, err = src.Fetch(fctx, "game", strconv.FormatInt(igdbID, 10)); err != nil {
+			s.Log.Warn("provider fetch failed", "provider", src.ID(), "err", err)
+			s.renderInbox(w, r, http.StatusBadGateway, providerProblem(err))
 			return 0, false
 		}
-		s.fetchCovers(ctx, store.Added{WorkID: e.Work.ID}, &provider.Work{Source: "steam", CoverURL: cover})
-		return entryID, true
-	}
-	fctx, cancel := context.WithTimeout(ctx, searchTimeout)
-	defer cancel()
-	work, err := src.Fetch(fctx, "game", strconv.FormatInt(igdbID, 10))
-	if err != nil {
-		s.Log.Warn("provider fetch failed", "provider", src.ID(), "err", err)
-		s.renderInbox(w, r, http.StatusBadGateway, providerProblem(err))
-		return 0, false
-	}
-	if app := own.ExternalIDs[store.ServiceSteam]; app != nil && work.ExternalIDs[store.ServiceSteam] == nil {
-		work.ExternalIDs[store.ServiceSteam] = app
+		if app := own.ExternalIDs[store.ServiceSteam]; app != nil && work.ExternalIDs[store.ServiceSteam] == nil {
+			work.ExternalIDs[store.ServiceSteam] = app
+		}
 	}
 	var added store.Added
-	err = s.shared.Together(ctx, func(ctx context.Context) error {
-		var err error
-		if added, err = s.store.AddFromCatalog(ctx, u, store.CatalogFrom("game", src.ID(), work), own.Backlog); err != nil {
+	err := s.shared.Together(ctx, func(ctx context.Context) error {
+		// Two taps at once both found it untracked.
+		id, err := tracked(ctx)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
-		if added.Existed && own.Backlog {
-			if err := s.store.SetBacklog(ctx, u, added.EntryID, true); err != nil {
+		if id != 0 {
+			added = store.Added{EntryID: id, Existed: true}
+			return backlog(ctx, id)
+		}
+		if work != nil {
+			added, err = s.store.AddFromCatalog(ctx, u, store.CatalogFrom("game", src.ID(), work), own.Backlog)
+		} else {
+			added, err = s.addOwnGame(ctx, u, igdbID, own)
+		}
+		if err != nil {
+			return err
+		}
+		if added.Existed {
+			if err := backlog(ctx, added.EntryID); err != nil {
 				return err
 			}
 		}
@@ -166,10 +169,27 @@ func (s *server) addGame(w http.ResponseWriter, r *http.Request, entry, igdbID i
 		return 0, false
 	}
 	if !added.Existed {
+		if work == nil {
+			work = &provider.Work{Candidate: provider.Candidate{Source: "steam"}}
+		}
 		work.CoverURL = cmp.Or(work.CoverURL, cover)
 		s.fetchCovers(ctx, added, work)
 	}
 	return added.EntryID, true
+}
+
+// addOwnGame adds a custom game like own.
+func (s *server) addOwnGame(ctx context.Context, userID, igdbID int64, own store.NewEntry) (store.Added, error) {
+	own.Type = "game"
+	if igdbID != 0 {
+		own.ExternalIDs["igdb"] = igdbID
+	}
+	id, err := s.store.AddEntry(ctx, userID, own)
+	if err != nil {
+		return store.Added{}, err
+	}
+	e, err := s.store.Entry(ctx, userID, id)
+	return store.Added{EntryID: id, WorkID: e.Work.ID}, err
 }
 
 // gameIgnore hides a game from the inbox for good, or brings it back, on
