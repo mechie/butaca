@@ -336,7 +336,10 @@ func TestToastStays(t *testing.T) {
 			t.Fatalf("the toast went %s", when)
 		}
 	}
-	do("the pointer on it", `const real = window.setTimeout; window.setTimeout = (f, ms) => real(f, ms / 100); t.dispatchEvent(new PointerEvent("pointerenter"))`)
+	// Its time from the page's load is still 4.5 seconds: the focus coming
+	// and going starts it again, for the pointer to stop.
+	do("the pointer on it", `const real = window.setTimeout; window.setTimeout = (f, ms) => real(f, ms / 100);
+		const undo = t.querySelector("button"); undo.focus(); undo.blur(); t.dispatchEvent(new PointerEvent("pointerenter"))`)
 	stays("under the pointer")
 	do("the keyboard on its Undo", `t.querySelector("button").focus()`)
 	do("the pointer off it", `t.dispatchEvent(new PointerEvent("pointerleave"))`)
