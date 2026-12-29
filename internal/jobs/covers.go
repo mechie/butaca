@@ -132,7 +132,10 @@ func readDir(dir string) ([]os.DirEntry, error) {
 // pictureColumns are the columns that name files of the covers folder.
 // own is an SQL condition for the rows whose picture the user uploaded:
 // no provider has it, so while a snapshot names it its copy stays, to be
-// restored with it. A test fails on a *_path column that isn't here.
+// restored with it. No file is one's own in one snapshot and a provider's
+// in another: a custom work drops its cover as it becomes a provider's
+// (store.dropCover), and a season, which wouldn't, takes no upload.
+// A test fails on a *_path column that isn't here.
 var pictureColumns = []struct{ table, column, own string }{
 	{"works", "cover_path", "is_custom = 1"},
 	{"people", "photo_path", "true"},
