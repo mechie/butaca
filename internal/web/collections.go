@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -291,19 +292,19 @@ func (s *server) entryCollect(w http.ResponseWriter, r *http.Request) {
 	}
 	name := strings.Join(strings.Fields(r.PostFormValue("name")), " ")
 	t := toast{Msg: "toast.collection_new", Title: name}
-	mine, err := s.store.CollectionNames(ctx, u)
-	if err != nil {
+	to, err := s.store.CollectionNamed(ctx, u, name)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		s.fail(w, r, err)
 		return
 	}
-	if i := slices.IndexFunc(mine, func(n string) bool { return store.SameName(n, name) }); i >= 0 {
-		t = toast{Msg: "toast.collected", Title: mine[i]}
+	if err == nil {
+		t = toast{Msg: "toast.collected", Title: to.Name}
 		in, err := s.store.WorkCollections(ctx, u, e.Work.ID)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		if slices.ContainsFunc(in, func(c store.Collection) bool { return !c.Shared && store.SameName(c.Name, name) }) {
+		if slices.ContainsFunc(in, func(c store.Collection) bool { return c.ID == to.ID }) {
 			t.Msg = "toast.collected_already"
 		}
 	}

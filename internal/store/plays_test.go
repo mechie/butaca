@@ -49,7 +49,7 @@ func TestPlayPlayerRowsAreTidied(t *testing.T) {
 func TestCleanNames(t *testing.T) {
 	t.Parallel()
 	got := cleanNames([]string{" Sam ", "", "SAM", "Jo \t Lee", "   ", "Ana"})
-	if want := []string{"Sam", "Jo Lee", "Ana"}; !slices.Equal(got, want) {
+	if want := []string{"Sam", "SAM", "Jo Lee", "Ana"}; !slices.Equal(got, want) {
 		t.Errorf("cleanNames: %q, want %q", got, want)
 	}
 }

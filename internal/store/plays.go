@@ -97,17 +97,7 @@ func (s *Store) AddPlay(ctx context.Context, userID, entryID int64, in PlayInput
 			}
 		}
 		// Winners named but not listed as players still played.
-		names := slices.Clone(in.Others)
-		listed := map[string]bool{}
-		for _, n := range names {
-			listed[foldName(n)] = true
-		}
-		for _, w := range in.Winners {
-			if !listed[foldName(w)] {
-				names = append(names, w)
-			}
-		}
-		people, err := resolvePeople(ctx, tx, userID, names)
+		people, err := resolvePeople(ctx, tx, userID, slices.Concat(in.Others, in.Winners))
 		if err != nil {
 			return err
 		}

@@ -28,9 +28,9 @@ func SplitNames(s string) []string {
 }
 
 // SameName reports whether two names are one but for capitals, those of
-// any alphabet, and spaces. SQLite's NOCASE knows only A to Z, so a query that finds
-// nothing with it isn't the last word: "àngel" is "Àngel". Accents do
-// tell names apart.
+// any alphabet, and spaces. SQLite's NOCASE knows only A to Z, so a query
+// that finds nothing with it isn't the last word: "àngel" is "Àngel".
+// Accents do tell names apart.
 func SameName(a, b string) bool { return foldName(a) == foldName(b) }
 
 // foldName is the one form a name has however it's typed. It isn't
@@ -46,15 +46,13 @@ func foldName(s string) string {
 }
 
 // cleanNames tidies names that each came whole (a form's rows of known
-// people): spaces collapsed, blanks dropped, each name once whatever its
-// case.
+// people): spaces collapsed, blanks dropped, each spelling once. Two
+// people saved apart can have one name but for capitals (SameName): whom
+// each spelling names is for resolvePeople to say.
 func cleanNames(names []string) []string {
 	var out []string
-	seen := map[string]bool{}
 	for _, n := range names {
-		n = strings.Join(strings.Fields(n), " ")
-		if k := foldName(n); k != "" && !seen[k] {
-			seen[k] = true
+		if n = strings.Join(strings.Fields(n), " "); n != "" && !slices.Contains(out, n) {
 			out = append(out, n)
 		}
 	}
@@ -64,7 +62,7 @@ func cleanNames(names []string) []string {
 // resolvePeople maps names to the user's people. A name matches an alias
 // first (one alias may name several people), then a person's name, both
 // ignoring case and tidied as cleanNames does. Unknown names become new
-// people.
+// people. Each person comes once.
 func resolvePeople(ctx context.Context, tx *sql.Tx, userID int64, names []string) ([]int64, error) {
 	names = cleanNames(names)
 	var ids []int64
@@ -112,12 +110,12 @@ func resolvePeople(ctx context.Context, tx *sql.Tx, userID int64, names []string
 // sameNamed finds which of the user's rows, IDs and names from query,
 // have this name (SameName), where one with NOCASE can miss some: with
 // capitals past A to Z, or saved before names were tidied.
-func sameNamed(ctx context.Context, tx *sql.Tx, userID int64, name, query string) ([]int64, error) {
+func sameNamed(ctx context.Context, q querier, userID int64, name, query string) ([]int64, error) {
 	type named struct {
 		id   int64
 		name string
 	}
-	all, err := queryList(ctx, tx, func(r scanner) (named, error) {
+	all, err := queryList(ctx, q, func(r scanner) (named, error) {
 		var n named
 		return n, r.Scan(&n.id, &n.name)
 	}, query, userID)
@@ -261,6 +259,7 @@ func addAliases(ctx context.Context, tx *sql.Tx, userID, person int64, aliases [
 			userID, a, person); err != nil {
 			return err
 		}
+		had = append(had, a)
 	}
 	return nil
 }

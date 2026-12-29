@@ -1,6 +1,7 @@
 package store
 
 import (
+	"maps"
 	"slices"
 	"testing"
 )
@@ -90,6 +91,18 @@ func TestNamesInAnyAlphabetsCapitals(t *testing.T) {
 	check(t, s.UpdatePerson(ctx, u, apart, "àngel", "", []string{"FAMÍLIA"}))
 	if got := with("àngel"); !slices.Equal(got, []string{"àngel"}) {
 		t.Errorf("àngel is %q", got)
+	}
+	if got := with("Àngel", "àngel", "ÀNGEL"); !slices.Equal(got, []string{"Àngel", "àngel"}) {
+		t.Errorf("both of them are %q", got)
+	}
+	game := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "board_game", Title: "Harbor Lights"}))
+	must[int64](t)(s.AddPlay(ctx, u, game, PlayInput{Outcome: "competitive", Others: []string{"Àngel"}, Winners: []string{"àngel"}}))
+	won := map[int64]bool{}
+	for _, p := range must[[]Play](t)(s.Plays(ctx, u, game))[0].Players {
+		won[p.PersonID] = p.Winner
+	}
+	if want := map[int64]bool{people["Àngel"]: false, apart: true}; !maps.Equal(won, want) {
+		t.Errorf("who won: %v, want %v", won, want)
 	}
 	if m := must[MergeMoves](t)(s.MergePreview(ctx, u, people["Àngel"], apart)); m.NameAlias {
 		t.Error("the merge says the name becomes an alias")

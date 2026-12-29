@@ -329,7 +329,7 @@ func TestSplitNames(t *testing.T) {
 		"Sam":                   {"Sam"},
 		"Sam, Jordan and Riley": {"Sam", "Jordan", "Riley"},
 		"Sam/Jordan":            {"Sam", "Jordan"},
-		"Sam+jordan + sam":      {"Sam", "jordan"},
+		"Sam+jordan + sam":      {"Sam", "jordan", "sam"}, // whoever they name comes once
 		"  ":                    nil,
 		"Mary Ann  Smith":       {"Mary Ann Smith"},
 	}
