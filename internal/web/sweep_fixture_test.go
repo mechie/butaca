@@ -604,6 +604,9 @@ func (a *sweepApp) doIn(lang, method, path, body string) *httptest.ResponseRecor
 	} else {
 		r = httptest.NewRequest(method, "https://butaca.example.ts.net"+path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if strings.HasPrefix(body, "--x\r\n") {
+			r.Header.Set("Content-Type", "multipart/form-data; boundary=x")
+		}
 	}
 	r.Header.Set(loginHeader, sweepAttacker)
 	r.Header.Set("Sec-Fetch-Site", "same-origin")

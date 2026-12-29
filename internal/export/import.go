@@ -18,6 +18,7 @@ import (
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/provider/registry"
+	"github.com/ncruces/go-sqlite3"
 )
 
 // Report says what Import did (or, dry, would do).
@@ -437,7 +438,7 @@ func (im *importer) table(t string) error {
 		// #nosec G202 -- table and column names from the schema, quoted
 		if _, err := im.tx.ExecContext(im.ctx, `UPDATE `+db.QuoteIdent(t)+` SET `+db.QuoteIdent(s.col)+` = ? WHERE id = ?`,
 			im.idMap[t][s.ref], s.id); err != nil {
-			return im.invalid(t, 0, err)
+			return im.refused(t, 0, err)
 		}
 	}
 	return nil
@@ -499,7 +500,7 @@ func (im *importer) insert(t string, r row, vals map[string]any, hasID bool) (in
 	}
 	res, err := im.tx.ExecContext(im.ctx, q, args...)
 	if err != nil {
-		return 0, im.invalid(t, r.n, err)
+		return 0, im.refused(t, r.n, err)
 	}
 	im.rep.Rows[t]++
 	if !hasID {
@@ -719,7 +720,7 @@ func (im *importer) users(rows []row) error {
 			res, err := im.tx.ExecContext(im.ctx, `UPDATE users SET `+db.QuoteIdent(col)+` = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 				WHERE id = ? AND `+db.QuoteIdent(col)+` IS NULL`, v, im.user)
 			if err != nil {
-				return im.invalid("users", r.n, err)
+				return im.refused("users", r.n, err)
 			}
 			if n, _ := res.RowsAffected(); n > 0 {
 				im.rep.Settings = append(im.rep.Settings, col)
@@ -766,6 +767,15 @@ func (im *importer) viewQuery(q string) string {
 		return q
 	}
 	return v.Encode()
+}
+
+// refused is invalid for a write the schema's constraints refused. Another
+// error, such as a full disk, isn't the row's fault.
+func (im *importer) refused(t string, n int, err error) error {
+	if errors.Is(err, sqlite3.CONSTRAINT) {
+		return im.invalid(t, n, err)
+	}
+	return fmt.Errorf("%s row %d: %w", t, n, err)
 }
 
 func (im *importer) invalid(t string, n int, err error) error {

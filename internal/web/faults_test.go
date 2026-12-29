@@ -18,6 +18,8 @@ import (
 	"testing"
 
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
+	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/steamsync"
@@ -121,10 +123,36 @@ func TestWriteFaults(t *testing.T) {
 	}
 }
 
+// TestImportFaults is TestWriteFaults for an import, which needs a file and
+// an empty library.
+func TestImportFaults(t *testing.T) {
+	t.Parallel()
+	src := dbtest.Migrated(t)
+	from := newApp(t, src)
+	from.post("/add", form("type", "book", "title", "The Long Orbit", "then", "backlog", "genre", "drama"))
+	if _, err := src.ExecContext(t.Context(), `INSERT INTO matches (user_id, work_id) SELECT user_id, work_id FROM library_entries;
+		UPDATE users SET theme = 'dark'`); err != nil {
+		t.Fatal(err)
+	}
+	doc := from.get("/export/json")
+
+	d := dbtest.Migrated(t)
+	f := &sweepFixture{golden: filepath.Join(t.TempDir(), "empty.db"), coversDir: t.TempDir(), ids: testIDs(t, d)}
+	(&sweepApp{d: d, h: New(fullConfig(t, d, f.ids, f.coversDir))}).do(http.MethodGet, importPath, "") // makes the user
+	if _, err := d.ExecContext(t.Context(), `VACUUM INTO ?`, f.golden); err != nil {
+		t.Fatal(err)
+	}
+	w := f.failWrites(t, sweepRoute{pattern: "POST " + importPath}, importPath,
+		"--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"export.json\"\r\n\r\n"+doc+"\r\n--x--\r\n", nil)
+	if !slices.Contains(w.jobs, match.Kind) || !strings.Contains(w.String(), "UPDATE users") {
+		t.Errorf("no match queued, or no setting imported:\n%s", w)
+	}
+}
+
 // savesNothing are the routes whose form in sweepRoutes saves nothing, and
 // where failing what they save is tested.
 var savesNothing = map[string]string{
-	"POST /import":                   "takes a file: TestImportQueuesMatches",
+	"POST /import":                   "takes a file: TestImportFaults",
 	"POST /oauth/authorize":          "answers a client's request: kit/oauth",
 	"POST /entries/{id}/refresh":     "its provider has nothing of the film: below",
 	"POST /entries/{id}/split":       "what it shows is worked out: below",
@@ -142,8 +170,13 @@ func (*igdbSource) Types() []string { return []string{"game"} }
 // returns the whole one's writes.
 func (f *sweepFixture) failEachWrite(t *testing.T, r sweepRoute, src provider.Source) *writes {
 	t.Helper()
-	method, path, body := fill(t, r.pattern, r.form, f.values(t, f.app(t).d, r, sweepAttacker))
-	body = strings.TrimPrefix(body+"&once=K", "&")
+	_, path, body := fill(t, r.pattern, r.form, f.values(t, f.app(t).d, r, sweepAttacker))
+	return f.failWrites(t, r, path, strings.TrimPrefix(body+"&once=K", "&"), src)
+}
+
+// failWrites is failEachWrite with r's path and form filled in.
+func (f *sweepFixture) failWrites(t *testing.T, r sweepRoute, path, body string, src provider.Source) *writes {
+	t.Helper()
 	// send answers the form with its nth write failing (0: none), and says
 	// whether anything was committed: what's saved can look like what was
 	// there. Then it's sent again, with nothing failing.
@@ -172,7 +205,7 @@ func (f *sweepFixture) failEachWrite(t *testing.T, r sweepRoute, src provider.So
 		}
 		do := func() answer {
 			before := version()
-			res := a.do(method, path, body)
+			res := a.do(http.MethodPost, path, body)
 			return answer{res.Code, res.Header().Get("Location"), version() != before}
 		}
 		w.start()
@@ -182,7 +215,7 @@ func (f *sweepFixture) failEachWrite(t *testing.T, r sweepRoute, src provider.So
 	}
 	usual, _, all := send(0)
 	if usual.code >= http.StatusBadRequest && usual.code != r.want {
-		t.Fatalf("%s %s: %d", path, body, usual.code)
+		t.Fatalf("%s %.500s: %d", path, body, usual.code)
 	}
 	for n := 1; n <= len(all.made); n++ {
 		failed, again, w := send(n)
