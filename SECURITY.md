@@ -27,7 +27,8 @@ that lets one login read or change another login's data, or lets a
 request without a valid login through, is in scope. So is remote MCP,
 when turned on: its public endpoint (Funnel) and OAuth server, anything
 that gets a token without consent, keeps one working after revocation,
-or reads beyond the read-only tools.
+or lets an assistant read or change more than the user allowed
+(e.g. changing the library over a read-only connection).
 
 ## How the scope is tested
 

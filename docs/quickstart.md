@@ -6,9 +6,12 @@ see [Self-hosting](self-hosting.md).
 
 ## Requirements
 
-- The machine that will serve Butaca, with Docker and Docker Compose
+- the machine that will serve Butaca, with Docker and Docker Compose
 - a Tailscale account (free, [tailscale.com](https://login.tailscale.com/start))
-- a TMDB account (free, [themoviedb.org](https://www.themoviedb.org/signup))
+
+Additionally, you should register a TMDB account (free, [themoviedb.org](https://www.themoviedb.org/signup)).
+While not required, it's one of the most useful optional providers
+and the one used below as an example on how to configure them.
 
 ## Configure the tailnet
 
@@ -30,7 +33,7 @@ In the [Tailscale admin console](https://login.tailscale.com/admin):
 In an empty folder on the server:
 
 ```sh
-mkdir --parents butaca/serve backups
+mkdir -p butaca/serve backups
 chmod 755 butaca/serve
 curl --fail --silent --show-error --location --output compose.yml \
   https://raw.githubusercontent.com/mechie/butaca/main/compose.example.yml
@@ -55,15 +58,21 @@ echo 'TS_AUTHKEY=tskey-auth-...' > butaca/tailscale.env
 chmod 600 butaca/tailscale.env
 ```
 
-On TMDB, go to `Settings > API`, request a developer key, and grab the **API Read Access Token** (the long one):
+Create the Butaca env file, where any optional provider keys will go:
 
 ```sh
-echo 'TMDB_READ_ACCESS_TOKEN=eyJ...' > butaca/.env
+touch butaca/.env
 chmod 600 butaca/.env
 ```
 
-Books, anime, and manga work without any keys. Other providers can be
-added later (see [Configuration](self-hosting.md#configuration)).
+For example, on TMDB go to `Settings > API`, request a developer key, and grab the **API Read Access Token** (the long one):
+
+```sh
+echo 'TMDB_READ_ACCESS_TOKEN=eyJ...' >> butaca/.env
+```
+
+Books, anime, and manga work without any keys.
+Other providers can be added later (see [Configuration](self-hosting.md#configuration)).
 
 ## Set up compose.yml
 
