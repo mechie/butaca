@@ -70,7 +70,7 @@ var tourEvery = []string{"/review/{id}", "/collections/{id}", "/settings/stores/
 
 // tourStates are the other states of a route the tour visits too, as
 // queries: the first URL of the route a link leads to whose query holds
-// one (whatever else it holds).
+// one (whatever else it holds). An empty value stands for any.
 var tourStates = map[string][]string{
 	"/inbox":              {"show=seasons", "show=coming", "show=played", "show=unplayed&store=gog", "show=unplayed", "show=wishlist", "show=ignored"},
 	"/health":             {"dismissed=1"},
@@ -522,7 +522,9 @@ func stateOf(route, query string) string {
 	got, _ := url.ParseQuery(query)
 	for _, q := range tourStates[route] {
 		want, _ := url.ParseQuery(q)
-		if !slices.ContainsFunc(slices.Collect(maps.Keys(want)), func(k string) bool { return got.Get(k) != want.Get(k) }) {
+		if !slices.ContainsFunc(slices.Collect(maps.Keys(want)), func(k string) bool {
+			return !got.Has(k) || want.Get(k) != "" && got.Get(k) != want.Get(k)
+		}) {
 			return q
 		}
 	}
