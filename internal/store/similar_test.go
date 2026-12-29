@@ -64,6 +64,7 @@ func TestSimilar(t *testing.T) {
 		{"movie", "rocky iii", []string{"Rocky III", "Rocky 3: Redux"}},
 		{"movie", "gl", nil},
 		{"movie", "Lantern", nil},
+		{"movie", "?!: Lantern", nil}, // not each work with no original title
 	} {
 		if got := similar(c.typ, c.q); !slices.Equal(got, c.want) {
 			t.Errorf("Similar(%q, %q) = %q, want %q", c.typ, c.q, got, c.want)

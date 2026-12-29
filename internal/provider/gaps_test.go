@@ -387,3 +387,18 @@ func TestWorkTitlesAndPages(t *testing.T) {
 		t.Errorf("segments %q %q %q", u.Seg(0), u.Seg(1), u.Seg(2))
 	}
 }
+
+// A body whose size is announced is read into one buffer of that size,
+// not one grown to up to twice it.
+func TestReadBodyInPlace(t *testing.T) {
+	t.Parallel()
+	const n = 5 << 20
+	b, err := readBody(&http.Response{ContentLength: n, Body: io.NopCloser(io.LimitReader(zeros{}, n))}, 0)
+	if err != nil || len(b) != n || cap(b) > n+n/100 {
+		t.Errorf("%d bytes in a buffer of %d, %v", len(b), cap(b), err)
+	}
+}
+
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }

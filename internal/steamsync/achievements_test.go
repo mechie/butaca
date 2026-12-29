@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -121,6 +123,8 @@ func TestSyncAchievements(t *testing.T) {
 	t.Parallel()
 	s, fs, sync, u, entry := achieving(t)
 	ctx := t.Context()
+	var log bytes.Buffer
+	s.Log = slog.New(slog.NewTextHandler(&log, nil))
 	sync()
 	if fs.count("progress 2") != 1 || fs.count("unlocks 10") != 1 || fs.count("unlocks 20") != 1 {
 		t.Errorf("asked %v", fs.asked)
@@ -184,6 +188,9 @@ func TestSyncAchievements(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(s.Covers.Dir, icon)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the old icon is still there: %v", err)
+	}
+	if strings.Contains(log.String(), "removing an icon") {
+		t.Errorf("removed, but logged:\n%s", log.String())
 	}
 }
 

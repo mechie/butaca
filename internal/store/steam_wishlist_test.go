@@ -433,3 +433,17 @@ func TestSteamMatchCovers(t *testing.T) {
 		t.Errorf("after an old URL's: %+v, %v", g, err)
 	}
 }
+
+// SetSteamCover names the file to delete: the one replaced, never the one
+// just saved.
+func TestSteamCoverReplaced(t *testing.T) {
+	t.Parallel()
+	w := newWisher(t)
+	w.ok(w.s.SaveSteamGames(w.ctx, w.u, []SteamOwned{{AppID: 1, Name: "Kelp"}}, wishDay))
+	w.ok(w.s.SetSteamMatches(w.ctx, w.u, []int64{1}, map[int64]SteamMatch{1: {Game: 7, CoverURL: "a"}}, wishDay))
+	for _, x := range []struct{ file, replaced string }{{"one.jpg", ""}, {"two.jpg", "one.jpg"}, {"two.jpg", ""}, {"", "two.jpg"}} {
+		if old, err := w.s.SetSteamCover(w.ctx, w.u, 1, "a", x.file); err != nil || old != x.replaced {
+			t.Errorf("%q replaced %q, %v, want %q", x.file, old, err, x.replaced)
+		}
+	}
+}
