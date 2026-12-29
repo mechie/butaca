@@ -20,7 +20,7 @@ sha256=175781202ddace36fc99c5f7ea3d610bb43a6e0bebe318ac61fd4480b0d3f693
 dir="${XDG_CACHE_HOME:-$HOME/.cache}/butaca-e2e"
 launcher="$dir/shell-$version/chrome"
 if [ "${1-}" = path ]; then
-	echo "$launcher"
+	printf '%s\n' "$launcher" # echo may read a backslash in it
 	exit
 fi
 mkdir -p "$dir"
