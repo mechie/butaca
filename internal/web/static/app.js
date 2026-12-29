@@ -257,7 +257,7 @@
     busy(ev.submitter, true);
     if (form.dataset.swap && form.method === "get" && window.fetch) {
       ev.preventDefault();
-      swap(form, ev.submitter, form.dataset.swap.split(" "));
+      swap(form, ev.submitter, form.dataset.swap.split(" "), true);
       return;
     }
     root.classList.add("loading");
@@ -395,8 +395,8 @@
   });
   // A list's search runs as it's typed, redrawing the list under it.
   if (window.fetch) {
-    var search = function (i) {
-      swap(i.form, null, i.dataset.live.split(" "));
+    var search = function (i, entered) {
+      swap(i.form, null, i.dataset.live.split(" "), entered);
     };
     document.addEventListener("input", function (ev) {
       var i = ev.target;
@@ -409,7 +409,7 @@
       if (ev.key !== "Enter" || ev.isComposing || !i.dataset || !i.dataset.live || !i.form) return;
       ev.preventDefault();
       clearTimeout(i.typing);
-      search(i);
+      search(i, true);
     });
   }
   // A long list loads its next rows while two screens away from its end,
@@ -1093,13 +1093,15 @@
 
   // A redrawn region is new elements, which a screen reader doesn't read
   // out by itself: what a search found (data-say) goes through one that
-  // stays.
-  var said;
+  // stays. As it's typed, a count that stays the same isn't read again; a
+  // search sent on purpose (entered) always is, which takes emptying the
+  // element first.
+  var said, sayAgain;
   if (document.querySelector("[data-live]")) {
     said = el("p", { "class": "sr", "aria-live": "polite" });
     document.body.append(said);
   }
-  function announce(ids) {
+  function announce(ids, entered) {
     var found = [];
     ids.forEach(function (id) {
       var r = document.getElementById(id);
@@ -1107,13 +1109,20 @@
       else each(document.querySelectorAll("#" + id + "[data-say], #" + id + " [data-say]"), function (s) { found.push(s.textContent); });
     });
     found = found.join(". ");
-    if (said && said.textContent !== found) said.textContent = found;
+    if (!said) return;
+    clearTimeout(sayAgain);
+    if (said.textContent !== found) {
+      said.textContent = found;
+    } else if (entered) {
+      said.textContent = "";
+      sayAgain = setTimeout(function () { said.textContent = found; }, 100);
+    }
   }
 
   // swap runs a search form's query and redraws its regions (ids); the
   // address follows, so a reload shows the same. Should anything fail, the
   // form loads the page as it would without JavaScript.
-  function swap(form, button, ids) {
+  function swap(form, button, ids, entered) {
     var url = new URL(form.action);
     url.search = new URLSearchParams(button ? new FormData(form, button) : new FormData(form)).toString();
     ids.forEach(function (id) {
@@ -1124,7 +1133,7 @@
     fetchPage(url.href).then(function (doc) {
       if (mine !== form.asked) return;
       if (!redraw(doc, ids, false)) throw new Error("no region");
-      announce(ids);
+      announce(ids, entered);
       history.replaceState(null, "", url.href);
       remember();
       poll();

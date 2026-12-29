@@ -137,6 +137,15 @@ func TestListSearch(t *testing.T) {
 	// Read out from an element that was there before.
 	const said = `body > [aria-live]`
 	s.wantText(said, s.text(`#people-list .list-count`))
+	// Enter reads the same count again. (A typed "\r" would also send the
+	// form, which a real key's stopped keydown doesn't.)
+	step(s, "press Enter", chromedp.Evaluate[bool](`(new MutationObserver(() => { window.readAgain = true; })
+		.observe(document.querySelector("`+said+`"), {childList: true}),
+		document.querySelector("input[name=q]").dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true, cancelable: true})), true)`))
+	s.eventually("the count read again", func(ctx context.Context) bool {
+		again, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`!!window.readAgain`))
+		return err == nil && again && s.textNow(ctx, said) == s.textNow(ctx, `#people-list .list-count`)
+	})
 
 	s.open("/collections")
 	s.typeIn(`input[name=q]`, "zzzz")
