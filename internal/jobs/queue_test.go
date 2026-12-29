@@ -378,7 +378,7 @@ func TestQueueInTransaction(t *testing.T) {
 			}
 		}
 		if len(woken) != 1 || count() != before+1 {
-			t.Errorf("%s: committed, but not woken or not queued: %d jobs", name, count())
+			t.Fatalf("%s: committed, but not woken or not queued: %d jobs", name, count())
 		}
 		<-woken
 	}
