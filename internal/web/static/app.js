@@ -80,15 +80,22 @@
 // Translated text the script shows comes in data-* too (body, the
 // datalist, the image field); <html data-tz> is the zone a page was drawn in.
 (function () {
+  // A cookie for the server to read on every page, one that a link on
+  // another site leads to included: SameSite=Strict would hold it back
+  // there. It's written on every page too, so one left Strict by an older
+  // version doesn't stay so, nor any run out.
+  var tell = function (name, value) {
+    document.cookie = name + "=" + value + "; Path=/; Max-Age=31536000; SameSite=Lax" +
+      (location.protocol === "https:" ? "; Secure" : "");
+  };
   var tz;
   try {
     tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   } catch (e) {}
   if (tz) {
     var m = document.cookie.match(/(?:^|; )tz=([^;]*)/);
+    tell("tz", encodeURIComponent(tz));
     if (!m || decodeURIComponent(m[1]) !== tz) {
-      document.cookie = "tz=" + encodeURIComponent(tz) + "; Path=/; Max-Age=31536000; SameSite=Strict" +
-        (location.protocol === "https:" ? "; Secure" : "");
       // The zone just changed (first visit, or after a flight): a page
       // drawn with the old one may show the wrong "today", so draw it
       // again, once. Only GET pages carry data-tz.
@@ -103,16 +110,13 @@
   // The screen's size and its safe areas, so Wrapped's cards can be laid
   // out to fill it (the "screen" cookie: wrapped_bg.go), again when the
   // phone turns.
+  var told;
   var measure = function () {
     try {
       var cs = getComputedStyle(root);
       var screen = [innerWidth, innerHeight, parseFloat(cs.getPropertyValue("--safe-top")) || 0,
         parseFloat(cs.getPropertyValue("--safe-bottom")) || 0].map(Math.round).join("x");
-      var had = document.cookie.match(/(?:^|; )screen=([^;]*)/);
-      if (!had || had[1] !== screen) {
-        document.cookie = "screen=" + screen + "; Path=/; Max-Age=31536000; SameSite=Strict" +
-          (location.protocol === "https:" ? "; Secure" : "");
-      }
+      if (screen !== told) tell("screen", told = screen);
     } catch (e) {}
   };
   measure();
