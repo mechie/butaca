@@ -2,6 +2,7 @@ package store
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -43,6 +44,40 @@ func TestPlayPlayerRowsAreTidied(t *testing.T) {
 		JOIN people p ON p.id = pp.person_id WHERE pp.play_id = ?`, play).Scan(&names, &won))
 	if names != "Jo Lee|Sam" || won != 1 {
 		t.Errorf("players %q, %d winners; want Jo Lee|Sam, 1", names, won)
+	}
+}
+
+// Two people saved apart before their names were compared as one are still
+// two in a play and in a pass, and the one who won did.
+func TestPeopleNamedAlikeStayTwo(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	game := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "board_game", Title: "Harbor Lights"}))
+	for _, names := range [][]string{
+		{"\u00c0ngel", "A\u0300ngel"}, // À is one character, then two
+		{"Àlex", "ÀLEX"},
+		{"Kim", "KIM"},
+	} {
+		var ids []int64
+		for _, name := range names {
+			ids = append(ids, must[int64](t)(s.AddPerson(ctx, u, name)))
+		}
+		first := strings.ToLower(names[0]) // neither's spelling
+		for _, others := range [][]string{names, names[:1], {first, names[1]}, {names[0], first}} {
+			play := must[int64](t)(s.AddPlay(ctx, u, game, PlayInput{Outcome: "competitive", Others: others, Winners: names[1:]}))
+			players := must[[]int64](t)(queryList(ctx, s.DB, scanOne[int64], `SELECT person_id FROM play_players WHERE play_id = ? ORDER BY person_id`, play))
+			winners := must[[]int64](t)(queryList(ctx, s.DB, scanOne[int64], `SELECT person_id FROM play_players WHERE play_id = ? AND is_winner`, play))
+			if !slices.Equal(players, ids) || !slices.Equal(winners, ids[1:]) {
+				t.Errorf("%q, won by %q: players %v, winners %v; want %v, %v", others, names[1:], players, winners, ids, ids[1:])
+			}
+		}
+		// As a form sends them.
+		pass := must[int64](t)(s.AddPass(ctx, u, game, PassInput{Status: "done", Companions: SplitNames(strings.Join(names, ", "))}))
+		if got := must[Pass](t)(s.Pass(ctx, u, pass)).Companions; len(got) != 2 {
+			t.Errorf("a pass with %v, want both", got)
+		}
 	}
 }
 

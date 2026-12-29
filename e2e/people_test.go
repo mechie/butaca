@@ -199,3 +199,37 @@ func TestPersonBackLink(t *testing.T) {
 	}
 	s.wantContains(`a[data-back][href="/library?type=movie"]`, "Library")
 }
+
+// Two people whose names differ only in capitals stay two chips, and both
+// are saved.
+func TestPeopleNamedAlike(t *testing.T) {
+	s := start(t)
+	names := []string{"Àngel", "àngel"}
+	for _, name := range names {
+		s.open("/people/new")
+		s.typeIn(`form[action="/people"] input[name=name]`, name)
+		s.tapToLoad(`form[action="/people"] button`)
+		s.wantText("h1", name)
+	}
+	s.addByHand("movie", "Harbor Lights", "done", "")
+	const field, chips = `input[name=companions]`, `[data-hook$=person-chip]`
+	for _, end := range []string{"\r", ","} {
+		for i, typed := range []string{"àngel", "àngel", "Àngel", "ÀNGEL"} { // the last is the first
+			s.typeIn(field, typed+end)
+			if n, want := s.count(chips), 1+i/2; n != want {
+				t.Errorf("%d chips after typing %s%q, want %d", n, typed, end, want)
+			}
+			if i == 0 {
+				s.wantContains(chips, "àngel")
+			}
+		}
+		if n := s.count(`[data-hook=new-person-chip]`); n != 0 {
+			t.Errorf("%d chips for someone new", n)
+		}
+		if end == "\r" {
+			s.typeIn(field, "\b\b")
+		}
+	}
+	s.tapToLoad(saveForm)
+	s.wantText(`article[id^=pass-] [data-hook=people]`, "With Àngel àngel")
+}

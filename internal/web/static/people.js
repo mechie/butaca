@@ -185,8 +185,9 @@
         if (a.names.length === 1) person(a.names[0]);
         else if (!a.names.every(has)) out.push({ label: a.label, names: a.names, alias: true });
       });
+      // Of people named as typed, only the one it's read as.
       people.forEach(function (p) {
-        if (starts(p, q)) person(p);
+        if (starts(p, q) && (low(p) !== q || p === personFor(text))) person(p);
       });
       var rank = function (o) {
         var u = usual.indexOf(o.label);
