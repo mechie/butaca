@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -526,5 +527,89 @@ func TestRestoreIntoEmpty(t *testing.T) {
 	aside, err := Restore(t.Context(), snap, path, false, time.Now())
 	if err != nil || aside != "" {
 		t.Errorf("aside %q, err %v", aside, err)
+	}
+}
+
+// A restore cut off between its two renames leaves the database in the
+// folder it moves it into, and a new one mustn't be started in its place.
+func TestMovedAside(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "butaca.db")
+	put := func(name ...string) string {
+		t.Helper()
+		p := filepath.Join(append([]string{dir}, name...)...)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o700), os.WriteFile(p, nil, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		return filepath.Dir(p)
+	}
+	moved := func(what, path, aside string) {
+		t.Helper()
+		err := MovedAside(path)
+		if (err != nil) != (aside != "") || err != nil && !strings.Contains(err.Error(), aside+":") {
+			t.Errorf("%s: %v, want it to name %q", what, err, aside)
+		}
+	}
+	moved("no folder", filepath.Join(dir, "none", "butaca.db"), "")
+	moved("a new library", path, "")
+	put("replaced-20261024-120000Z")
+	put("replaced-20261024-130000Z", "butaca.db-wal")
+	put("backups", "butaca.db")
+	moved("no database in any", path, "")
+	first := put("replaced-20261022-120000Z", "butaca.db")
+	moved("one replaced", path, first)
+	last := put("replaced-20261023-120000Z", "butaca.db")
+	moved("two replaced", path, last)
+
+	// The folder is beside the file a link leads to.
+	links := t.TempDir()
+	link, second := filepath.Join(links, "butaca.db"), filepath.Join(dir, "link.db")
+	if err := errors.Join(os.Symlink(second, link), os.Symlink("butaca.db", second)); err != nil {
+		t.Fatal(err)
+	}
+	moved("through links", link, last)
+	up, folder := t.TempDir(), filepath.Join(links, "folder")
+	if err := errors.Join(os.Mkdir(filepath.Join(up, "a"), 0o700), os.Symlink(filepath.Join(up, "a"), folder),
+		os.Symlink("../butaca.db", filepath.Join(up, "a", "butaca.db")), os.Mkdir(filepath.Join(up, "replaced-1"), 0o700),
+		os.WriteFile(filepath.Join(up, "replaced-1", "butaca.db"), nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	moved("up from a linked folder", filepath.Join(folder, "butaca.db"), filepath.Join(up, "replaced-1"))
+
+	put("butaca.db")
+	moved("restored", path, "")
+	moved("restored, through links", link, "")
+
+	// What can't be looked at isn't missing.
+	loop := filepath.Join(links, "loop.db")
+	if err := os.Symlink("loop.db", loop); err != nil {
+		t.Fatal(err)
+	}
+	if err := MovedAside(loop); err == nil {
+		t.Error("a link that leads nowhere passes for a missing database")
+	}
+}
+
+// Run again after one cut off, a restore puts the database where the link
+// leads, and leaves the link.
+func TestRestoreThroughLinkToNothing(t *testing.T) {
+	live, path := migrated(t)
+	snap, err := Snapshot(t.Context(), live, t.TempDir(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	live.Close()
+	link := filepath.Join(t.TempDir(), "butaca.db")
+	if err := errors.Join(os.Symlink(path, link), os.Rename(path, path+".moved")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Restore(t.Context(), snap, link, false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if to, err := os.Readlink(link); err != nil || to != path {
+		t.Errorf("the link is now %q, %v", to, err)
+	}
+	if err := Verify(t.Context(), path); err != nil {
+		t.Errorf("where the link leads: %v", err)
 	}
 }

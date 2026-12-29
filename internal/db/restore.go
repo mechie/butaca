@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/ncruces/go-sqlite3"
@@ -27,10 +29,8 @@ var ErrInUse = errors.New("the database is in use: stop the app first")
 // since would work again. A snapshot from before they left out the sign-ins
 // at stores loses them here.
 func Restore(ctx context.Context, snapshot, dbPath string, force bool, now time.Time) (string, error) {
-	// SQLite keeps a database's companions beside the file, not a link to it.
-	if real, err := filepath.EvalSymlinks(dbPath); err == nil {
-		dbPath = real
-	} else if !errors.Is(err, os.ErrNotExist) {
+	dbPath, err := behindLinks(dbPath)
+	if err != nil {
 		return "", err
 	}
 	if err := Verify(ctx, snapshot); err != nil {
@@ -71,6 +71,74 @@ func Restore(ctx context.Context, snapshot, dbPath string, force bool, now time.
 	return aside, err
 }
 
+// asidePrefix starts the name of the folder a restore moves the current
+// database into.
+const asidePrefix = "replaced-"
+
+// MovedAside is an error when there's no database at dbPath but a folder
+// beside it holds the one a restore moved aside: a restore cut off just
+// then leaves that, and opening dbPath would start an empty library. It
+// names the folder, the latest if there are several.
+func MovedAside(dbPath string) error {
+	dbPath, err := behindLinks(dbPath)
+	if err != nil {
+		return err
+	}
+	if there, err := exists(dbPath); there || err != nil {
+		return err
+	}
+	dir, name := filepath.Dir(dbPath), filepath.Base(dbPath)
+	files, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, f := range slices.Backward(files) { // by name, so by time
+		if !f.IsDir() || !strings.HasPrefix(f.Name(), asidePrefix) {
+			continue
+		}
+		aside := filepath.Join(dir, f.Name())
+		there, err := exists(filepath.Join(aside, name))
+		if err != nil {
+			return err
+		}
+		if there {
+			return fmt.Errorf("there's no database at %s, but a restore moved one into %s: "+
+				"if it was cut off, run it again or move that folder's files back; "+
+				"to start an empty library, move the folder elsewhere", dbPath, aside)
+		}
+	}
+	return nil
+}
+
+// behindLinks is the file that path leads to through any links, there or
+// not: SQLite keeps a database's companions beside that file, not beside a
+// link to it.
+func behindLinks(path string) (string, error) {
+	real, err := filepath.EvalSymlinks(path)
+	if !errors.Is(err, os.ErrNotExist) {
+		return real, err
+	}
+	for {
+		to, err := os.Readlink(path)
+		if err != nil {
+			return path, nil // not a link: what's missing
+		}
+		if !filepath.IsAbs(to) {
+			// A ".." in it is the parent of the folder itself, which path
+			// may name through a link.
+			dir, err := filepath.EvalSymlinks(filepath.Dir(path))
+			if err != nil {
+				return "", err
+			}
+			to = filepath.Join(dir, to)
+		}
+		path = to
+	}
+}
+
 // swap puts the database at tmp in the place of the one at dbPath, which
 // it moves aside as Restore says. It looks at what is there again: the app
 // may have started while tmp was made.
@@ -93,7 +161,7 @@ func swap(ctx context.Context, tmp, dbPath string, force bool, now time.Time) (s
 	dir := filepath.Dir(dbPath)
 	var aside string
 	if len(current) > 0 {
-		aside = filepath.Join(dir, "replaced-"+now.UTC().Format(snapshotLayout))
+		aside = filepath.Join(dir, asidePrefix+now.UTC().Format(snapshotLayout))
 		if err := os.Mkdir(aside, 0o700); err != nil {
 			return "", err
 		}

@@ -55,6 +55,9 @@ func migrate(ctx context.Context, cfg config, log *slog.Logger, stdout io.Writer
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return err
 	}
+	if err := db.MovedAside(cfg.dbPath()); err != nil {
+		return err
+	}
 	d, err := db.Open(ctx, cfg.dbPath())
 	if err != nil {
 		return err
