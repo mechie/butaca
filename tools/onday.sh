@@ -27,4 +27,4 @@ awk -v days="$days" '
 printf '{"Replace": {"%s": "%s"}}\n' "$src" "$dir/time.go" > "$dir/overlay.json"
 
 echo "On $date ($days days from now): $*" >&2
-GOFLAGS="${GOFLAGS:-} -overlay=$dir/overlay.json" "$@"
+GOFLAGS="${GOFLAGS:-} '-overlay=$dir/overlay.json'" "$@" # quoted: a TMPDIR can have a space
