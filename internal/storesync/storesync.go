@@ -355,19 +355,31 @@ func (s *Syncer) Disconnect(ctx context.Context, userID int64, service string) (
 		return false, err
 	}
 	defer release()
-	s.setLoose(userID, service, false) // before the account goes: from then on a sync may leave one
-	secret, err := s.Store.DisconnectStore(ctx, userID, service)
+	secret, err := s.forget(ctx, userID, service)
 	if err != nil {
 		return false, err
 	}
 	// Seen through even if the user leaves: there's no trying again later.
 	limited, cancel := context.WithTimeout(context.WithoutCancel(ctx), endLimit)
 	defer cancel()
-	ended = s.stopReading(limited, userID, service)
-	if secret != "" && !s.end(limited, userID, service, secret) {
+	return s.endAll(limited, userID, service, secret), nil
+}
+
+// forget deletes the user's account at a store, and returns its secret. A
+// sync of it may go on, and end, before endAll.
+func (s *Syncer) forget(ctx context.Context, userID int64, service string) (secret string, err error) {
+	s.setLoose(userID, service, false) // before the account goes: from then on a sync may leave one
+	return s.Store.DisconnectStore(ctx, userID, service)
+}
+
+// endAll ends what an account just forgotten may have left at the store:
+// the sync of it, the secret that one was given, and its own.
+func (s *Syncer) endAll(ctx context.Context, userID int64, service, secret string) bool {
+	ended := s.stopReading(ctx, userID, service)
+	if secret != "" && !s.end(ctx, userID, service, secret) {
 		ended = false
 	}
-	return ended, nil
+	return ended
 }
 
 // end tells the store that secret, which isn't kept, is over. It says

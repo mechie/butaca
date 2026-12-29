@@ -646,22 +646,65 @@ func TestStopReadingGivesUp(t *testing.T) {
 	}
 }
 
-// A sync can end between the account's deletion and the look for syncs: a
-// sign-in it left is told all the same, but only by that disconnect.
-func TestStopReadingEnded(t *testing.T) {
+// A sync can end between the account's deletion and the look for syncs:
+// what it left at the store is told all the same, for that account alone.
+func TestDisconnectAfterSyncEnds(t *testing.T) {
+	t.Parallel()
+	for loose, want := range map[string]bool{"": true, "new": false} {
+		w := setup(t)
+		epic := &fakeEnder{fakeAccount: fakeAccount{service: "epic", renews: "new"}, loose: loose}
+		w.Accounts = append(w.Accounts, epic)
+		var secret string
+		epic.meanwhile = func() {
+			var err error
+			secret, err = w.forget(t.Context(), w.u, "epic")
+			w.ok(err)
+		}
+		w.ok(w.Connect(t.Context(), w.u, "epic", "alex:one"))
+		w.run()
+		if !slices.Equal(epic.ended, []string{"new"}) || len(w.reading) != 0 {
+			t.Fatalf("the sync ended %q, and %d go on", epic.ended, len(w.reading))
+		}
+		if ended := w.endAll(t.Context(), w.u, "epic", secret); ended != want || !slices.Equal(epic.ended, []string{"new", "one"}) {
+			t.Errorf("with %q still working, ended: %v, %q", loose, ended, epic.ended)
+		}
+		if !w.stopReading(t.Context(), w.u, "gog") || !w.stopReading(t.Context(), w.u+1, "epic") {
+			t.Error("told for another account")
+		}
+		epic.meanwhile, epic.renews = nil, ""
+		w.ok(w.Connect(t.Context(), w.u, "epic", "alex:two"))
+		w.disconnect(w.u, "epic")
+	}
+}
+
+// The last disconnect's note is cleared while the account is still there:
+// what a sync leaves from then on is kept for endAll.
+func TestForgetClearsFirst(t *testing.T) {
 	t.Parallel()
 	w := setup(t)
-	done := w.read(w.u, "gog", func() {})
-	w.setLoose(w.u, "gog", true)
-	done()
-	if w.stopReading(t.Context(), w.u, "gog") {
-		t.Error("took the sign-in for ended")
+	w.Accounts = append(w.Accounts, &fakeEnder{fakeAccount: fakeAccount{service: "epic"}})
+	w.ok(w.Connect(t.Context(), w.u, "epic", "alex:one"))
+	w.setLoose(w.u, "epic", true)
+	tx, err := w.Store.DB.BeginTx(t.Context(), nil) // no one else writes meanwhile
+	w.ok(err)
+	gone := make(chan error, 1)
+	go func() {
+		_, err := w.forget(t.Context(), w.u, "epic")
+		gone <- err
+	}()
+	cleared := func() bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return !w.loose[key(w.u, "epic")]
 	}
-	if !w.stopReading(t.Context(), w.u, "epic") || !w.stopReading(t.Context(), w.u+1, "gog") {
-		t.Error("told for another account")
+	for end := time.Now().Add(2 * time.Second); !cleared(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Error("not cleared before the account goes")
+			break
+		}
 	}
-	w.ok(w.Connect(t.Context(), w.u, "gog", "alex:one"))
-	w.disconnect(w.u, "gog")
+	w.ok(tx.Rollback())
+	w.ok(<-gone)
 }
 
 // A store may give the same secret again, so an account connected while the
