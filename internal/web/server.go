@@ -62,7 +62,6 @@ type Config struct {
 	Matcher       *match.Matcher     // matches imported works; nil: no review queue actions
 	OAuth         *oauth.Server      // remote MCP's consent page, address and tokens; nil: remote MCP off
 	IDs           *pid.Codec         // the opaque IDs in URLs and forms (pid.Load)
-	SearchGrace   time.Duration      // how long Add waits for slower providers once one answers; 0: 3s
 	ListBatch     int                // rows a long list loads at a time; 0: listBatch
 	// Health returns the names of failing checks beyond the database's
 	// (backups, covers, disk, jobs), for /healthz; nil: none.

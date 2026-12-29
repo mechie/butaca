@@ -53,7 +53,8 @@ govulncheck (`security.yml`), which also reviews the dependencies a
 pull request adds. lychee checks the links in the Markdown files and the headings they point to, when a pull request changes one and weekly (`links.yml`, `lychee.toml`). Each fuzz target (the parsers of outside input,
 `FuzzForms`, which posts every form through the router and fails
 on a 500 or on a refused form that wrote anything, `FuzzUndo`, random
-taps undone, and `FuzzSteamPlay`, random Steam play and answers to it) runs nightly for 10 minutes in its own job, carrying on from the inputs
+taps undone, `FuzzSteamPlay`, random Steam play and answers to it, and
+`FuzzWishlistOrder`, wishlists read in random order) runs nightly for 10 minutes in its own job, carrying on from the inputs
 earlier nights found (`fuzz.yml`; a failing input lands in the
 package's `testdata/fuzz/`, to commit with the fix). `make mutate` runs weekly, each package in its own job (`internal/store` in several, split by its files' first letter), and reports the changes to the code no test notices (`mutation.yml`).
 `make test-on` runs the tests weekly with the clock on next 1 January and a year ahead (`onday.yml`), so a test or the demo library that will break as time passes is found before that day. `make live` runs
@@ -97,7 +98,15 @@ fixtures; CI runs it weekly, never on a pull request. Tests
 that need a database take a migrated copy from `internal/db/dbtest`, and
 imported history from `internal/store/storetest`. Code only tests or the
 demo use lives in `_test.go` files or `*test` packages (`dbtest`,
-`storetest`, `anilisttest`, `i18ntest`), never in what `cmd/butaca` links.
+`storetest`, `anilisttest`, `i18ntest`, `providertest`), never in what `cmd/butaca` links.
+A test of what the app does when time runs out, or that such a limit
+could cut short on a busy machine, runs in a `testing/synctest` bubble,
+where time passes only while everything waits; to let something finish
+that writes to the database, sleep there rather than only
+`synctest.Wait`, since SQLite sleeps too when another connection writes.
+Parallel tests of a provider's client import
+`internal/provider/providertest`, which says why, if an `httptest` server
+of theirs gives an answer with no body.
 `go test ./internal/store -run '^$' -bench Waiting` times More's counts
 on a library 4,000 entries bigger than the demo, counted and kept.
 

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/mechie/butaca/internal/provider/steam"
@@ -182,16 +183,18 @@ func TestSteamWishlistLocalDay(t *testing.T) {
 // A game added from Steam takes Steam's cover when IGDB has none.
 func TestSteamCover(t *testing.T) {
 	t.Parallel()
-	c, _, r, owned := newSteamClient(t, true, withCovers(t.TempDir()))
-	owned.wishes = []steam.StoreItem{
-		{AppID: 10, Cover: "https://image.tmdb.org/red.png"},
-		{AppID: 201, Name: "Saltpan Express", Release: "2022-01-01", Cover: "https://image.tmdb.org/blue.png"},
-	}
-	c.post("/settings/steam", form("steam_id", "76561190000000001"))
-	c.post("/settings/steam/wishlist", form("wishlist", "1"))
-	runJobs(t, r)
-	for _, path := range []string{"/inbox/steam/10/track", "/inbox/wishlist/201/track"} {
-		entry, _, _ := strings.Cut(c.post(path, form("then", "start")), "/start")
-		contains(t, path, c.get(entry), `src="/covers/`)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		c, _, r, owned := newSteamClient(t, true, withCovers(t.TempDir()))
+		owned.wishes = []steam.StoreItem{
+			{AppID: 10, Cover: "https://image.tmdb.org/red.png"},
+			{AppID: 201, Name: "Saltpan Express", Release: "2022-01-01", Cover: "https://image.tmdb.org/blue.png"},
+		}
+		c.post("/settings/steam", form("steam_id", "76561190000000001"))
+		c.post("/settings/steam/wishlist", form("wishlist", "1"))
+		runJobs(t, r)
+		for _, path := range []string{"/inbox/steam/10/track", "/inbox/wishlist/201/track"} {
+			entry, _, _ := strings.Cut(c.post(path, form("then", "start")), "/start")
+			contains(t, path, c.get(entry), `src="/covers/`)
+		}
+	})
 }

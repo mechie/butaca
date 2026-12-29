@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/mechie/butaca/internal/db"
@@ -137,107 +138,99 @@ func TestPruneKeepsAMonth(t *testing.T) {
 	}
 }
 
+// In a synctest bubble the clock moves only once everything waits, so
+// however slow the machine is, a tick finds the runner idle.
 func TestRunLoop(t *testing.T) {
 	t.Parallel()
-	q, now := testQueue(t)
-	var looks atomic.Int64
-	clock := *now
-	q.Now = func() time.Time { looks.Add(1); return clock }
-	var log syncBuffer
-	ran := make(chan string, 10)
-	runner := func(every time.Duration) *Runner {
-		return &Runner{Queue: q, Log: slog.New(slog.NewTextHandler(&log, nil)), Every: every, Handlers: map[string]Handler{
-			"ok": func(_ context.Context, p json.RawMessage) error {
-				ran <- string(p)
-				return nil
-			},
-		}}
-	}
-	wait := func(want string) {
-		t.Helper()
-		select {
-		case got := <-ran:
-			if got != want {
-				t.Errorf("ran %s, want %s", got, want)
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatalf("job %s didn't run", want)
+	synctest.Test(t, func(t *testing.T) {
+		q, now := testQueue(t)
+		var looks atomic.Int64
+		q.Now = func() time.Time { looks.Add(1); return *now }
+		var log syncBuffer
+		ran := make(chan string, 10)
+		runner := func(every time.Duration) *Runner {
+			return &Runner{Queue: q, Log: slog.New(slog.NewTextHandler(&log, nil)), Every: every, Handlers: map[string]Handler{
+				"ok": func(_ context.Context, p json.RawMessage) error {
+					ran <- string(p)
+					return nil
+				},
+			}}
 		}
-	}
-	allDone := func() {
-		t.Helper()
-		deadline := time.Now().Add(5 * time.Second)
-		for left := 1; left > 0; time.Sleep(time.Millisecond) {
+		// what ran since the last call, once the runner is idle
+		idle := func() string {
+			t.Helper()
+			synctest.Wait()
+			var got []string
+			for len(ran) > 0 {
+				got = append(got, <-ran)
+			}
+			var left int
 			if err := q.DB.QueryRow(`SELECT count(*) FROM jobs WHERE done_at IS NULL`).Scan(&left); err != nil {
 				t.Fatal(err)
 			}
-			if time.Now().After(deadline) {
-				t.Fatalf("%d jobs not marked done", left)
+			if len(got) > 0 && left > 0 {
+				t.Errorf("%d jobs not marked done", left)
 			}
+			return strings.Join(got, " ")
 		}
-	}
-	// Three queued before it starts all run in one go: with an hour
-	// between ticks and a single wake-up, nothing else would run the third.
-	for _, n := range []string{"1", "2", "3"} {
-		q.Enqueue(t.Context(), "ok", n, n, time.Time{})
-	}
-	drain, stop := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	go func() { runner(time.Hour).Run(drain); close(done) }()
-	wait(`"1"`)
-	wait(`"2"`)
-	wait(`"3"`)
-	allDone() // stopped before that, it would run the third again
-	stop()
-	<-done
+		// Three queued before it starts all run in one go: with an hour
+		// between ticks and a single wake-up, nothing else would run the third.
+		for _, n := range []string{"1", "2", "3"} {
+			q.Enqueue(t.Context(), "ok", n, n, time.Time{})
+		}
+		drain, stop := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { runner(time.Hour).Run(drain); close(done) }()
+		if got := idle(); got != `"1" "2" "3"` {
+			t.Errorf("ran %s at the start, want all three", got)
+		}
+		stop()
+		<-done
 
-	// One added behind the queue's back is found on the next tick, not by
-	// the runner's first look.
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	first := looks.Load()
-	go runner(20 * time.Millisecond).Run(ctx)
-	for looks.Load() == first {
-		time.Sleep(time.Millisecond)
-	}
-	time.Sleep(5 * time.Millisecond)
-	if _, err := q.DB.Exec(`INSERT INTO jobs (kind, key, payload, run_after) VALUES ('ok', '4', '"4"', ?)`, db.Time(clock)); err != nil {
-		t.Fatal(err)
-	}
-	wait(`"4"`)
-	allDone()
-	// With nothing due it looks once a tick, reading the clock twice, not
-	// over and over.
-	time.Sleep(10 * time.Millisecond)
-	before, since := looks.Load(), time.Now()
-	time.Sleep(100 * time.Millisecond)
-	n, took := looks.Load()-before, time.Since(since)
-	if ticks := int64(took/(20*time.Millisecond)) + 2; n > 2*ticks {
-		t.Errorf("read the clock %d times in %v of ticks every 20ms", n, took)
-	}
-	if strings.Contains(log.String(), "jobs: queue") {
-		t.Errorf("a quiet queue logged errors:\n%s", log.String())
-	}
+		// One added behind the queue's back is found on the next tick, a
+		// minute on by default.
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go runner(0).Run(ctx)
+		synctest.Wait()
+		if _, err := q.DB.Exec(`INSERT INTO jobs (kind, key, payload, run_after) VALUES ('ok', '4', '"4"', ?)`, db.Time(*now)); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Minute - time.Second)
+		if got := idle(); got != "" {
+			t.Errorf("ran %s before the tick", got)
+		}
+		time.Sleep(time.Second)
+		if got := idle(); got != `"4"` {
+			t.Errorf("ran %s on the tick, want the job added", got)
+		}
+		// With nothing due it looks once a tick, reading the clock twice, not
+		// over and over.
+		before := looks.Load()
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		if n := looks.Load() - before; n != 2*10 {
+			t.Errorf("read the clock %d times in 10 ticks, want 20", n)
+		}
+		if strings.Contains(log.String(), "jobs: queue") {
+			t.Errorf("a quiet queue logged errors:\n%s", log.String())
+		}
+	})
 }
 
 func TestRunLogsQueueErrors(t *testing.T) {
 	t.Parallel()
-	q, _ := testQueue(t)
-	var log syncBuffer
-	r := &Runner{Queue: q, Log: slog.New(slog.NewTextHandler(&log, nil)), Every: time.Hour}
-	q.DB.Close()
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	go func() { r.Run(ctx); close(done) }()
-	deadline := time.Now().Add(5 * time.Second)
-	for !strings.Contains(log.String(), `msg="jobs: queue" err="sql: database is closed"`) {
-		if time.Now().After(deadline) {
-			t.Fatalf("no error logged:\n%s", log.String())
+	synctest.Test(t, func(t *testing.T) {
+		q, _ := testQueue(t)
+		var log syncBuffer
+		r := &Runner{Queue: q, Log: slog.New(slog.NewTextHandler(&log, nil)), Every: time.Hour}
+		q.DB.Close()
+		go r.Run(t.Context())
+		synctest.Wait()
+		if !strings.Contains(log.String(), `msg="jobs: queue" err="sql: database is closed"`) {
+			t.Errorf("no error logged:\n%s", log.String())
 		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	cancel()
-	<-done
+	})
 }
 
 func TestNightlyStartAfterADay(t *testing.T) {
