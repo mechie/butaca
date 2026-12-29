@@ -187,7 +187,7 @@
         <span class="title">{{seasonTitle $s.Title}}</span>
         <span class="meta" data-hook="meta">{{if $s.Announced}}{{t "seasons.announced"}}{{with $s.ReleaseDate}} · {{date .}}{{end}}{{else}}{{with $s.Pass}}<span class="status status-{{.Status}}">{{status .Status}}</span>{{if .Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}{{with .Finished}} · {{.Year}}{{end}}{{with $s.Rewatches}} <span class="badge">{{tn "seasons.rewatch" .}}</span>{{end}}{{else}}{{t "seasons.not_started"}}{{end}}{{with episodes $s.Length}} · {{.}}{{end}}{{with runtime $s.Length.Minutes}} · {{.}}{{end}}{{end}}</span>
       {{if $s.Pass}}</a>{{else}}</span>{{end}}
-      <span class="trail">
+      <div class="trail">
         {{if $s.Watching}}<a class="icon-button season-done" href="/passes/{{pid $s.Pass.ID}}/finish?back={{$here}}" data-sheet aria-label="{{t "entry.done_with" (seasonTitle $s.Title)}}"><span>{{icon "check"}}</span></a>
         {{else if $s.Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{$s.Score}}</span>
         {{else if and $s.Pass $s.Pass.ScoreDeclined}}{{template "no_score"}}
@@ -196,7 +196,7 @@
         {{else if eq $s.Pass.Status "dropped"}}<a class="button small" href="{{$here}}/log?season={{pid $s.ID}}">{{t "action.log"}}</a>
         {{end}}
         {{if $s.Removable}}<form method="post" action="{{$here}}/seasons/{{pid $s.ID}}/remove"><button class="small link" aria-label="{{t "seasons.remove" (seasonTitle $s.Title)}}">{{icon "close"}}</button></form>{{end}}
-      </span>
+      </div>
     </li>
     {{end}}
   </ul>
@@ -344,8 +344,8 @@
   <h2>{{t "tags.title"}}</h2>
   <div class="tags" data-hook="tags">
     {{range .}}
-    <span class="tag"><a href="/library?tag={{pid .ID}}">{{.Name}}</a>
-      <form method="post" action="{{$here}}/tags/{{pid .ID}}/remove"><button class="x" aria-label="{{t "tags.remove"}}">{{icon "close"}}</button></form></span>
+    <div class="tag"><a href="/library?tag={{pid .ID}}">{{.Name}}</a>
+      <form method="post" action="{{$here}}/tags/{{pid .ID}}/remove"><button class="x" aria-label="{{t "tags.remove"}}">{{icon "close"}}</button></form></div>
     {{end}}
     {{template "add_tag" $f}}
   </div>

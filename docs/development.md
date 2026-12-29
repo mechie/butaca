@@ -109,6 +109,10 @@ other sites outside it. Covers are the exception: one that can't be had is
 only logged. A route whose form there saves nothing is in `savesNothing`,
 with where it's tested instead.
 
+Each page the `internal/web` tests read is checked for a block (a form, a
+`<details>`) inside an element that takes only text, such as a `<span>`
+(`checkNesting`).
+
 Large libraries are seeded in `internal/web/large_test.go`: the demo's
 first user gets thousands of entries more. `TestPagesStayIndexed` runs
 every page as the other user and fails on a statement that reads

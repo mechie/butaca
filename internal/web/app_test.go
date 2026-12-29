@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -116,6 +117,7 @@ func (c *client) get(path string) string {
 	}
 	b := w.Body.String()
 	checkMessages(c.t, path, b)
+	checkNesting(c.t, path, b)
 	if c.lang == "" {
 		c.checkCatalan(path)
 	}
@@ -172,6 +174,63 @@ func checkMessages(t *testing.T, path, body string) {
 	}
 	if m := missingMessage.FindString(body); m != "" {
 		t.Errorf("%s: missing message %s", path, m)
+	}
+}
+
+// checkNesting fails on a block, such as a form or a <details>, inside
+// an element that only takes text and what goes along a line of it.
+// Browsers cope, but it isn't HTML.
+func checkNesting(t *testing.T, path, body string) {
+	t.Helper()
+	if !utf8.ValidString(body) {
+		return // a picture or a zip, whose bytes can look like tags
+	}
+	if l := misnested(body); len(l) > 0 {
+		t.Errorf("%s: not valid HTML: %v", path, l)
+	}
+}
+
+var (
+	tagRE = regexp.MustCompile(`<(/?)([a-z][a-z0-9]*)[^>]*>`)
+	// What takes no blocks, and the blocks.
+	inlineOnly = regexp.MustCompile(`^(span|p|h[1-6]|button|label|summary|legend|strong|em|small|b|i|abbr|time)$`)
+	blocks     = regexp.MustCompile(`^(article|aside|details|dialog|div|dl|fieldset|figure|footer|form|header|hr|main|nav|ol|p|section|table|ul)$`)
+)
+
+// misnested returns each kind of block found inside an element that takes
+// none, as "form in span".
+func misnested(body string) []string {
+	var open, out []string // open: what is, that takes no blocks
+	for _, m := range tagRE.FindAllStringSubmatch(body, -1) {
+		tag := m[2]
+		if m[1] != "" {
+			if n := len(open); n > 0 && open[n-1] == tag {
+				open = open[:n-1]
+			}
+			continue
+		}
+		if len(open) > 0 && blocks.MatchString(tag) {
+			if s := tag + " in " + open[len(open)-1]; !slices.Contains(out, s) {
+				out = append(out, s)
+			}
+		}
+		if inlineOnly.MatchString(tag) {
+			open = append(open, tag)
+		}
+	}
+	return out
+}
+
+func TestMisnested(t *testing.T) {
+	for body, want := range map[string][]string{
+		`<div><span><b>1</b></span><form><p>a</p></form></div>`:                      nil,
+		`<span>a <form></form></span><p>b</p>`:                                       {"form in span"},
+		`<p>a</p><span class="x"><a><details></details><form></form></a></span><hr>`: {"details in span", "form in span"},
+		`<button><i></i><div></div></button>`:                                        {"div in button"},
+	} {
+		if got := misnested(body); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", body, got, want)
+		}
 	}
 }
 

@@ -24,10 +24,10 @@
         {{- with .Started}}{{t "pass.started_on" (date .)}}{{end}}{{if and .Started .Finished}} · {{end}}{{with .Finished}}{{t "health.finished" (date .)}}{{end}}</span>
       <span class="meta">{{if .Future}}{{t "health.dates.future"}}{{else}}{{t "health.dates.before" (date .Release)}}{{end}}</span>
     </span>
-    <span class="trail">
+    <div class="trail">
       <a class="button small" href="/passes/{{pid .PassID}}/edit" aria-describedby="{{$id}}">{{t "action.edit"}}</a>
       {{template "health_menu" dict "Check" "dates" "A" .PassID "Title" .Title "Data" $d}}
-    </span>
+    </div>
   </li>
   {{end}}
 </ul>
@@ -42,10 +42,10 @@
       <a class="title" data-hook="title" id="{{$id}}" href="/people/{{pid .Into.ID}}">{{$names}}</a>
       <span class="meta">{{if .Alias}}{{t "health.people.alias" .Alias .AliasOf}}{{else}}{{t "health.people.name"}}{{end}}</span>
     </span>
-    <span class="trail">
+    <div class="trail">
       <a class="button small" href="/people/{{pid .Into.ID}}/merge?from={{pid .From.ID}}" aria-describedby="{{$id}}">{{t "people.merge_button"}}</a>
       {{template "health_menu" dict "Check" "people" "A" .Into.ID "B" .From.ID "Title" $names "Data" $d}}
-    </span>
+    </div>
   </li>
   {{end}}
 </ul>
@@ -60,10 +60,10 @@
       <a class="title" data-hook="title" id="{{$id}}" href="/entries/{{pid .A.ID}}">{{.A.Work.Shown}}</a>
       <span class="meta">{{template "health_origin" .A}} · <a href="/entries/{{pid .B.ID}}">{{t "health.twice.also"}} {{template "health_origin" .B}}</a></span>
     </span>
-    <span class="trail">
+    <div class="trail">
       {{with .Fix}}<a class="button small" href="{{.}}" aria-describedby="{{$id}}">{{t "health.twice.fix"}}</a>{{end}}
       {{template "health_menu" dict "Check" "twice" "A" .A.ID "B" .B.ID "Title" .A.Work.Shown "Data" $d}}
-    </span>
+    </div>
   </li>
   {{end}}
 </ul>
@@ -78,10 +78,10 @@
       <a class="title" data-hook="title" id="{{$id}}" href="/entries/{{pid .ID}}">{{.Work.Shown}}</a>
       <span class="meta">{{typ .Work.Type}}{{with .Work.ReleaseDate.Year}} · {{.}}{{end}}</span>
     </span>
-    <span class="trail">
+    <div class="trail">
       <a class="button small" href="/entries/{{pid .ID}}/edit" aria-describedby="{{$id}}">{{t "health.add_cover"}}</a>
       {{template "health_menu" dict "Check" "covers" "A" .ID "Title" .Work.Shown "Data" $d}}
-    </span>
+    </div>
   </li>
   {{end}}
 </ul>
@@ -97,10 +97,10 @@
       <span class="meta">{{tn "health.achievements" .Achievements (int .Achievements) (int .Achievements)}}</span>
       <span class="meta">{{if and (eq .Finished 1) .LastFinished}}{{t "health.finished" (date .LastFinished)}}{{else if .Finished}}{{tn "health.unmarked.passes" .Finished}}{{else}}<span class="status status-{{.Status}}">{{status .Status}}</span>{{end}}</span>
     </span>
-    <span class="trail">
+    <div class="trail">
       <a class="button small" href="/entries/{{pid .ID}}" aria-describedby="{{$id}}">{{t "health.open"}}</a>
       {{template "health_menu" dict "Check" "unmarked" "A" .ID "Title" .Work.Shown "Data" $d}}
-    </span>
+    </div>
   </li>
   {{end}}
 </ul>
@@ -117,10 +117,10 @@
       {{if or .Minutes .Progress.Unlocked}}<span class="meta">{{with .Minutes}}{{runtime .}}{{end}}{{if and .Minutes .Progress.Unlocked}} · {{end}}
         {{- with .Progress}}{{if .Unlocked}}{{tn "health.achievements" .Total (int .Unlocked) (int .Total)}}{{end}}{{end}}</span>{{end}}
     </span>
-    <span class="trail">
+    <div class="trail">
       <a class="button small" href="/entries/{{pid .ID}}" aria-describedby="{{$id}}">{{t "health.open"}}</a>
       {{template "health_menu" dict "Check" "unlogged" "A" .ID "Title" .Work.Shown "Data" $d}}
-    </span>
+    </div>
   </li>
   {{end}}
 </ul>
@@ -138,10 +138,10 @@
   {{range .}}{{$id := printf "health-playtime-%s" (pid .ID)}}
   <li class="row">
     {{template "health_game" dict "Game" . "ID" $id "Meta" (printf "%s · %s" (t "health.steam_hours" (played .Steam)) (or (and .Logged (t "health.logged_hours" (played .Logged))) (and .OnSteam (t "health.no_hours")) (t "health.not_on_steam")))}}
-    <span class="trail">
+    <div class="trail">
       <a class="button small" href="/entries/{{pid .ID}}" aria-describedby="{{$id}}">{{t "health.open"}}</a>
       {{template "health_menu" dict "Check" "playtime" "A" .ID "Title" .Work.Shown "Data" $d}}
-    </span>
+    </div>
   </li>
   {{end}}
 </ul>
@@ -154,14 +154,14 @@
   {{$finished := ""}}{{with .Dates.Finished}}{{$finished = t "health.finished" (date .)}}{{end}}
   <li class="row">
     {{template "health_game" dict "Game" . "ID" $id "Meta" (or $started $finished) "More" (and $started $finished)}}
-    <span class="trail">
+    <div class="trail">
       {{if not $d.Dismissed}}<form method="post" action="/entries/{{pid .ID}}/steam-dates">
         {{with $d.Show}}<input type="hidden" name="show" value="{{.}}"><input type="hidden" name="n" value="{{$d.Grow.Shown}}">{{end}}
         <input type="hidden" name="started" value="{{.Dates.Started}}"><input type="hidden" name="finished" value="{{.Dates.Finished}}">
         <button class="small" aria-describedby="{{$id}}">{{t "health.fill_in"}}</button>
       </form>{{end}}
       {{template "health_menu" dict "Check" "steam_dates" "A" .ID "Title" .Work.Shown "Data" $d}}
-    </span>
+    </div>
   </li>
   {{end}}
 </ul>
@@ -172,10 +172,10 @@
   {{range .}}{{$id := printf "health-split-%s" (pid .ID)}}{{$first := .Split.Yours}}{{$then := .Split.New}}{{if .Split.NewFirst}}{{$first = .Split.New}}{{$then = .Split.Yours}}{{end}}
   <li class="row">
     {{template "health_game" dict "Game" . "ID" $id "Meta" (t "health.break" (date $first.To) (date $then.From))}}
-    <span class="trail">
+    <div class="trail">
       {{if not $d.Dismissed}}<a class="button small" href="/entries/{{pid .ID}}/split" aria-describedby="{{$id}}">{{t "play.split_do"}}</a>{{end}}
       {{template "health_menu" dict "Check" "split" "A" .ID "Title" .Work.Shown "Data" $d}}
-    </span>
+    </div>
   </li>
   {{end}}
 </ul>
@@ -199,7 +199,7 @@
       <span class="meta">{{if .Finished}}{{t "health.finished" (date .Finished)}}{{else if .Started}}{{t "pass.started_on" (date .Started)}}{{else}}<span class="status status-{{.Status}}">{{status .Status}}</span>{{end}}
         {{- if or $d.Dismissed (not $one)}} · {{template "service_logos" .Stores}}{{end}}</span>
     </span>
-    <span class="trail">
+    <div class="trail">
       {{if $d.Dismissed}}
       {{else if $one}}{{with $one}}<form method="post" action="/passes/{{pid $p.PassID}}/service">
         {{with $d.Show}}<input type="hidden" name="show" value="{{.}}"><input type="hidden" name="n" value="{{$d.Grow.Shown}}">{{end}}
@@ -207,7 +207,7 @@
       </form>{{end}}
       {{else}}<a class="button small" href="/passes/{{pid .PassID}}/edit?back={{$back}}" aria-describedby="{{$id}}">{{t "health.choose"}}</a>{{end}}
       {{template "health_menu" dict "Check" "no_store" "A" .PassID "Title" .Title "Data" $d}}
-    </span>
+    </div>
   </li>
   {{end}}
 </ul>

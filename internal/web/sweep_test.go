@@ -208,6 +208,7 @@ func TestRouteSweep(t *testing.T) {
 			if l := sameTabOffsite(w.Body.String()); len(l) > 0 {
 				t.Errorf("links off the site open in Butaca's tab or send a referrer: %v", l)
 			}
+			checkNesting(t, path, w.Body.String())
 
 			// Each ID swapped for alex's acts like an ID that names nothing.
 			_, rawPath, _ := strings.Cut(r.pattern, " ")
