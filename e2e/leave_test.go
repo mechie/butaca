@@ -308,13 +308,16 @@ func TestOfflineTryAgain(t *testing.T) {
 		return false
 	})
 	offline.Store(true)
-	s.open("/people/new?back=%2Fpeople")
+	s.open("/people/new?back=%2Fpeople#kept")
 	s.wantContains("h1", "can't be reached")
 	offline.Store(false)
 	s.takeProblems() // what couldn't be loaded
 	s.tapToLoad(`[data-hook=error-page] a`)
 	if p := s.path(); p != "/people/new?back=%2Fpeople" || s.count(`input[name=name]`) != 1 {
 		t.Errorf("Try again leads to %s", p)
+	}
+	if h := step(s, "the address's fragment", chromedp.Evaluate[string](`location.hash`)); h != "#kept" {
+		t.Errorf("Try again leaves the fragment %q", h)
 	}
 }
 

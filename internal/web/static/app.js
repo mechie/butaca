@@ -15,6 +15,8 @@
 //   data-leave         Cancel link: back to where the form was opened      form pages
 //                      (set here on the heading's back link of one)
 //   data-gone="/path"  POST form deleting that page: Back skips it too     confirm
+//   data-retry         link to the page's own address: loads it again,     offline
+//                      with its #fragment, which an empty href drops
 //   data-native        POST form the browser sends itself (leaves the app) consent
 //                      and Back draws its page again
 //   data-sheet         link whose page's form opens as a sheet here        home, entry, lists
@@ -583,6 +585,12 @@
       sheet(a);
     });
   }
+  document.addEventListener("click", function (ev) {
+    var a = ev.target.closest && ev.target.closest("a[data-retry]");
+    if (!a || ev.defaultPrevented || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+    ev.preventDefault();
+    location.reload();
+  });
   // Poster tiles: the first tap on a cover reveals its title and done
   // button, the second opens it; a tap anywhere else hides it again.
   document.addEventListener("click", function (ev) {
