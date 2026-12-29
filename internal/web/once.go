@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"slices"
 	"sync"
 	"time"
 )
@@ -18,47 +17,42 @@ import (
 // "A form sent again saves once"). They're the forms drawn with a key of
 // their own (the "once" template).
 type onceForms struct {
-	mu    sync.Mutex
-	kept  map[[sha256.Size]byte]*onceForm
-	order []*onceForm // the longest since it was sent first
+	mu sync.Mutex
+	// Those sent since then, and those last sent in the onceKept before it,
+	// which are forgotten when the next one starts.
+	since        time.Time
+	kept, before map[onceKey]*onceForm
 }
+
+// onceKey is the hash of whose form it is, where it's sent and its key.
+type onceKey [sha256.Size]byte
 
 // A onceForm is locked while it's being saved, so another like it waits
 // for the first's answer.
 type onceForm struct {
 	sync.Mutex
-	key     [sha256.Size]byte
-	at      time.Time         // when it was last sent
 	says    [sha256.Size]byte // what it said, once saved
 	to      string            // the page that saving it led to; "" until then
 	cookies []string          // that answer's: its toast
 }
 
-// onceKept is how long a form is remembered since it was last sent: a
-// phone put away after a failed save may only try again the next morning.
+// onceKept is how long a form is remembered at least, since it was last
+// sent: a phone put away after a failed save may only try again the next
+// morning.
 const onceKept = 24 * time.Hour
 
 // of is the form with that key, new unless it was sent before.
-func (o *onceForms) of(key [sha256.Size]byte, now time.Time) *onceForm {
+func (o *onceForms) of(key onceKey, clock func() time.Time) *onceForm {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	for len(o.order) > 0 && now.Sub(o.order[0].at) > onceKept {
-		delete(o.kept, o.order[0].key)
-		o.order = o.order[1:]
-	}
-	if o.kept == nil {
-		o.kept = map[[sha256.Size]byte]*onceForm{}
+	if now := clock(); now.Sub(o.since) > onceKept {
+		o.since, o.kept, o.before = now, map[onceKey]*onceForm{}, o.kept
 	}
 	f := o.kept[key]
 	if f == nil {
-		f = &onceForm{key: key}
+		f = cmp.Or(o.before[key], &onceForm{})
 		o.kept[key] = f
-	} else {
-		i := slices.Index(o.order, f)
-		o.order = slices.Delete(o.order, i, i+1)
 	}
-	f.at = now
-	o.order = append(o.order, f)
 	return f
 }
 
@@ -75,7 +69,7 @@ func (s *server) once(w http.ResponseWriter, r *http.Request, next http.Handler)
 	form := maps.Clone(r.PostForm)
 	form.Del("n") // how many rows the list around it shows, which app.js keeps up
 	says := sha256.Sum256([]byte(form.Encode()))
-	f := s.sent.of(sha256.Sum256(fmt.Appendf(nil, "%d %q %q", userID(r), r.URL.Path, key)), s.now())
+	f := s.sent.of(sha256.Sum256(fmt.Appendf(nil, "%d %q %q", userID(r), r.URL.Path, key)), s.now)
 	f.Lock()
 	defer f.Unlock()
 	if f.to != "" {

@@ -1030,10 +1030,10 @@ even resends a form by itself when a connection it had kept open drops.
   try saved, which each form would need code for.
 - **Once saved, it's done with**: undone or deleted since, it doesn't come
   back by sending the same form again.
-- **Kept in memory for a day after they're last sent**: a restart forgets
-  them, so a save whose answer was lost before one and is only tried again
-  after it is saved twice. Rejected: a table, whose rows would be in every
-  backup, for that.
+- **Kept in memory for a day or two after they're last sent**: a restart
+  forgets them, so a save whose answer was lost before one and is only
+  tried again after it is saved twice. Rejected: a table, whose rows would
+  be in every backup, for that.
 - **Forms that leave the library the same when sent twice have none**:
   `TestSentAgain` sends every route's form twice and names the ones that
   need it. A store's Disconnect has one all the same: only the first try

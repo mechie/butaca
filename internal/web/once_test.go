@@ -310,30 +310,27 @@ func TestOnceAtOnce(t *testing.T) {
 	}
 }
 
-// A form is remembered for a day since it was last sent, as it may only
-// have been saved then, and forgotten when the next one comes after that.
+// A form is remembered for at least a day since it was last sent, as it
+// may only have been saved then, and not for ever.
 func TestOnceForms(t *testing.T) {
 	t.Parallel()
 	var o onceForms
-	at := func(d time.Duration) time.Time { return testNow().Add(d) }
-	a, b, c := o.of([32]byte{1}, at(0)), o.of([32]byte{2}, at(time.Hour)), o.of([32]byte{3}, at(2*time.Hour))
-	if a == b || o.of([32]byte{2}, at(23*time.Hour)) != b {
+	of := func(key byte, d time.Duration) *onceForm {
+		return o.of(onceKey{key}, func() time.Time { return testNow().Add(d) })
+	}
+	a, b := of(1, 0), of(2, onceKept)
+	if a == b || of(1, onceKept) != a {
 		t.Error("a form isn't itself, or is another")
 	}
-	if o.of([32]byte{1}, at(onceKept)) != a {
-		t.Error("a form is forgotten within a day")
+	// A second day starts, and a third.
+	if of(2, onceKept+1) != b || len(o.kept) != 1 || len(o.before) != 2 {
+		t.Errorf("%d forms of the second day and %d before, want 1 and 2", len(o.kept), len(o.before))
 	}
-	if o.of([32]byte{3}, at(26*time.Hour+1)) == c {
-		t.Error("a form is remembered for more than a day")
-	}
-	if o.of([32]byte{2}, at(23*time.Hour+onceKept)) != b {
+	if of(3, 2*onceKept+2); of(2, 2*onceKept+2) != b {
 		t.Error("a form sent again is forgotten within a day of that")
 	}
-	if o.of([32]byte{1}, at(2*onceKept+1)) == a {
-		t.Error("a form sent again is remembered for more than a day since")
-	}
-	if len(o.kept) != 3 || len(o.order) != 3 {
-		t.Errorf("%d forms kept, %d in order; want 3", len(o.kept), len(o.order))
+	if of(1, 2*onceKept+2) == a {
+		t.Error("a form is remembered for more than two days")
 	}
 }
 
