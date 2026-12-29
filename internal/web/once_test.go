@@ -269,24 +269,32 @@ func TestOnce(t *testing.T) {
 	}
 }
 
-// Two of the same at once save once: the second waits for the first. A
-// browser that goes away doesn't stop a save halfway.
-func TestOnceAtOnce(t *testing.T) {
+// A form is locked while it's being saved, so that another like it waits
+// for its answer, and is saved once. A browser that goes away doesn't
+// stop a save halfway.
+func TestOnceLocked(t *testing.T) {
 	t.Parallel()
 	s := &server{Config: Config{Now: testNow}}
 	gone, cancel := context.WithCancel(t.Context())
 	cancel()
-	saving, finish := make(chan struct{}, 2), make(chan struct{})
+	saved := 0
 	save := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		saved++
 		if err := r.Context().Err(); err != nil {
 			t.Errorf("saving: %v", err)
 		}
-		saving <- struct{}{}
-		<-finish
+		if len(s.sent.kept) != 1 {
+			t.Errorf("%d forms remembered while saving one", len(s.sent.kept))
+		}
+		for _, f := range s.sent.kept {
+			if f.TryLock() {
+				f.Unlock()
+				t.Error("another like it wouldn't wait")
+			}
+		}
 		seeOther(w, r, "/done")
 	})
-	var wg sync.WaitGroup
-	send := func() {
+	for range 2 {
 		r := httptest.NewRequest(http.MethodPost, "/", nil).WithContext(gone)
 		r.PostForm = url.Values{"once": {"K"}}
 		w := httptest.NewRecorder()
@@ -295,18 +303,13 @@ func TestOnceAtOnce(t *testing.T) {
 			t.Errorf("led to %q", to)
 		}
 	}
-	wg.Go(send)
-	<-saving
-	wg.Go(send)
-	select {
-	case <-saving:
-		t.Error("the second is saved too, while the first is")
-	case <-time.After(100 * time.Millisecond): // it waits
+	if saved != 1 {
+		t.Errorf("saved %d times", saved)
 	}
-	close(finish)
-	wg.Wait()
-	if len(saving) > 0 {
-		t.Error("the second is saved too, after the first")
+	for _, f := range s.sent.kept {
+		if !f.TryLock() {
+			t.Error("it's still locked once it's answered")
+		}
 	}
 }
 
