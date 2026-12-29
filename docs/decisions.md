@@ -139,6 +139,12 @@ backups, a nearly full disk and a runner that stopped passing
   `replaced-*` folder. `serve` and `migrate` then stop and say where it is
   (`db.MovedAside`). They don't move it back: which of the two libraries
   is wanted is the operator's to say.
+- **The data and backup folders are full paths** (`fullPath`), as the
+  socket is: from a folder reached through a link, the system took
+  `../data` from the folder itself and SQLite from the link, so a restore
+  could replace the wrong file. Rejected: settling on either place, which
+  starts an empty library for who has theirs in the other. The setups that
+  have to work are the rows of `TestSetups`.
 
 ### Snapshots leave out the sign-ins at stores (2026-12-28)
 Epic's token does what its launcher can, itch.io's never expires, and

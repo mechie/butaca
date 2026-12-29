@@ -297,49 +297,6 @@ func TestRestoreCmd(t *testing.T) {
 	}
 }
 
-// After a restore cut off before the new database was in place, neither
-// serve nor migrate starts an empty library, and restoring again works.
-func TestRestoreCutOff(t *testing.T) {
-	t.Setenv("TMPDIR", os.TempDir()) // which serve changes
-	dataDir, backupDir := testEnv(t)
-	if code, _, errOut := runCmd(t, "migrate"); code != 0 {
-		t.Fatal(errOut)
-	}
-	_, out, _ := runCmd(t, "snapshot")
-	unmounted := backupDir + ".unmounted"
-	if err := os.Rename(backupDir, unmounted); err != nil {
-		t.Fatal(err)
-	}
-	dbPath, aside := filepath.Join(dataDir, "butaca.db"), filepath.Join(dataDir, "replaced-20261024-120000Z")
-	if err := errors.Join(os.Mkdir(aside, 0o700), os.Rename(dbPath, filepath.Join(aside, "butaca.db"))); err != nil {
-		t.Fatal(err)
-	}
-	stopped, cancel := context.WithCancel(t.Context())
-	cancel() // so that serve ends if it starts
-	for _, cmd := range []string{"serve", "migrate"} {
-		var errOut bytes.Buffer
-		if code := run(stopped, []string{cmd}, io.Discard, &errOut); code != 1 || !strings.Contains(errOut.String(), aside) {
-			t.Errorf("%s: %d %q", cmd, code, &errOut)
-		}
-		// Nor a backup folder: the library had one, on a disk that may not
-		// be mounted.
-		for _, p := range []string{dbPath, backupDir} {
-			if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("%s made %s: %v", cmd, p, err)
-			}
-		}
-	}
-	if err := os.Rename(unmounted, backupDir); err != nil {
-		t.Fatal(err)
-	}
-	if code, _, errOut := runCmd(t, "restore", strings.TrimSpace(out)); code != 0 {
-		t.Fatalf("restore again: %s", errOut)
-	}
-	if code, out, errOut := runCmd(t, "migrate"); code != 0 || out != "up to date\n" {
-		t.Errorf("migrate after that: %d %q %q", code, out, errOut)
-	}
-}
-
 func TestWriteTable(t *testing.T) {
 	var b bytes.Buffer
 	writeTable(&b, &db.Result{

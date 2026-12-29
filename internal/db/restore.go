@@ -18,10 +18,10 @@ import (
 // running.
 var ErrInUse = errors.New("the database is in use: stop the app first")
 
-// Restore replaces the database at dbPath with a copy of snapshot. The
-// snapshot is verified first, and the copy is ready before it takes the
-// database's place. Nothing is deleted: the current database and its
-// companions are moved into a replaced-<time> folder next to it, whose
+// Restore replaces the database at dbPath, a full path, with a copy of
+// snapshot. The snapshot is verified first, and the copy is ready before it
+// takes the database's place. Nothing is deleted: the current database and
+// its companions are moved into a replaced-<time> folder next to it, whose
 // path is returned; if the swap fails they are moved back. It refuses with
 // ErrInUse while another connection has the database open, and when it
 // can't tell because the database doesn't open; force skips that check.
@@ -75,10 +75,10 @@ func Restore(ctx context.Context, snapshot, dbPath string, force bool, now time.
 // database into.
 const asidePrefix = "replaced-"
 
-// MovedAside is an error when there's no database at dbPath but a folder
-// beside it holds the one a restore moved aside: a restore cut off just
-// then leaves that, and opening dbPath would start an empty library. It
-// names the folder, the latest if there are several.
+// MovedAside is an error when there's no database at dbPath, a full path,
+// but a folder beside it holds the one a restore moved aside: a restore cut
+// off just then leaves that, and opening dbPath would start an empty
+// library. It names the folder, the latest if there are several.
 func MovedAside(dbPath string) error {
 	dbPath, err := behindLinks(dbPath)
 	if err != nil {
@@ -113,19 +113,16 @@ func MovedAside(dbPath string) error {
 	return nil
 }
 
-// behindLinks is the file that path leads to through any links, there or
-// not: SQLite keeps a database's companions beside that file, not beside a
-// link to it. A folder on the way that isn't there is taken for one still
-// to be made, as serve may make it for the backups, but nothing leads up
-// from it.
+// behindLinks is the file that path, a full one, leads to through any
+// links, there or not: SQLite keeps a database's companions beside that
+// file, not beside a link to it. A folder on the way that isn't there is
+// taken for one still to be made, as serve may make it for the backups, but
+// nothing leads up from it.
 func behindLinks(path string) (string, error) {
-	real, err := filepath.EvalSymlinks(path)
-	if errors.Is(err, os.ErrNotExist) && !filepath.IsAbs(path) {
-		if path, err = filepath.Abs(path); err != nil {
-			return "", err
-		}
-		real, err = filepath.EvalSymlinks(path)
+	if !filepath.IsAbs(path) {
+		return "", fmt.Errorf("%s isn't a full path", path)
 	}
+	real, err := filepath.EvalSymlinks(path)
 	if !errors.Is(err, os.ErrNotExist) {
 		return real, err
 	}
