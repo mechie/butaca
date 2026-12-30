@@ -4,13 +4,16 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
+
+	"golang.org/x/net/idna"
 )
 
 var (
 	bracketedURL = regexp.MustCompile(bracketed(inBrackets + `://`))
-	bareURL      = regexp.MustCompile(`[\w+.-]*://\S*`)
+	bareURL      = regexp.MustCompile(`([\w+.-]*://\S*)`)
 )
 
 // inBrackets is a pattern for text with no bracket in it.
@@ -25,7 +28,7 @@ func bracketed(start string) string {
 // feedAddress matches the feed's address at host h in a title, with or
 // without a scheme, and the rest of its word or brackets. The host alone
 // can be the show's name, so it needs a path, a query, a fragment or a
-// login.
+// login. Its first group is an address with no brackets around it.
 func feedAddress(h string) *regexp.Regexp {
 	host := regexp.QuoteMeta(h)
 	// address is the host and what follows it. A query or fragment is what
@@ -48,7 +51,7 @@ func feedAddress(h string) *regexp.Regexp {
 	// capitals, as some are written without spaces. \b knows only A to Z.
 	return regexp.MustCompile(`(?i)` +
 		bracketed(`(?:(?:`+inBrackets+`[^\p{Lu}\p{Ll}\pN()\[\]{}<>])?`+address("")+`|`+inBrackets+login+`(?:www\.)?`+host+`)`) +
-		`|(?:^|\s)(?:(?:\S*[^\p{Lu}\p{Ll}\pN\s])?` + address(`(\[{<`) + `|` + bareLogin + `(?:www\.)?` + host + `)\S*`)
+		`|((?:^|\s)(?:(?:\S*[^\p{Lu}\p{Ll}\pN\s])?` + address(`(\[{<`) + `|` + bareLogin + `(?:www\.)?` + host + `)\S*)`)
 }
 
 // ScrubTitle takes out of a title bound for a provider the email addresses
@@ -72,22 +75,80 @@ func HoldsURL(title, feedURL string) bool { return lessURLs(title, feedURL) != t
 
 // lessURLs takes the URLs and the feed's address out of a title.
 func lessURLs(title, feedURL string) string {
-	out := bareURL.ReplaceAllString(bracketedURL.ReplaceAllString(title, ""), "")
+	out := cutBare(bracketedURL.ReplaceAllString(title, ""), bareURL)
 	for _, h := range FeedHosts(feedURL) {
-		out = feedAddress(h).ReplaceAllString(out, "")
+		out = cutBare(out, feedAddress(h))
 	}
 	return out
 }
 
+// cutBare takes re's matches out of s. One in re's first group can still
+// be inside brackets that have others in them, as an address can: those
+// around it go too.
+func cutBare(s string, re *regexp.Regexp) string {
+	matches := re.FindAllStringSubmatchIndex(s, -1)
+	if matches == nil {
+		return s
+	}
+	pairs := bracketPairs(s)
+	var out strings.Builder
+	end := 0 // of what was cut last
+	for _, m := range matches {
+		from, to := m[0], m[1]
+		if m[2] >= 0 {
+			if i := slices.IndexFunc(pairs, func(p [2]int) bool { return p[0] < from && from < p[1] }); i >= 0 {
+				from, to = pairs[i][0], max(to, pairs[i][1])
+			}
+		}
+		if from > end {
+			out.WriteString(strings.TrimRight(s[end:from], " "))
+			end = from
+		}
+		end = max(end, to)
+	}
+	return out.String() + s[end:]
+}
+
+// bracketPairs are where each pair of brackets starts and ends in s, the
+// inner ones first. One that was never closed is left out ("I <3 this").
+func bracketPairs(s string) [][2]int {
+	const opens, closes = "([{<", ")]}>"
+	var open []int
+	var pairs [][2]int
+	for i, r := range s {
+		if strings.ContainsRune(opens, r) {
+			open = append(open, i)
+		} else if k := strings.IndexRune(closes, r); k >= 0 {
+			for j := len(open) - 1; j >= 0; j-- {
+				if s[open[j]] == opens[k] {
+					pairs = append(pairs, [2]int{open[j], i + 1})
+					open = open[:j]
+					break
+				}
+			}
+		}
+	}
+	return pairs
+}
+
 // FeedHosts are the feed URL's host with its port and without, as BareHost
-// has them; none for a feed that isn't on the web.
+// has them, and as "xn--…" and in its own letters when it has any beyond
+// a to z; none for a feed that isn't on the web.
 func FeedHosts(feedURL string) []string {
 	u, err := url.Parse(feedURL)
 	if err != nil || u.Hostname() == "" {
 		return nil
 	}
 	// Not Hostname, which has an IPv6 address without its brackets.
-	return []string{BareHost(u.Host), BareHost(strings.TrimSuffix(u.Host, ":"+u.Port()))}
+	host := strings.TrimSuffix(u.Host, ":"+u.Port())
+	port := u.Host[len(host):]
+	hosts := []string{BareHost(u.Host), BareHost(host)}
+	for _, spell := range []func(string) (string, error){idna.ToASCII, idna.ToUnicode} {
+		if h, err := spell(hosts[1]); err == nil && h != hosts[1] {
+			hosts = append(hosts, h+port, h)
+		}
+	}
+	return hosts
 }
 
 // BareHost is a host in lower case, less "www." and a trailing dot.

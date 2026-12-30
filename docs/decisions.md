@@ -635,7 +635,8 @@ listened (`docs/research/antennapod.md` has the format).
   ID, so no check of a URL can tell them apart. Matching searches by
   title and compares feed URLs locally; the cost is that a renamed or
   generic podcast goes to review. A URL in a title is taken out of what's
-  searched too, and so is the feed's own address without its "https://".
+  searched too, and so is the feed's own address without its "https://",
+  its host as "xn--…" or in its own letters (`golang.org/x/net/idna`).
 - **Emails and addresses in titles aren't sent or stored**: some private
   feeds put the subscriber's email or the feed's address there.
 
