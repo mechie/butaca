@@ -44,7 +44,7 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 		typ = c.Value
 	}
 	form := url.Values{"type": {typ}, "title": {query}, "q": {query}}
-	found := s.search(r, typ, query, q["src"])
+	found := s.search(r, typ, query, q["src"], searchFirstWait)
 	if main := mainSource[typ]; main != "" && s.source(main) == nil && found.Problem != "add.no_results" {
 		// The line that says the main source is missing says it all.
 		found.Problem, found.Failed = "", nil

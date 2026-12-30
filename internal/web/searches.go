@@ -18,6 +18,9 @@ const (
 	// the page says so rather than holding up what's already there.
 	searchFirstWait = 5 * time.Second
 	searchGrace     = 3 * time.Second
+	// searchOpenWait is searchFirstWait for a page that searches as it opens:
+	// a link shows nothing while its page is on the way.
+	searchOpenWait = time.Second
 	// searchLimit bounds a search no page is waiting for any more.
 	searchLimit = time.Minute
 	// searchKept is how long the outcome of a search a page gave up on stays
@@ -89,7 +92,9 @@ func safeSearch(ctx context.Context, src provider.Source, typ, query string) (fo
 	return src.Search(ctx, typ, query)
 }
 
-func waitForSearches(ctx context.Context, runs []*searchRun) {
+// waitForSearches waits up to first for one of runs to finish, then
+// searchGrace for the others.
+func waitForSearches(ctx context.Context, runs []*searchRun, first time.Duration) {
 	answered := make(chan struct{}, len(runs))
 	for _, run := range runs {
 		go func() {
@@ -97,7 +102,7 @@ func waitForSearches(ctx context.Context, runs []*searchRun) {
 			answered <- struct{}{}
 		}()
 	}
-	limit := time.NewTimer(searchFirstWait)
+	limit := time.NewTimer(first)
 	defer limit.Stop()
 	for i := range runs {
 		select {

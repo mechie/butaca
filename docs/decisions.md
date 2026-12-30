@@ -571,6 +571,9 @@ Imported custom works are matched afterwards (`internal/match`).
 ### A wrong match is fixed from the entry (2026-11-28)
 Providers hold duplicates and namesakes. Fix match moves the entry onto
 another work.
+- **It opens with the title searched**, at the source the match came from
+  only, and waits a second for it at most: a slower one's results come in
+  once the page is there.
 - **Only the user's entry moves.** Provider works are shared, so the old
   one stays as it is, and nothing is merged into it: it was a different
   record.

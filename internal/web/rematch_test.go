@@ -10,10 +10,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/store"
 )
 
 func TestRematch(t *testing.T) {
@@ -148,4 +151,75 @@ func TestRematchDropsUpload(t *testing.T) {
 	if strings.Contains(log.String(), "removing") {
 		t.Errorf("logged: %s", log.String())
 	}
+}
+
+// Fix match opens with its title searched, at the source the match came
+// from and once, however long that takes: the page doesn't wait for a slow
+// one. A link that isn't one keeps the results; a search asked for blank,
+// or a pick that couldn't be fetched, searches nothing.
+func TestRematchSearchesAsItOpens(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		main := &listSource{id: "tmdb", types: []string{"movie"}, err: provider.ErrUnavailable}
+		slow := &slowSource{release: make(chan struct{}), listSource: listSource{id: "anilist", types: []string{"movie"}, cands: []provider.Candidate{
+			{Source: "anilist", ID: "9001", Type: "movie", Title: "Northbound: The Movie"}}}}
+		d := dbtest.Migrated(t)
+		c := newApp(t, d, withSources(main, slow))
+		c.lang = "en"
+		u, err := (&store.Shared{DB: d}).EnsureUser(t.Context(), alex, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		added, err := (&store.Store{DB: d}).AddFromCatalog(t.Context(), u.ID, store.CatalogWork{Type: "movie", Title: "Northbound",
+			Source: "anilist", ExternalIDs: map[string]any{"anilist": 9000}}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		match := "/entries/" + c.id(added.EntryID) + "/match"
+
+		began := time.Now()
+		body := c.get(match)
+		if took := time.Since(began); took != searchOpenWait {
+			t.Errorf("opening it took %s, want %s", took, searchOpenWait)
+		}
+		contains(t, "while it searches", body, `value="Northbound"`, `value="anilist" checked`, "AniList is still searching", `href="`+match+`?"`)
+		refused := func(when string) string {
+			t.Helper()
+			w := c.req(http.MethodPost, match, form("link", "https://example.com/film"))
+			if w.Code != http.StatusUnprocessableEntity {
+				t.Errorf("a link that isn't one, %s: %d", when, w.Code)
+			}
+			return w.Body.String()
+		}
+		// app.js would fetch the page's address, a typed search's maybe.
+		lacks(t, "a link that isn't one, while it searches", refused("while it searches"), `data-poll="search-status search-results"`)
+		close(slow.release)
+		synctest.Wait()
+		contains(t, "once answered", c.get(match), "Northbound: The Movie", `value="anilist" checked`)
+		contains(t, "a link that isn't one, once answered", refused("once answered"), "Northbound: The Movie")
+		if slow.searches != 1 || main.searches != 0 {
+			t.Errorf("searched the match's source %d times and the other %d, want once and never", slow.searches, main.searches)
+		}
+
+		time.Sleep(searchKept)
+		synctest.Wait()
+		lacks(t, "a blank search", c.get(match+"?q="), "The Movie")
+		if w := c.req(http.MethodPost, match, form("source", "anilist", "work", "9001")); w.Code == http.StatusSeeOther {
+			t.Errorf("a work that can't be fetched: %d", w.Code)
+		}
+		if slow.searches != 1 {
+			t.Errorf("searched %d times after a blank search and a failed fetch, want no more", slow.searches)
+		}
+		contains(t, "another source", c.get(match+"?src=tmdb"), `value="tmdb" checked`, "isn&#39;t answering")
+		if main.searches != 1 {
+			t.Errorf("searched the source asked for %d times, want once", main.searches)
+		}
+
+		// With no source set up there's nothing to search: only a link.
+		bare := newApp(t, d)
+		bare.lang = "en"
+		page := bare.get(match)
+		contains(t, "no source", page, `name="link"`)
+		lacks(t, "no source", page, `name="q"`)
+	})
 }
