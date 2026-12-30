@@ -42,6 +42,8 @@
   <input type="hidden" name="source" value="{{.Source}}">
   <input type="hidden" name="type" value="{{.Type}}">
   <input type="hidden" name="id" value="{{.ID}}">
+  <input type="hidden" name="title" value="{{.TitleIn $.Lang}}">
+  <input type="hidden" name="shared" value="{{$.Data.Link}}">
   {{template "share_recommenders" $}}
   <button class="primary" name="then" value="backlog">{{t "add.then_backlog"}}</button>
   <div class="pair">

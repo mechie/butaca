@@ -210,7 +210,8 @@ func (s *server) shareSave(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.Log.Warn("share: provider fetch failed", "provider", src.ID(), "err", err)
 		s.render(w, r, http.StatusBadGateway, "message", "add", "share.title",
-			messageData{Message: providerProblem(err), Back: "/add?type=" + typ}) // where it can be entered by hand
+			// Where it can be entered by hand, as the page itself links to.
+			messageData{Message: providerProblem(err), Back: shareSearchURL(typ, f.Get("title"), f.Get("shared"))})
 		return
 	}
 	then := f.Get("then")

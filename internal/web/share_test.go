@@ -110,7 +110,8 @@ func TestShareRecognized(t *testing.T) {
 		t.Fatalf("redirected to %s", loc)
 	}
 	contains(t, "share page", page, "Northbound", "2024", `action="/share"`, `name="source" value="tmdb"`,
-		`name="id" value="101"`, `name="type" value="movie"`, `name="people"`, `name="free_text"`, `value="backlog"`,
+		`name="id" value="101"`, `name="type" value="movie"`,
+		`name="title" value="Northbound"`, `name="shared" value="https://www.themoviedb.org/movie/101-northbound"`, `name="people"`, `name="free_text"`, `value="backlog"`,
 		`<datalist id="people" data-usual=`, `href="/add?q=Northbound&amp;shared=https%3A%2F%2Fwww.themoviedb.org`)
 	if writes() != before || src.fetches != 1 {
 		t.Errorf("GET /share wrote %d changes, fetched %d times", writes()-before, src.fetches)
@@ -194,12 +195,12 @@ func TestShareRecognized(t *testing.T) {
 			t.Errorf("%v: %d", f, w.Code)
 		}
 	}
-	w := alexC.req(http.MethodPost, "/share", form("source", "tmdb", "type", "movie", "id", "999"))
+	w := alexC.req(http.MethodPost, "/share", form("source", "tmdb", "type", "movie", "id", "999",
+		"title", "Northbound", "shared", "https://www.themoviedb.org/movie/999"))
 	if w.Code != http.StatusBadGateway {
 		t.Errorf("missing work: %d", w.Code)
 	}
-	contains(t, "missing work", w.Body.String(), `<a href="/add?type=movie">`)
-	contains(t, "adding it by hand", alexC.get("/add?type=movie"), `id="by-hand"`)
+	contains(t, "missing work", w.Body.String(), `<a href="/add?q=Northbound&amp;shared=https%3A%2F%2Fwww.themoviedb.org%2Fmovie%2F999&amp;type=movie">`)
 }
 
 func TestShareUnrecognized(t *testing.T) {
