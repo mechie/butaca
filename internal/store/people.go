@@ -372,8 +372,9 @@ func (s *Store) MergePeople(ctx context.Context, userID, into, from int64) error
 }
 
 // TrashPerson moves a person to the Trash. Their links stay, so restoring
-// brings everything back; meanwhile views skip them.
+// brings everything back; meanwhile views skip them. Someone merged once and
+// brought back no longer counts as merged.
 func (s *Store) TrashPerson(ctx context.Context, userID, id int64) error {
-	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE people SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
+	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE people SET deleted_at = `+nowSQL+`, merged_into = NULL, updated_at = `+nowSQL+`
 		WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, id, userID))
 }

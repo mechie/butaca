@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -193,10 +194,19 @@ func runUndoModel(t *testing.T, prog []byte) map[string]bool {
 			if !c.Undoable {
 				continue
 			}
-			tx, err := s.DB.BeginTx(ctx, nil)
-			check(t, err)
-			err = undoChange(ctx, tx, c)
-			check(t, tx.Rollback())
+			tried := errors.New("tried")
+			var err error
+			back := withTx(ctx, s.DB, func(ctx context.Context, tx *sql.Tx) error {
+				if c.playID != 0 {
+					err = s.undoPlay(ctx, u, e, c.ID)
+				} else {
+					err = undoChange(ctx, tx, c)
+				}
+				return tried
+			})
+			if !errors.Is(back, tried) {
+				t.Fatal(back)
+			}
 			var verr *ValidationError
 			if refused := errors.As(err, &verr) && verr.Msg == "error.undo_changed"; refused != c.Superseded || err != nil && !refused {
 				t.Fatalf("change %d (%s %s) superseded %v, undo: %v:%s", c.ID, c.Op, c.Table, c.Superseded, err, trace())
@@ -328,9 +338,16 @@ func undoStep(ctx context.Context, t *testing.T, s *Store, u, e int64, p *undoPr
 		}
 		return in
 	}
+	playInput := func() PlayInput {
+		players := some(p, undoNames)
+		return PlayInput{
+			Date: pickOf(p, undoDates), Outcome: pickOf(p, Outcomes), Played: p.pick(4) > 0, IWon: p.pick(2) == 0,
+			MyScore: p.pick(60), Others: players, Winners: some(p, players), Notes: pickOf(p, undoNotes),
+		}
+	}
 	// The backlog's moves and drags come up more often: their undo
 	// depends on the taps around them.
-	op := p.pick(27)
+	op := p.pick(28)
 	if op == 25 {
 		op = 14
 	}
@@ -347,12 +364,10 @@ func undoStep(ctx context.Context, t *testing.T, s *Store, u, e int64, p *undoPr
 	case 4:
 		return "rate a pass", s.RatePass(ctx, u, pickID(livePass), pickRating(p), pickOf(p, append([]string{""}, Completions...)), pickOf(p, []string{"", "PC", "cinema"}))
 	case 5:
-		players := some(p, undoNames)
-		_, err := s.AddPlay(ctx, u, e, PlayInput{
-			Date: pickOf(p, undoDates), Outcome: pickOf(p, Outcomes), Played: p.pick(4) > 0, IWon: p.pick(2) == 0,
-			MyScore: p.pick(60), Others: players, Winners: some(p, players), Notes: pickOf(p, undoNotes),
-		})
+		_, err := s.AddPlay(ctx, u, e, playInput())
 		return "log a play", err
+	case 27:
+		return "edit a play", s.UpdatePlay(ctx, u, pickID(`SELECT id FROM plays WHERE entry_id = ? AND deleted_at IS NULL ORDER BY id`), playInput())
 	case 6:
 		_, err := s.TrashPlay(ctx, u, pickID(`SELECT id FROM plays WHERE entry_id = ? AND deleted_at IS NULL ORDER BY id`))
 		return "trash a play", err

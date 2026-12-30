@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"maps"
 	"slices"
 
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -56,20 +57,26 @@ type PlayInput struct {
 	MyScore int      // 0 = none
 	Others  []string // other players, resolved through aliases
 	Winners []string // which of them won (competitive)
-	Notes   string
+	// Other players known by their IDs, and which of them won.
+	People, PeopleWon []int64
+	Notes             string
+}
+
+func (in PlayInput) check() error {
+	if !slices.Contains(Outcomes, in.Outcome) {
+		return invalid("outcome", "error.outcome")
+	}
+	if err := checkNotes(in.Notes); err != nil {
+		return err
+	}
+	if len(in.People)+len(in.Others) > MaxPeople || len(in.PeopleWon)+len(in.Winners) > MaxPeople {
+		return invalid("players", "error.people_many")
+	}
+	return nil
 }
 
 func (s *Store) AddPlay(ctx context.Context, userID, entryID int64, in PlayInput) (int64, error) {
-	if !slices.Contains(Outcomes, in.Outcome) {
-		return 0, invalid("outcome", "error.outcome")
-	}
-	if err := checkNotes(in.Notes); err != nil {
-		return 0, err
-	}
-	if err := checkPeople("players", in.Others); err != nil {
-		return 0, err
-	}
-	if err := checkPeople("players", in.Winners); err != nil {
+	if err := in.check(); err != nil {
 		return 0, err
 	}
 	var id int64
@@ -89,31 +96,12 @@ func (s *Store) AddPlay(ctx context.Context, userID, entryID int64, in PlayInput
 		if id, err = res.LastInsertId(); err != nil {
 			return err
 		}
-		competitive := in.Outcome == "competitive"
-		if in.Played {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO play_players (play_id, person_id, is_self, is_winner, score) VALUES (?, NULL, 1, ?, ?)`,
-				id, boolInt(competitive && in.IWon), nullInt(in.MyScore)); err != nil {
-				return err
-			}
-		}
-		// Winners named but not listed as players still played.
-		people, err := resolvePeople(ctx, tx, userID, slices.Concat(in.Others, in.Winners))
+		seats, err := seatsOf(ctx, tx, userID, in)
 		if err != nil {
 			return err
 		}
-		winners := map[int64]bool{}
-		if competitive && len(in.Winners) > 0 {
-			ids, err := resolvePeople(ctx, tx, userID, in.Winners)
-			if err != nil {
-				return err
-			}
-			for _, w := range ids {
-				winners[w] = true
-			}
-		}
-		for _, p := range people {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO play_players (play_id, person_id, is_self, is_winner) VALUES (?, ?, 0, ?)`,
-				id, p, boolInt(winners[p])); err != nil {
+		for _, x := range seats {
+			if err := x.insert(ctx, tx, id); err != nil {
 				return err
 			}
 		}
@@ -122,18 +110,195 @@ func (s *Store) AddPlay(ctx context.Context, userID, entryID int64, in PlayInput
 	return id, err
 }
 
+// UpdatePlay makes a live play what in says. A player who stays keeps the
+// score recorded for them, which in only has for the user, and so does one
+// in the Trash, whom no page shows.
+//
+// Whoever changes is taken off the play and put back as they are now, and
+// after the play's own row: undo knows link rows that come and go, and an
+// entry's history tells one save by that order (tellPlays).
+func (s *Store) UpdatePlay(ctx context.Context, userID, id int64, in PlayInput) error {
+	if err := in.check(); err != nil {
+		return err
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := mustAffect(tx.ExecContext(ctx, `UPDATE plays SET date = ?, outcome = ?, notes = ?, updated_at = `+nowSQL+`
+			WHERE id = ? AND deleted_at IS NULL AND entry_id IN (SELECT id FROM library_entries WHERE user_id = ? AND deleted_at IS NULL)`,
+			in.Date.Null(), in.Outcome, nullString(in.Notes), id, userID)); err != nil {
+			return err
+		}
+		now, err := seatsAt(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		seats, err := seatsOf(ctx, tx, userID, in)
+		if err != nil {
+			return err
+		}
+		for i, x := range seats {
+			// 0 reads as no score, so the form can't say it either.
+			if was := now[x.person].score; x.person != 0 || !x.score.Valid && was.Int64 == 0 {
+				seats[i].score = was
+			}
+		}
+		for _, person := range slices.Sorted(maps.Keys(now)) {
+			if x := now[person]; x.trashed && !slices.ContainsFunc(seats, x.same) {
+				x.won = x.won && in.Outcome == "competitive"
+				seats = append(seats, x)
+			}
+		}
+		for _, person := range slices.Sorted(maps.Keys(now)) {
+			if slices.ContainsFunc(seats, now[person].equal) {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM play_players WHERE play_id = ? AND coalesce(person_id, 0) = ?`, id, person); err != nil {
+				return err
+			}
+		}
+		for _, x := range seats {
+			if was, ok := now[x.person]; ok && was.equal(x) {
+				continue
+			}
+			if err := x.insert(ctx, tx, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// seat is a player's row on a play.
+type seat struct {
+	person  int64 // 0: the user
+	name    string
+	won     bool
+	score   sql.NullInt64
+	trashed bool // the person is in the Trash
+}
+
+func (x seat) same(y seat) bool  { return x.person == y.person }
+func (x seat) equal(y seat) bool { return x.same(y) && x.won == y.won && x.score == y.score }
+
+func (x seat) insert(ctx context.Context, tx *sql.Tx, play int64) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO play_players (play_id, person_id, is_self, is_winner, score) VALUES (?1, nullif(?2, 0), ?2 = 0, ?3, ?4)`,
+		play, x.person, boolInt(x.won), x.score)
+	return err
+}
+
+// seatsOf is who in says was at the table, the user first.
+func seatsOf(ctx context.Context, tx *sql.Tx, userID int64, in PlayInput) ([]seat, error) {
+	competitive := in.Outcome == "competitive"
+	var seats []seat
+	if in.Played {
+		seats = append(seats, seat{won: competitive && in.IWon, score: sql.NullInt64{Int64: int64(in.MyScore), Valid: in.MyScore != 0}})
+	}
+	// Winners not listed as players still played.
+	people, err := knownPeople(ctx, tx, userID, slices.Concat(in.People, in.PeopleWon), slices.Concat(in.Others, in.Winners))
+	if err != nil {
+		return nil, err
+	}
+	var winners []int64
+	if competitive {
+		if winners, err = knownPeople(ctx, tx, userID, in.PeopleWon, in.Winners); err != nil {
+			return nil, err
+		}
+	}
+	for _, p := range people {
+		if x := (seat{person: p, won: containsID(winners, p)}); !slices.ContainsFunc(seats, x.same) {
+			seats = append(seats, x)
+		}
+	}
+	return seats, nil
+}
+
+// knownPeople are the user's people with these IDs, and those the names
+// say. Someone merged away since they were picked is who they were merged
+// into; someone in the Trash since still is themselves.
+func knownPeople(ctx context.Context, tx *sql.Tx, userID int64, ids []int64, names []string) ([]int64, error) {
+	known, err := peopleNow(ctx, tx, userID, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]int64, len(known))
+	for i, p := range known {
+		out[i] = p.ID
+	}
+	named, err := resolvePeople(ctx, tx, userID, names)
+	return append(out, named...), err
+}
+
+// PeopleNow are the user's people with these IDs, each once: someone
+// merged away since is who they were merged into.
+func (s *Store) PeopleNow(ctx context.Context, userID int64, ids []int64) ([]PersonRef, error) {
+	return peopleNow(ctx, s.q(ctx), userID, ids)
+}
+
+// mergedAway is SQL saying whether person p is someone else by now: one
+// brought back from the Trash since is themselves again.
+const mergedAway = `(p.merged_into IS NOT NULL AND p.deleted_at IS NOT NULL)`
+
+func peopleNow(ctx context.Context, q querier, userID int64, ids []int64) ([]PersonRef, error) {
+	var out []PersonRef
+	for _, id := range ids {
+		var p PersonRef
+		// Two merged into each other, each brought back in between, end
+		// at one of them.
+		err := q.QueryRowContext(ctx, `WITH RECURSIVE became(id) AS (
+				SELECT ?1 UNION SELECT p.merged_into FROM became b JOIN people p ON p.id = b.id WHERE `+mergedAway+`)
+			SELECT p.id, p.name FROM became b JOIN people p ON p.id = b.id WHERE p.user_id = ?2 ORDER BY `+mergedAway+` LIMIT 1`, id, userID).Scan(&p.ID, &p.Name)
+		if err != nil {
+			return nil, notFound(err)
+		}
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// seatsAt is who a play has at the table, by person, those in the Trash too.
+func seatsAt(ctx context.Context, q querier, play int64) (map[int64]seat, error) {
+	rows, err := queryList(ctx, q, func(r scanner) (seat, error) {
+		var x seat
+		return x, r.Scan(&x.person, &x.name, &x.won, &x.score, &x.trashed)
+	}, `SELECT coalesce(pp.person_id, 0), coalesce(pe.name, ''), pp.is_winner, pp.score, pe.deleted_at IS NOT NULL
+		FROM play_players pp LEFT JOIN people pe ON pe.id = pp.person_id WHERE pp.play_id = ?`, play)
+	out := make(map[int64]seat, len(rows))
+	for _, x := range rows {
+		out[x.person] = x
+	}
+	return out, err
+}
+
+const livePlays = `SELECT pl.id, pl.entry_id, coalesce(pl.date, ''), coalesce(pl.outcome, ''), coalesce(pl.notes, '')
+	FROM plays pl JOIN library_entries e ON e.id = pl.entry_id
+	WHERE e.user_id = ? AND pl.deleted_at IS NULL AND `
+
+// Play is one of the user's live plays, with its players.
+func (s *Store) Play(ctx context.Context, userID, id int64) (Play, error) {
+	plays, err := s.playsBy(ctx, livePlays+`e.deleted_at IS NULL AND pl.id = ?`, userID, id)
+	if err == nil && len(plays) == 0 {
+		err = ErrNotFound
+	}
+	if err != nil {
+		return Play{}, err
+	}
+	return plays[0], nil
+}
+
 // Plays returns a board game's live plays, newest first, with players.
 func (s *Store) Plays(ctx context.Context, userID, entryID int64) ([]Play, error) {
+	return s.playsBy(ctx, livePlays+`pl.entry_id = ? ORDER BY coalesce(pl.date, '') DESC, pl.id DESC`, userID, entryID)
+}
+
+func (s *Store) playsBy(ctx context.Context, query string, args ...any) ([]Play, error) {
 	plays, err := queryList(ctx, s.q(ctx), func(r scanner) (Play, error) {
 		var p Play
 		var date string
 		err := r.Scan(&p.ID, &p.EntryID, &date, &p.Outcome, &p.Notes)
 		p.Date = fuzzy.Date(date)
 		return p, err
-	}, `SELECT pl.id, pl.entry_id, coalesce(pl.date, ''), coalesce(pl.outcome, ''), coalesce(pl.notes, '')
-		FROM plays pl JOIN library_entries e ON e.id = pl.entry_id
-		WHERE pl.entry_id = ? AND e.user_id = ? AND pl.deleted_at IS NULL
-		ORDER BY coalesce(pl.date, '') DESC, pl.id DESC`, entryID, userID)
+	}, query, args...)
 	if err != nil {
 		return nil, err
 	}

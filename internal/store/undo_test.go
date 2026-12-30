@@ -212,8 +212,7 @@ func TestUndoRestoreKeepsWhenTrashed(t *testing.T) {
 // log the entry) but that undo leaves alone, each with why. Every other
 // such table must be in undoTables, so a new one gets a decision.
 var notUndone = map[string]string{
-	"play_players": "written only with a new play, whose undo trashes the play; a people merge, which moves them, isn't undone",
-	"year_ranks":   "the year ranking's own order, changed on its page; not part of an entry's history",
+	"year_ranks": "the year ranking's own order, changed on its page; not part of an entry's history",
 }
 
 func TestUndoCoversEntryTables(t *testing.T) {
@@ -234,7 +233,7 @@ func TestUndoCoversEntryTables(t *testing.T) {
 			t.Errorf("%s is both undone and left (%s)", table, why)
 		case !undone && !left:
 			t.Errorf("%s logs an entry's changes: add it to undoTables, or to notUndone with why", table)
-		case undone && !slices.Contains(entryTables, table) && table != "steam_playtime": // it shows as hours
+		case undone && !slices.Contains(entryTables, table) && table != "steam_playtime" && table != "play_players": // they show as hours, and as the play's
 			t.Errorf("%s is undone but an entry's history doesn't show it (entryTables)", table)
 		}
 	}
