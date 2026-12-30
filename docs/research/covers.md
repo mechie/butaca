@@ -91,11 +91,11 @@ container and heap, counting memory that can't be reclaimed:
 | 8 JPEGs of 30 megapixels, 4.5 MB | 99 MiB, 16 s | 98 MiB, 20 s, 2.5× the CPU | 99 MiB, 16 s |
 | 1 JPEG of 30 megapixels, 16 MB | 106 MiB, 2.5 s | 104 MiB, 3–4 s | 104 MiB, 3 s |
 
-Ordinary covers are what fills the container: small images skip the
-`debug.FreeOSMemory` calls in `load`. SQLite's memory is mapped outside
-Go's heap, so `GOMEMLIMIT` doesn't count it and needs room left for it.
-Nor does it count files in a tmpfs, as the container's `/tmp` is, so
-large uploads go to the data folder.
+Ordinary covers are what fills the container: one under 1600 pixels a side
+that takes 8 MiB or less skips the `debug.FreeOSMemory` calls in `load`.
+SQLite's memory is mapped outside Go's heap, so `GOMEMLIMIT` doesn't count
+it and needs room left for it. Nor does it count files in a tmpfs, as the
+container's `/tmp` is, so large uploads go to the data folder.
 
 Uploads, measured 2026-12-24 on the whole server (about 40 MB idle) with
 a 128 MB limit and no swap. "Before" had no budget, read an export whole
@@ -123,6 +123,16 @@ alone.
   which get a further 4-byte copy. With `jpeg16`, a 1616×2445 progressive
   4:4:4 cover takes 34 MiB instead of 57, and an 1800×2700 one 42 MiB
   instead of 70.
+- **A PNG's and a GIF's header hide some too.** A grey PNG with a
+  transparent colour (a `tRNS` chunk) decodes to 4 bytes a pixel instead of
+  1, or 8 instead of 2 with 16 bits: a 54 KB one of 4800×4800 allocates
+  184 MB. An interlaced GIF is copied to put its rows in order, 2 bytes a
+  pixel.
 - **A WebP's size can be trusted**: the decoder refuses a frame that doesn't
   match the `VP8X` canvas. Its colour model can't: a `VP8X` header says
-  `YCbCr` even over a lossless frame, hence 4 B/px for all of them.
+  `YCbCr` even over a lossless frame. A lossy one takes 1.5 bytes a pixel
+  and a copy of the file, and transparency 1 more, plus a lossless image
+  when it's compressed. A lossless one takes 4 to 7 bytes a pixel, and
+  about 80 KB at most for each of up to 2,600 groups of codes: one of
+  192×200 pixels and 1.2 MB allocates 198 MB. On 400 made by libwebp,
+  `covers.webpBytes` was within 70 KB of what the decoder allocated.

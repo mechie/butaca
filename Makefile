@@ -38,6 +38,9 @@ GOSEC = $(TOOL) gosec -quiet \
 # built tables then show up as false races.
 RACE = -race -gcflags='github.com/ncruces/go-sqlite3-wasm/...=-race=false' \
 	-gcflags='golang.org/x/image/...=-race=false'
+# What those packages allocate small, Go doesn't tell the race detector is
+# new unless this is off, and memory another test had looks like a race.
+RACE_ENV = GOEXPERIMENT=nosizespecializedmalloc
 
 .PHONY: site site-test check lint test vuln secrets e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover jscover fuzz fuzz-targets mutate mutate-targets live dist release
 
@@ -108,7 +111,7 @@ lint:
 	$(ACTIONLINT)
 
 test:
-	$(GOTEST) $(RACE) ./...
+	$(RACE_ENV) $(GOTEST) $(RACE) ./...
 
 vuln:
 	$(GOVULNCHECK) ./...

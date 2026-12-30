@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -54,6 +55,31 @@ func TestLoadReduces(t *testing.T) {
 		if size(d.img) != want {
 			t.Errorf("%d wide loads as %v, want %v", w, size(d.img), want)
 		}
+	}
+}
+
+// Before an image that takes much memory, what the last one left is
+// collected, and after it what decoding it left, even if it's few pixels. Not
+// parallel: other tests collect too.
+func TestLoadCollects(t *testing.T) {
+	forced := func(w, h int) uint32 {
+		body := encodePNG(image.NewRGBA64(image.Rect(0, 0, w, h))) // 8 bytes a pixel
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		if _, err := load(body); err != nil {
+			t.Fatalf("%d×%d: %v", w, h, err)
+		}
+		runtime.ReadMemStats(&after)
+		return after.NumForcedGC - before.NumForcedGC
+	}
+	if n := forced(1024, 1024); n != 0 {
+		t.Errorf("%d collections for one of 8 MB", n)
+	}
+	if n := forced(1024, 1025); n != 2 {
+		t.Errorf("%d collections for a larger one", n)
+	}
+	if n := forced(2*reduceTo, 1); n != 2 {
+		t.Errorf("%d collections for one to reduce", n)
 	}
 }
 
@@ -351,7 +377,7 @@ func TestEXIFAfterXMP(t *testing.T) {
 func TestDecodedBytesShortPNG(t *testing.T) {
 	t.Parallel()
 	cfg := image.Config{ColorModel: color.NRGBAModel, Width: 10, Height: 10}
-	if got := decodedBytes(cfg, "png", make([]byte, 28)); got != 400 {
+	if got, _ := decodedBytes(cfg, "png", make([]byte, 28)); got != 400 {
 		t.Errorf("%d bytes, want 400", got)
 	}
 }

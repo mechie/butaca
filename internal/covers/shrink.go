@@ -34,6 +34,9 @@ const (
 	maxPixels       = 40_000_000
 	maxDecodedBytes = 44 << 20
 	maxSide         = 1 << 15
+	// costly is the memory from which decoding an image starts and ends with
+	// a collection, whatever its size in pixels.
+	costly = 8 << 20
 	// reduceTo is the longest side at which scaling starts; see reduce.
 	reduceTo = 800
 )
@@ -127,11 +130,16 @@ func load(body []byte) (decoded, error) {
 	if d.cfg.Width <= 0 || d.cfg.Height <= 0 || max(d.cfg.Width, d.cfg.Height) > maxSide || int64(d.cfg.Width)*int64(d.cfg.Height) > maxPixels {
 		return d, fmt.Errorf("%w: %d×%d pixels", ErrImage, d.cfg.Width, d.cfg.Height)
 	}
-	if need := decodedBytes(d.cfg, d.format, body); need > maxDecodedBytes {
+	need, err := decodedBytes(d.cfg, d.format, body)
+	if err != nil {
+		return d, fmt.Errorf("%w: %w", ErrImage, err)
+	}
+	if need > maxDecodedBytes {
 		return d, fmt.Errorf("%w: %d×%d %s takes %d MB to decode", ErrImage, d.cfg.Width, d.cfg.Height, d.format, need>>20)
 	}
 	f := max(d.cfg.Width, d.cfg.Height) / reduceTo
-	if f >= 2 {
+	collect := f >= 2 || need > costly
+	if collect {
 		debug.FreeOSMemory() // garbage from the last image goes before this one arrives
 	}
 	var img image.Image
@@ -148,7 +156,9 @@ func load(body []byte) (decoded, error) {
 	}
 	if f >= 2 {
 		img = reduce(img, f)
-		debug.FreeOSMemory() // the scaler's buffer replaces the decoded image instead of adding to it
+	}
+	if collect {
+		debug.FreeOSMemory() // what decoding left goes before the scaler's buffer arrives
 	}
 	d.orientation = 1
 	if d.format == "jpeg" {
@@ -185,19 +195,25 @@ func cut(img image.Image, r image.Rectangle) image.Image {
 }
 
 // decodedBytes estimates the most memory the decoders hold for an image,
-// from its header alone.
-func decodedBytes(cfg image.Config, format string, body []byte) int64 {
+// without decoding it.
+func decodedBytes(cfg image.Config, format string, body []byte) (int64, error) {
 	var perPixel float64
 	switch format {
 	case "jpeg":
 		perPixel = jpegBytesPerPixel(body)
 	case "png":
 		perPixel = 4
+		transparent := pngTransparent(body) // which makes a grey image one in colour
 		switch cfg.ColorModel {
 		case color.GrayModel:
-			perPixel = 1
+			if !transparent {
+				perPixel = 1
+			}
 		case color.Gray16Model:
 			perPixel = 2
+			if transparent {
+				perPixel = 8
+			}
 		case color.RGBA64Model, color.NRGBA64Model:
 			perPixel = 8
 		default:
@@ -209,11 +225,28 @@ func decodedBytes(cfg image.Config, format string, body []byte) int64 {
 			perPixel *= 2
 		}
 	case "gif":
-		perPixel = 1
-	default: // WebP: lossless takes 4, and its header can report lossy's colour model
-		perPixel = 4
+		// An interlaced one's rows are put in order in a copy. Which are isn't
+		// worth looking for: at 2, one of 23 megapixels still fits.
+		perPixel = 2
+	default:
+		return webpBytes(body, image.Pt(cfg.Width, cfg.Height))
 	}
-	return int64(float64(cfg.Width) * float64(cfg.Height) * perPixel)
+	return int64(float64(cfg.Width) * float64(cfg.Height) * perPixel), nil
+}
+
+// pngTransparent reports whether a PNG has a chunk that makes a colour
+// transparent (or some of its palette's), before its pixels as it must be.
+func pngTransparent(png []byte) bool {
+	for rest := png[min(8, len(png)):]; len(rest) >= 8; {
+		switch string(rest[4:8]) {
+		case "tRNS":
+			return true
+		case "IDAT":
+			return false
+		}
+		rest = rest[min(12+int(binary.BigEndian.Uint32(rest)), len(rest)):] // its length, name, data and checksum
+	}
+	return false
 }
 
 // jpegBytesPerPixel works out what jpeg16 needs for a JPEG, which
