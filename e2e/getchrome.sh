@@ -14,8 +14,8 @@
 # linux64), set version, and set sha256 to `sha256sum` of that zip.
 set -eu
 
-version=159.0.8154.59
-sha256=175781202ddace36fc99c5f7ea3d610bb43a6e0bebe318ac61fd4480b0d3f693
+version=159.0.8154.112
+sha256=698e182d4e1144476a76e1453057a7cd8b4a5532270ff8813942df620b02a802
 
 dir="${XDG_CACHE_HOME:-$HOME/.cache}/butaca-e2e"
 launcher="$dir/shell-$version/chrome"
