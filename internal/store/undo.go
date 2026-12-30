@@ -144,6 +144,7 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 		}
 		args = append(args, rowID)
 		var ok bool
+		// #nosec G202 -- see t
 		err := tx.QueryRowContext(ctx, `SELECT `+strings.Join(conds, " AND ")+` FROM `+t+` WHERE rowid = ?`, args...).Scan(&ok)
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
@@ -232,6 +233,7 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 		keys := linkKeys(before.String, cols)
 		held := linkKeys(before.String, linkID(c.Table, cols))
 		var n int
+		// #nosec G202 -- see t
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM `+t+` WHERE `+held.where, held.args...).Scan(&n); err != nil {
 			return err
 		}
