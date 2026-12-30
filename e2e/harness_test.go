@@ -662,7 +662,7 @@ func (s *session) finish() {
 	if png, err := chromedp.Run(ctx, chromedp.FullScreenshot(90)); err == nil {
 		os.WriteFile(filepath.Join(dir, "screenshot.png"), png, 0o644)
 	}
-	if html, err := chromedp.Run(ctx, chromedp.OuterHTML(chromedp.CSS("html"))); err == nil {
+	if html, err := chromedp.Run(ctx, chromedp.Evaluate[string](pageHTML)); err == nil {
 		os.WriteFile(filepath.Join(dir, "page.html"), []byte(html), 0o644)
 	}
 	loc, _ := chromedp.Run(ctx, chromedp.Location())
@@ -921,10 +921,15 @@ func (s *session) entryID() string {
 // Same pattern as internal/web's tests: a message ID rendered as "[id]".
 var missingMessage = regexp.MustCompile(`\[[a-z_]+\.[a-z0-9_.%]*\]`)
 
+// pageHTML reads the page as it is now. A selector finds an element first
+// and reads it after, and fails when Chrome renumbers a page's elements in
+// between, as it can just after a page that reloads by itself.
+const pageHTML = `document.documentElement.outerHTML`
+
 // checkPage fails on untranslated messages.
 func (s *session) checkPage() {
 	s.t.Helper()
-	html := step(s, "page HTML", chromedp.OuterHTML(chromedp.CSS("html")))
+	html := step(s, "page HTML", chromedp.Evaluate[string](pageHTML))
 	if m := missingMessage.FindAllString(html, -1); m != nil {
 		s.t.Errorf("%s: untranslated messages %v", s.path(), m)
 	}
