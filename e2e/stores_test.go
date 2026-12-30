@@ -127,3 +127,26 @@ func TestToastThatStays(t *testing.T) {
 		t.Error("it's on the next page too")
 	}
 }
+
+// A title of one word wider than the toast breaks, so Undo stays beside
+// it and in reach.
+func TestToastKeepsUndo(t *testing.T) {
+	s := start(t)
+	s.emulate(tourSetup{name: "narrow", width: 280, height: 653, mobile: true})
+	const title = "Rindfleischetikettierungsueberwachungsaufgabenuebertragungsgesetz"
+	s.addByHand("movie", title, "start", "")
+	s.tapToLoad(saveForm)
+	s.tap(topDone)
+	s.tapToLoad(`[role=dialog] button[name=score][value="6"]`)
+	s.wantContains("[data-hook=toast]", title)
+	if out := step(s, "Undo's place", chromedp.Evaluate[string](`(() => {
+		const box = e => e.getBoundingClientRect(), t = box(document.querySelector("[data-hook=toast]")), u = box(document.querySelector("[data-hook=toast] button"));
+		return t.left >= 0 && t.right <= innerWidth && u.left >= t.left && u.right <= t.right && u.height < 60 ? "" : JSON.stringify([innerWidth, t, u]);
+	})()`)); out != "" {
+		t.Errorf("Undo isn't in view: %s", out)
+	}
+	s.tapToLoad("[data-hook=toast] button")
+	if s.count(topDone) != 1 {
+		t.Error("Undo didn't take the finish back")
+	}
+}
