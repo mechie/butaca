@@ -192,16 +192,19 @@ func checkNesting(t *testing.T, path string, w *httptest.ResponseRecorder) {
 
 var (
 	tagRE = regexp.MustCompile(`<(/?)([a-z][a-z0-9]*)[^>]*>`)
+	// What holds text that can look like tags.
+	rawText = regexp.MustCompile(`(?s)<!--.*?-->|<script\b.*?</script>|<style\b.*?</style>|<textarea\b.*?</textarea>|<title\b.*?</title>`)
+	heading = regexp.MustCompile(`^h[1-6]$`)
 	// What takes no blocks, and the blocks.
 	inlineOnly = regexp.MustCompile(`^(span|p|h[1-6]|button|label|summary|legend|strong|em|small|b|i|abbr|time)$`)
-	blocks     = regexp.MustCompile(`^(address|article|aside|blockquote|details|dialog|div|dl|fieldset|figure|footer|form|header|hr|main|nav|ol|p|pre|section|table|ul)$`)
+	blocks     = regexp.MustCompile(`^(address|article|aside|blockquote|details|dialog|div|dl|fieldset|figure|footer|form|h[1-6]|header|hgroup|hr|main|menu|nav|ol|p|pre|search|section|table|ul)$`)
 )
 
 // misnested returns each kind of block found inside an element that takes
-// none, as "form in span".
+// none, as "form in span". A <summary> and a <legend> may hold a heading.
 func misnested(body string) []string {
 	var open, out []string // open: what is, that takes no blocks
-	for _, m := range tagRE.FindAllStringSubmatch(body, -1) {
+	for _, m := range tagRE.FindAllStringSubmatch(rawText.ReplaceAllString(body, ""), -1) {
 		tag := m[2]
 		if m[1] != "" {
 			if n := len(open); n > 0 && open[n-1] == tag {
@@ -210,7 +213,9 @@ func misnested(body string) []string {
 			continue
 		}
 		if len(open) > 0 && blocks.MatchString(tag) {
-			if s := tag + " in " + open[len(open)-1]; !slices.Contains(out, s) {
+			in := open[len(open)-1]
+			titled := heading.MatchString(tag) && (in == "summary" || in == "legend")
+			if s := tag + " in " + in; !titled && !slices.Contains(out, s) {
 				out = append(out, s)
 			}
 		}
@@ -223,10 +228,13 @@ func misnested(body string) []string {
 
 func TestMisnested(t *testing.T) {
 	for body, want := range map[string][]string{
-		`<div><span><b>1</b></span><form><p>a</p></form></div>`:                      nil,
-		`<span>a <form></form></span><p>b</p>`:                                       {"form in span"},
-		`<p>a</p><span class="x"><a><details></details><form></form></a></span><hr>`: {"details in span", "form in span"},
-		`<button><i></i><div></div></button>`:                                        {"div in button"},
+		`<div><span><b>1</b></span><form><p>a</p></form></div>`:                                                                            nil,
+		`<span>a <form></form></span><p>b</p>`:                                                                                             {"form in span"},
+		`<p>a</p><span class="x"><a><details></details><form></form></a></span><hr>`:                                                       {"details in span", "form in span"},
+		`<button><i></i><div></div></button>`:                                                                                              {"div in button"},
+		`<span><h2>a</h2></span><summary><b><h3>c</h3></b></summary>`:                                                                      {"h2 in span", "h3 in b"},
+		`<summary><h2>a</h2></summary><legend><h3>b</h3></legend>`:                                                                         nil,
+		"<script>const a = `<span>`;\n</script><!-- <b> --><textarea><i></textarea><style>/* <p> */</style><title><em></title><pre></pre>": nil,
 	} {
 		if got := misnested(body); !slices.Equal(got, want) {
 			t.Errorf("%s: %v, want %v", body, got, want)
