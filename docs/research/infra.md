@@ -32,6 +32,10 @@ the client sent**. Not set for traffic from tagged devices or Funnel; set
 for users a device has been shared with. Non-ASCII values may be RFC 2047
 encoded (the app decodes them).
 
+In front of a Unix socket, Serve sends `Host: localhost`; the address the
+browser used is in `X-Forwarded-Host` and `X-Forwarded-Proto`, which it
+sets itself (`ipn/ipnlocal/serve.go`, v1.106.6).
+
 How the app uses them: [security.md](../security.md).
 
 ## Docker Desktop and SQLite

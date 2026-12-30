@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -56,13 +57,14 @@ func sha256URL(v string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-// ownOrigin is this server's address as the browser has it.
+// ownOrigin is this server's address as the browser has it. Tailscale Serve
+// asks a socket for "localhost", and says the real host beside it.
 func ownOrigin(r *http.Request) string {
 	scheme := "http"
 	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
 		scheme = "https"
 	}
-	return scheme + "://" + r.Host
+	return scheme + "://" + cmp.Or(r.Header.Get("X-Forwarded-Host"), r.Host)
 }
 
 // signIn is the store's sign-in, or nil.

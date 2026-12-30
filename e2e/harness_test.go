@@ -309,8 +309,10 @@ func (a *app) proxy(t *testing.T, login, name string, held *holds) string {
 	t.Helper()
 	target := &url.URL{Scheme: "http", Host: "app"}
 	rp := &httputil.ReverseProxy{Transport: a.transport, Rewrite: func(r *httputil.ProxyRequest) {
+		// As Tailscale Serve does in front of a socket.
 		r.SetURL(target)
-		r.Out.Host = r.In.Host
+		r.Out.Host = "localhost"
+		r.SetXForwarded()
 		r.Out.Header.Set("Tailscale-User-Login", login)
 		r.Out.Header.Set("Tailscale-User-Name", name)
 		// The tests read English text, whatever the machine's locale.
