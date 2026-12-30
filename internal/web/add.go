@@ -109,6 +109,9 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	// Share mode (see share.go): keep the link and ask who recommended it.
 	if shared != "" {
 		form.Set("shared", shared)
+		for _, k := range []string{"people", "free_text", "note"} {
+			form.Set(k, q.Get(k)) // filled in already, when saving the share failed
+		}
 		names, err := s.store.PeopleChoices(r.Context(), userID(r))
 		if err != nil {
 			s.fail(w, r, err)

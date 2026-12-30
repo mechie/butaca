@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"html"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -196,11 +197,19 @@ func TestShareRecognized(t *testing.T) {
 		}
 	}
 	w := alexC.req(http.MethodPost, "/share", form("source", "tmdb", "type", "movie", "id", "999",
-		"title", "Northbound", "shared", "https://www.themoviedb.org/movie/999"))
+		"title", "Northbound", "shared", "https://www.themoviedb.org/movie/999",
+		"person", "Sam", "person", "Jo", "people", "Kit", "free_text", "podcast", "note", "at dinner"))
 	if w.Code != http.StatusBadGateway {
 		t.Errorf("missing work: %d", w.Code)
 	}
-	contains(t, "missing work", w.Body.String(), `<a href="/add?q=Northbound&amp;shared=https%3A%2F%2Fwww.themoviedb.org%2Fmovie%2F999&amp;type=movie">`)
+	// Back leads to Add with all that was filled in.
+	back := regexp.MustCompile(`<p><a href="([^"]*)"`).FindStringSubmatch(w.Body.String())
+	if back == nil {
+		t.Fatal("missing work: no way on")
+	}
+	contains(t, "adding it by hand", alexC.get(html.UnescapeString(back[1])), `name="title" value="Northbound"`,
+		`name="shared" value="https://www.themoviedb.org/movie/999"`, `name="people" list="people" data-people="recommended" value="Sam, Jo, Kit"`,
+		`name="free_text" value="podcast"`, `name="note" value="at dinner"`)
 }
 
 func TestShareUnrecognized(t *testing.T) {
