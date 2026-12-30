@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"testing"
 
@@ -73,13 +74,19 @@ func TestOddPasses(t *testing.T) {
 		t.Errorf("count %+v, want 6", n)
 	}
 	var ids []int64
+	wrong := map[int64][2]bool{}
 	for _, p := range got {
 		ids = append(ids, p.PassID)
+		wrong[p.PassID] = [2]bool{p.StartedWrong, p.FinishedWrong}
 	}
 	// By title (Ahead, Early Reader, Next Year, Two Seasons), then pass.
 	want := []int64{tomorrow, nextYear, byDay, byMonth, yearPass, seasonPass}
 	if !slices.Equal(ids, want) {
 		t.Errorf("passes %v, want %v", ids, want)
+	}
+	started, finished := [2]bool{true, false}, [2]bool{false, true}
+	if want := map[int64][2]bool{tomorrow: finished, nextYear: started, byDay: started, byMonth: finished, yearPass: started, seasonPass: started}; !maps.Equal(wrong, want) {
+		t.Errorf("wrong dates (started, finished) by pass %v, want %v", wrong, want)
 	}
 	for _, p := range got {
 		switch p.PassID {
@@ -120,13 +127,31 @@ func TestOddPasses(t *testing.T) {
 	if _, n, err := s.OddPasses(ctx, u, today, false, Window{Limit: 10}); err != nil || n.Open != 7 {
 		t.Errorf("once decided: %+v, %v", n, err)
 	}
+	// Both dates of a pass can be wrong, whether it's still to come or
+	// was over before the release; one already here isn't, though it's
+	// also before a release.
+	both := pass(other, add(other, "Both", "2020"), PassInput{Started: "2018", Finished: "2019-02"})
+	ahead := pass(other, add(other, "Both Ahead", "2020"), PassInput{Started: "2026-06-16", Finished: "2026-07"})
+	mixed := pass(other, add(other, "Mixed", "2020"), PassInput{Started: "2019", Finished: "2027"})
+	odd, _, err := s.OddPasses(ctx, other, today, false, Window{Limit: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []struct {
+		pass              int64
+		started, finished bool
+	}{{both, true, true}, {ahead, true, true}, {mixed, false, true}} {
+		if p := odd[i]; p.PassID != want.pass || p.StartedWrong != want.started || p.FinishedWrong != want.finished {
+			t.Errorf("wrong dates of %+v, want %+v", p, want)
+		}
+	}
 	// None: no list.
 	none, n, err := s.OddPasses(ctx, user(t, s, "none@example.com"), today, false, Window{Limit: 10})
 	if err != nil || n != (HealthCount{}) || none != nil {
 		t.Errorf("a user with none: %v, %d, %v", none, n, err)
 	}
 	theirs, n, err := s.OddPasses(ctx, other, today, false, Window{Limit: 10})
-	if err != nil || n.Open != 1 || len(theirs) != 1 || theirs[0].Title != "Theirs" {
+	if err != nil || n.Open != 4 || len(theirs) != 4 || theirs[3].Title != "Theirs" {
 		t.Errorf("another user: %v, %d, %v", theirs, n, err)
 	}
 }

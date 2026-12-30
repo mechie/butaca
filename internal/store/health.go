@@ -78,7 +78,9 @@ type OddPass struct {
 	Started, Finished fuzzy.Date
 	Release           fuzzy.Date // the work's or season's, when the pass is before it
 	Future            bool       // a date is after today
-	fingerprint       string
+	// Which of the two is wrong: after today, or in a year before Release.
+	StartedWrong, FinishedWrong bool
+	fingerprint                 string
 }
 
 // oddSQL is the query naming the user's (?1) odd passes on today (?2),
@@ -87,6 +89,10 @@ type OddPass struct {
 func oddSQL(ctx context.Context, where string) string {
 	// first is the pass's earliest date: its start, else its finish.
 	const first = `coalesce(nullif(started, ''), nullif(finished, ''))`
+	wrong := func(date string) string {
+		return date + ` <> '' AND CASE WHEN future THEN ` + date + ` > substr(?2, 1, length(` + date + `))
+			ELSE substr(` + date + `, 1, 4) < substr(released, 1, 4) END AS ` + date + `_wrong`
+	}
 	return `WITH dated AS (
 		SELECT p.id, e.id AS entry_id, w.type, ` + shownTitle(ctx, "w") + ` AS title, coalesce(w.cover_path, '') AS cover,
 			coalesce(sw.sort_index, 0) AS season, coalesce(p.started, '') AS started, coalesce(p.finished, '') AS finished,
@@ -97,7 +103,7 @@ func oddSQL(ctx context.Context, where string) string {
 		JOIN passes p ON p.entry_id = e.id AND p.deleted_at IS NULL
 		LEFT JOIN works sw ON sw.id = p.season_work_id
 		WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND NOT ` + openMatch + ` AND ` + where + `),
-	found AS (SELECT *, CASE WHEN future THEN json_array('future', started, finished)
+	found AS (SELECT *, ` + wrong("started") + `, ` + wrong("finished") + `, CASE WHEN future THEN json_array('future', started, finished)
 			ELSE json_array(substr(` + first + `, 1, 4), substr(released, 1, 4)) END AS fingerprint
 		FROM dated WHERE future OR released <> '' AND substr(` + first + `, 1, 4) < substr(released, 1, 4)),
 	odd AS (SELECT *, EXISTS (SELECT 1 FROM health_dismissals hd WHERE hd.user_id = ?1 AND hd.problem = 'dates'
@@ -109,7 +115,7 @@ func scanOddPass(r scanner) (OddPass, error) {
 	var started, finished, release string
 	var dismissed bool
 	err := r.Scan(&p.PassID, &p.EntryID, &p.Type, &p.Title, &p.Cover, &p.Season, &started, &finished, &release, &p.Future,
-		&p.fingerprint, &dismissed)
+		&p.StartedWrong, &p.FinishedWrong, &p.fingerprint, &dismissed)
 	p.Started, p.Finished = fuzzy.Date(started), fuzzy.Date(finished)
 	if !p.Future {
 		p.Release = fuzzy.Date(release)

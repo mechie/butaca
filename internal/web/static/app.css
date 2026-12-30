@@ -981,11 +981,12 @@ svg.art { display: block; max-width: 100%; height: auto; }
 .row :is(button, .button, a:not(.title), input, select, summary, .handle),
 .card :is(button, .button, a:not(.title), input, select, summary, .handle) { position: relative; z-index: 1; }
 /* Links alone in a paragraph or list item ("Back", "View on …",
-   Settings' lists), and an item's "Also on" links: the pad reaches past
-   the text, not over other links. */
-main :is(p, li) > a:only-child, .rate-card h2 a, .results .meta a, .item .genres a,
+   Settings' lists), the other of two alike on Library health, and an
+   item's "Also on" links: the pad reaches past the text, not over other
+   links. */
+main :is(p, li) > a:only-child, .rate-card h2 a, .results .meta a, ul.health .meta > a, .item .genres a,
 .bar-head a, .tag a, .lead a, button.small, .button.small { position: relative; }
-main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .results .meta a::before, .item .genres a::before, .bar-head a::before, .tag a::before, .lead a::before, button.small::before, .button.small::before {
+main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .results .meta a::before, ul.health .meta > a::before, .item .genres a::before, .bar-head a::before, .tag a::before, .lead a::before, button.small::before, .button.small::before {
   content: ""; position: absolute;
   top: min(0px, calc((100% - var(--tap)) / 2)); bottom: min(0px, calc((100% - var(--tap)) / 2));
   left: min(0px, calc((100% - var(--tap)) / 2)); right: min(0px, calc((100% - var(--tap)) / 2));
@@ -1061,6 +1062,8 @@ main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .results .meta 
 h1 .medal { width: 25px; height: 27px; margin-left: 7px; vertical-align: -5px; }
 ol.backlog :is(.row-main, .titled) > .title { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: break-word; }
 .row-main > .meta, .row > .meta { margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* On Library health it says what's wrong: none of that is cut off. */
+ul.health .row-main > .meta { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 .thumb {
   display: block; width: var(--thumb-row); height: auto; aspect-ratio: 2 / 3; flex: none;
   border-radius: var(--r-xs); background: var(--surface); object-fit: cover;
