@@ -479,7 +479,7 @@ func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var err error
-	if b := r.PostFormValue("before"); b != "" {
+	if b := r.PostFormValue("before"); b != "" { // which parses r.PostForm too
 		// A drag and drop (app.js): above that entry.
 		before, ok := s.IDs.Decode(b)
 		if !ok {
@@ -497,13 +497,10 @@ func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
 		}
 		err = s.store.PlaceBacklogAfter(r.Context(), userID(r), id, after)
 	} else {
-		// Up and down step over the rows the page shows: one type's, or all.
-		typ := r.PostFormValue("type")
-		if !slices.Contains(store.WorkTypes, typ) {
-			typ = ""
-		}
+		// Up and down step over the rows the page shows (its filters).
+		f := s.backlogFilter(r, r.PostForm)
 		err = s.withUndo(w, r, id, "toast.moved", func(ctx context.Context) error {
-			return s.store.MoveBacklog(ctx, userID(r), id, typ, r.PostFormValue("move"))
+			return s.store.MoveBacklog(ctx, userID(r), id, f, r.PostFormValue("move"))
 		})
 	}
 	if err != nil {

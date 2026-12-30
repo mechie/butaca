@@ -1,0 +1,30 @@
+{{define "heading"}}<div class="heading"><a class="back" href="{{.Data.Back}}">{{icon "back"}}<span>{{t "backlog.title"}}</span></a></div>{{end}}
+
+{{define "content"}}
+{{$d := .Data}}{{$r := $d.Pick}}
+{{if $d.Of}}
+<form method="get" action="/backlog/surprise" class="surprise" data-swap="surprise-pick surprise-start">
+  {{with $d.Filter.Type}}<input type="hidden" name="type" value="{{.}}">{{end}}
+  {{with $d.Filter.Fits}}<input type="hidden" name="fits" value="{{.}}">{{end}}
+  <input type="hidden" name="seed" value="{{$d.Seed}}">
+  <div id="surprise-pick" class="pick-card" data-say="{{$r.Title}}">
+    <input type="hidden" name="n" value="{{$d.Next}}" autocomplete="off">
+    <a class="art" href="/entries/{{pid $r.EntryID}}" tabindex="-1" aria-hidden="true">{{template "poster" $r}}</a>
+    <div>
+      <h1 id="surprise-title"><a href="/entries/{{pid $r.EntryID}}" data-hook="title">{{$r.Title}}</a></h1>
+      <p class="meta">{{typ $r.Type}}{{with $r.ReleaseYear}} · {{.}}{{end}}{{with sitting $r}} · {{.}}{{end}}</p>
+      {{with $r.Recommenders}}<p class="meta">{{t "library.chip_recommended" .}}</p>{{end}}
+      {{with $d.Description}}<p class="blurb">{{.}}</p>{{end}}
+    </div>
+  </div>
+  {{/* The button stays as the rest is redrawn, and keeps the focus. */}}
+  <div class="pick-foot">
+    <a id="surprise-start" class="button primary" href="/entries/{{pid $r.EntryID}}/start">{{t "action.start"}}</a>
+    {{if gt $d.Of 1}}<button data-hook="another">{{icon "shuffle"}}{{t "surprise.another"}}</button>{{end}}
+  </div>
+</form>
+{{else}}
+<h1 id="surprise-title" class="sr">{{t "surprise.title"}}</h1>
+{{template "empty" dict "Art" "no_results" "Text" (t "surprise.none")}}
+{{end}}
+{{end}}

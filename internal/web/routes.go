@@ -85,6 +85,7 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("POST /year/{year}/rank/{type}/{id}/remove", s.rankingRemove)
 	mux.HandleFunc("POST /year/{year}/rank/{type}/{id}/move", s.rankingMove)
 	mux.HandleFunc("GET /backlog", s.backlog)
+	mux.HandleFunc("GET /backlog/surprise", s.backlogSurprise)
 	mux.HandleFunc("GET /stats", s.statsYear)
 	mux.HandleFunc("GET /stats/all", s.statsAll)
 	mux.HandleFunc("GET /stats/{year}", s.statsYear)

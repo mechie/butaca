@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -377,6 +378,35 @@ func TestBacklog(t *testing.T) {
 		t.Errorf("backlog under 90 minutes: %q", got)
 	}
 	call(t, l, "backlog", `{"max_minutes":-5}`, true)
+
+	// As the app's Fits tonight: a show fits by its usual episode (Paper
+	// Moons' 175 minutes are 4 episodes), a film whole.
+	const both = `UPDATE library_entries SET in_backlog = 1, backlog_rank = 'z' || id WHERE id IN (6, 9)`
+	_, d = seededWith(t, both)
+	l = library(t, d, "alex@example.com")
+	for _, c := range []struct {
+		max  string
+		want []string
+	}{{"132", []string{"44", "132"}}, {"131", []string{"44"}}, {"44", []string{"44"}}, {"43", nil}} {
+		var got []string
+		for _, line := range strings.Split(call(t, l, "backlog", `{"max_minutes":`+c.max+`}`, false), "\n") {
+			if f := strings.Split(line, "\t"); len(f) == 10 && f[0] != "#" {
+				got = append(got, f[8])
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("what fits in %s minutes takes %v, want %v", c.max, got, c.want)
+		}
+	}
+	// What isn't out yet doesn't fit, but is listed without a limit.
+	_, d = seededWith(t, both+`; UPDATE works SET release_date = date('now', '+2 days') WHERE title = 'Northbound'`)
+	l = library(t, d, "alex@example.com")
+	if got := call(t, l, "backlog", `{"max_minutes":132}`, false); strings.Contains(got, "Northbound") || !strings.Contains(got, "Paper Moons") {
+		t.Errorf("fits with a film to come: %s", got)
+	}
+	if got := call(t, l, "backlog", `{}`, false); !strings.Contains(got, "Northbound") {
+		t.Errorf("the backlog lacks a film to come: %s", got)
+	}
 }
 
 // The task tools never show another user's rows: Robin shares works and a

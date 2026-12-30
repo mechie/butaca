@@ -676,6 +676,18 @@ var ca = map[string]string{
 	"backlog.rec_by":   "recomanat per %s",
 	"backlog.actions":  "Més opcions per a %s",
 
+	"fits.tonight":            "Per a aquesta nit",
+	"fits.any":                "Qualsevol durada",
+	"fits.in":                 "Fins a %s",
+	"fits.episode":            "%s per ep.",
+	"fits.unknown_more.one":   "N'hi ha %d més sense durada coneguda.",
+	"fits.unknown_more.other": "N'hi ha %d més sense durada coneguda.",
+	"fits.none":               "No hi cap res.",
+	"surprise.me":             "Sorprèn-me",
+	"surprise.title":          "Sorprèn-me",
+	"surprise.another":        "Un altre",
+	"surprise.none":           "Aquí encara no hi ha res per començar.",
+
 	"people.title":                  "Persones",
 	"people.empty":                  "Encara no hi ha ningú.",
 	"people.search":                 "Cerca persones",

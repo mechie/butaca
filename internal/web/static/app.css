@@ -488,6 +488,32 @@ summary.tool .count { min-width: 20px; height: 20px; font-size: 0.6875rem; backg
 }
 .sort-menu nav a { display: flex; align-items: center; min-height: var(--tap); padding: 0 10px; border-radius: 8px; color: var(--fg); text-decoration: none; }
 .sort-menu nav a[aria-current] { font-weight: 700; background: var(--surface); }
+/* The backlog's: what fits tonight, with a link beside it that looks like
+   the menu's button. */
+/* As far from the list as the type tabs are from the tools. */
+.backlog-tools { margin-bottom: var(--s-4); }
+.fits-menu[open] > nav { right: auto; left: 0; }
+a.button.tool { position: relative; gap: var(--s-2); min-height: 36px; height: 36px; padding: 0 14px; border-color: var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--fg); font-size: 0.875rem; font-weight: 600; }
+a.button.tool::after { content: ""; position: absolute; inset: -4px 0; }
+a.button.tool svg.icon { width: 16px; height: 16px; }
+@media (max-width: 340px) { .backlog-tools :is(summary.tool, a.button.tool) { gap: 6px; padding: 0 9px; } }
+.unknown { margin: var(--s-5) 0; text-align: center; font-size: 0.875rem; }
+/* Surprise me: the title picked, over Start and another. In a sheet the
+   title is level with the close button and clear of it. */
+.sheet .surprise { margin-top: var(--s-1); }
+.pick-card { display: flex; gap: var(--s-4); align-items: flex-start; }
+.pick-card .art { flex: none; text-decoration: none; width: 128px; aspect-ratio: 2 / 3; border-radius: var(--r-md); overflow: hidden; box-shadow: var(--shadow-2); }
+.pick-card .art > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pick-card > div { min-width: 0; }
+/* A long title is cut, so the buttons stay in sight on a small phone. */
+.pick-card h1 { position: relative; margin: 0 0 var(--s-1); }
+.sheet .pick-card h1 { padding-right: var(--tap); }
+.pick-card h1 a { color: inherit; text-decoration: none; display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.pick-card h1 a::after { content: ""; position: absolute; inset: -9px 0; }
+.pick-card .meta { margin: 0 0 2px; }
+.pick-card .blurb { margin: var(--s-3) 0 0; font-size: 0.875rem; display: -webkit-box; -webkit-line-clamp: 5; line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.pick-foot { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--s-2); margin-top: var(--s-5); }
+.pick-foot > * { min-height: 48px; padding-inline: var(--s-2); white-space: nowrap; }
 /* A details that JS-less opens as a sheet: the summary's ::before is
    the scrim (a tap closes it, as More's), the panel rises from the bottom. */
 .sheet-menu > .panel { display: none; outline: none; }
@@ -1881,6 +1907,7 @@ a.notice.not-this { margin-top: var(--s-6); }
   .sheet:has(.picker) { height: 85dvh; }
   .sheet .picker-foot { padding-bottom: var(--s-4); border-radius: 0 0 var(--r-sheet) var(--r-sheet); }
   .sheet .grab, .sheet-menu .grab { display: none; }
+  .sheet .surprise { margin-top: var(--s-3); }
   .sheet-body, .panel-foot { padding-bottom: var(--s-4); }
   /* More covers to a row. */
   .posters, .covers { grid-template-columns: repeat(6, minmax(0, 1fr)); }

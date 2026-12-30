@@ -488,7 +488,7 @@ func TestUndoRefusedByRowAndPass(t *testing.T) {
 				return 0, l.SetBacklog(ctx, l.user, l.game, true)
 			},
 			func(ctx context.Context, l library, _ int64) error {
-				return errors.Join(l.MoveBacklog(ctx, l.user, l.game, "", MoveTop), l.MoveBacklog(ctx, l.user, l.game, "", MoveBottom))
+				return errors.Join(l.MoveBacklog(ctx, l.user, l.game, BacklogFilter{}, MoveTop), l.MoveBacklog(ctx, l.user, l.game, BacklogFilter{}, MoveBottom))
 			}, false},
 		{"its work's title, which the action changed too",
 			func(ctx context.Context, l library) (int64, error) { return 0, retitle(ctx, l, "Orbit Gardner") },

@@ -473,18 +473,23 @@ func (s *Store) HomeTypes(ctx context.Context, userID int64) ([]string, error) {
 	return types, err
 }
 
-// Backlog returns the backlog in priority order, optionally of one type,
-// the rows in w (all of them for the zero Window).
-func (s *Store) Backlog(ctx context.Context, userID int64, typ string, w Window) ([]Row, error) {
-	q := `SELECT ` + rowColumns(ctx) + ` FROM v_library l WHERE l.user_id = ? AND l.in_backlog = 1`
-	args := []any{userID}
-	if typ != "" {
-		q += ` AND l.type = ?`
-		args = append(args, typ)
-	}
+// Backlog returns the backlog entries matching f in priority order, the
+// rows in w (all of them for the zero Window).
+func (s *Store) Backlog(ctx context.Context, userID int64, f BacklogFilter, w Window) ([]BacklogRow, error) {
+	cond, args := f.where()
 	limit, wargs := w.sql()
-	q += ` ORDER BY l.backlog_rank, l.entry_id` + limit
-	return queryList(ctx, s.q(ctx), scanRow, q, append(args, wargs...)...)
+	return s.backlogRows(ctx, userID, cond+` ORDER BY l.backlog_rank, l.entry_id`+limit, append(args, wargs...)...)
+}
+
+// backlogRows are the backlog's rows (v_library l, works w) under cond.
+func (s *Store) backlogRows(ctx context.Context, userID int64, cond string, args ...any) ([]BacklogRow, error) {
+	return queryList(ctx, s.q(ctx), func(r scanner) (BacklogRow, error) {
+		var x BacklogRow
+		var err error
+		x.Row, err = scanRow(scanTail{r, []any{&x.Sitting}})
+		return x, err
+	}, `SELECT `+rowColumns(ctx)+`, coalesce(`+SittingSQL("w")+`, 0) FROM v_library l JOIN works w ON w.id = l.work_id
+		WHERE l.user_id = ? AND l.in_backlog = 1 AND `+cond, append([]any{userID}, args...)...)
 }
 
 // YearBest returns, for each type, the best of what the user consumed in

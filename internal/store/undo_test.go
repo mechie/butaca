@@ -263,7 +263,9 @@ func TestUndoBacklogMoveThatRenumbered(t *testing.T) {
 	for _, title := range []string{"Northbound", "Paper Boats", "Harbor Days", "Starfall"} {
 		ids = append(ids, must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: title, Backlog: true})))
 	}
-	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", Window{Limit: 10}))) }
+	order := func() []string {
+		return backlogTitles(must[[]BacklogRow](t)(s.Backlog(ctx, u, BacklogFilter{}, Window{Limit: 10})))
+	}
 	keys := func() []string {
 		return must[[]string](t)(queryList(ctx, s.DB, scanOne[string], `SELECT backlog_rank FROM library_entries ORDER BY id`))
 	}
@@ -274,9 +276,9 @@ func TestUndoBacklogMoveThatRenumbered(t *testing.T) {
 	moved := ids[3]
 	from := must[int64](t)(s.LastChange(ctx, u, moved)) + 1
 	// Another entry's move (its own toast), then the one that renumbers.
-	check(t, s.MoveBacklog(ctx, u, ids[1], "", MoveBottom))
+	check(t, s.MoveBacklog(ctx, u, ids[1], BacklogFilter{}, MoveBottom))
 	want, wantKeys := order(), keys()
-	check(t, s.MoveBacklog(ctx, u, moved, "", MoveUp))
+	check(t, s.MoveBacklog(ctx, u, moved, BacklogFilter{}, MoveUp))
 	to := must[int64](t)(s.LastChange(ctx, u, moved))
 	if got := keys(); slices.Equal(got, wantKeys) || got[0] == "m" {
 		t.Fatalf("the move didn't renumber: %v", got)
@@ -302,13 +304,15 @@ func TestUndoBacklogMoveAfterAnother(t *testing.T) {
 	for _, title := range []string{"Moss Garden", "Tin Harbor", "Quiet Orbit"} {
 		ids = append(ids, must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: title, Backlog: true})))
 	}
-	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "game", Window{Limit: 10}))) }
+	order := func() []string {
+		return backlogTitles(must[[]BacklogRow](t)(s.Backlog(ctx, u, BacklogFilter{Type: "game"}, Window{Limit: 10})))
+	}
 	b, c := ids[1], ids[2]
-	check(t, s.MoveBacklog(ctx, u, c, "game", MoveTop))
+	check(t, s.MoveBacklog(ctx, u, c, BacklogFilter{Type: "game"}, MoveTop))
 	from := must[int64](t)(s.LastChange(ctx, u, c)) + 1
-	check(t, s.MoveBacklog(ctx, u, b, "game", MoveUp))
+	check(t, s.MoveBacklog(ctx, u, b, BacklogFilter{Type: "game"}, MoveUp))
 	want := order()
-	check(t, s.MoveBacklog(ctx, u, c, "game", MoveDown))
+	check(t, s.MoveBacklog(ctx, u, c, BacklogFilter{Type: "game"}, MoveDown))
 	to := must[int64](t)(s.LastChange(ctx, u, c))
 
 	check(t, s.UndoChanges(ctx, u, c, from, to))
@@ -329,15 +333,17 @@ func TestUndoBacklogRenumberingAfterAnotherMove(t *testing.T) {
 		ids = append(ids, must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: title, Backlog: true})))
 	}
 	check(t, exec(s, `UPDATE library_entries SET backlog_rank = 'U'`))
-	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", Window{Limit: 10}))) }
+	order := func() []string {
+		return backlogTitles(must[[]BacklogRow](t)(s.Backlog(ctx, u, BacklogFilter{}, Window{Limit: 10})))
+	}
 	keys := func() []string {
 		return must[[]string](t)(queryList(ctx, s.DB, scanOne[string], `SELECT backlog_rank FROM library_entries ORDER BY id`))
 	}
 	b, d := ids[1], ids[3]
 	from := must[int64](t)(s.LastChange(ctx, u, d)) + 1
-	check(t, s.MoveBacklog(ctx, u, b, "", MoveBottom))
+	check(t, s.MoveBacklog(ctx, u, b, BacklogFilter{}, MoveBottom))
 	want, wantKeys := order(), keys()
-	check(t, s.MoveBacklog(ctx, u, d, "", MoveUp))
+	check(t, s.MoveBacklog(ctx, u, d, BacklogFilter{}, MoveUp))
 	if got := keys(); got[0] == wantKeys[0] && got[2] == wantKeys[2] {
 		t.Fatalf("the move didn't renumber: %v", got)
 	}
@@ -368,7 +374,9 @@ func TestUndoBacklogRenumberingAfterLaterPlace(t *testing.T) {
 	b, m := ids[1], ids[3]
 	check(t, exec(s, `UPDATE library_entries SET backlog_rank = 'U'`))
 	check(t, exec(s, `UPDATE library_entries SET backlog_rank = '0' WHERE id = `+strconv.FormatInt(m, 10)))
-	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", Window{Limit: 10}))) }
+	order := func() []string {
+		return backlogTitles(must[[]BacklogRow](t)(s.Backlog(ctx, u, BacklogFilter{}, Window{Limit: 10})))
+	}
 	from := must[int64](t)(s.LastChange(ctx, u, m)) + 1
 	check(t, s.PlaceBacklog(ctx, u, m, b))
 	to := must[int64](t)(s.LastChange(ctx, u, m))
@@ -400,10 +408,10 @@ func TestUndoBacklogRenumberings(t *testing.T) {
 		moved bool // whether it renumbered
 	}{
 		{"to the top", [4]string{long, "m", "n", "p"}, func(s *Store, u, e int64) error {
-			return s.MoveBacklog(t.Context(), u, e, "", MoveTop)
+			return s.MoveBacklog(t.Context(), u, e, BacklogFilter{}, MoveTop)
 		}, true},
 		{"to the bottom", [4]string{"m", "n", strings.Repeat("z", longKey+1), "b"}, func(s *Store, u, e int64) error {
-			return s.MoveBacklog(t.Context(), u, e, "", MoveBottom)
+			return s.MoveBacklog(t.Context(), u, e, BacklogFilter{}, MoveBottom)
 		}, true},
 		{"not a spread", [4]string{"m", "m", "z", "p"}, func(s *Store, u, e int64) error {
 			// Two entries given what a spread of three would give them,
@@ -484,7 +492,9 @@ func TestUndoBacklogMoveAfterSpreadLikeMove(t *testing.T) {
 	u := user(t, s, "alex@example.com")
 	a := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Moss Garden", Backlog: true}))
 	b := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Tin Harbor", Backlog: true}))
-	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", Window{Limit: 10}))) }
+	order := func() []string {
+		return backlogTitles(must[[]BacklogRow](t)(s.Backlog(ctx, u, BacklogFilter{}, Window{Limit: 10})))
+	}
 	setKey := func(id int64, key string) {
 		t.Helper()
 		check(t, exec(s, `UPDATE library_entries SET backlog_rank = '`+key+`' WHERE id = `+strconv.FormatInt(id, 10)))
@@ -495,7 +505,7 @@ func TestUndoBacklogMoveAfterSpreadLikeMove(t *testing.T) {
 	// Moss Garden to the top, landing on the one key a spread of one gives.
 	setKey(a, rank.Spread(1)[0])
 	want := order()
-	check(t, s.MoveBacklog(ctx, u, b, "", MoveTop))
+	check(t, s.MoveBacklog(ctx, u, b, BacklogFilter{}, MoveTop))
 	to := must[int64](t)(s.LastChange(ctx, u, b))
 
 	check(t, s.UndoChanges(ctx, u, b, from, to))
@@ -517,7 +527,9 @@ func TestUndoBacklogMoveAfterMoveIntoSpread(t *testing.T) {
 		ids = append(ids, must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: title, Backlog: true})))
 	}
 	x, y, z, m := ids[0], ids[1], ids[2], ids[3]
-	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", Window{Limit: 10}))) }
+	order := func() []string {
+		return backlogTitles(must[[]BacklogRow](t)(s.Backlog(ctx, u, BacklogFilter{}, Window{Limit: 10})))
+	}
 	spread := rank.Spread(3)
 	last := strings.Repeat("z", longKey+1)
 	for id, key := range map[int64]string{m: "0", x: spread[0], z: spread[2], y: last} {
@@ -531,7 +543,7 @@ func TestUndoBacklogMoveAfterMoveIntoSpread(t *testing.T) {
 		t.Fatalf("Tin Harbor's key %v, want %v", got, spread[1:2])
 	}
 	want := order()
-	check(t, s.MoveBacklog(ctx, u, m, "", MoveBottom))
+	check(t, s.MoveBacklog(ctx, u, m, BacklogFilter{}, MoveBottom))
 	to := must[int64](t)(s.LastChange(ctx, u, m))
 
 	check(t, s.UndoChanges(ctx, u, m, from, to))
@@ -551,7 +563,9 @@ func TestUndoBacklogMoveThatRenumberedPartly(t *testing.T) {
 	for _, title := range []string{"Moss Garden", "Tin Harbor", "Quiet Orbit", "Lantern Road"} {
 		ids = append(ids, must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: title, Backlog: true})))
 	}
-	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", Window{Limit: 10}))) }
+	order := func() []string {
+		return backlogTitles(must[[]BacklogRow](t)(s.Backlog(ctx, u, BacklogFilter{}, Window{Limit: 10})))
+	}
 	keys := func() []string {
 		return must[[]string](t)(queryList(ctx, s.DB, scanOne[string], `SELECT backlog_rank FROM library_entries ORDER BY id`))
 	}

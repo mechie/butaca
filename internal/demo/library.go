@@ -650,7 +650,7 @@ func (sd *seeder) boardGames() {
 
 func (sd *seeder) backlog() {
 	// The backlog, in order: provider works and custom ones.
-	sd.catalog(tmdbWork{ID: 910020, Title: "The Unfinished Map", Released: sd.date(0, 10), Catalan: "El mapa inacabat",
+	sd.catalog(tmdbWork{ID: 910020, Title: "The Unfinished Map", Released: sd.date(0, 10), Catalan: "El mapa inacabat", Runtime: 142,
 		Overview: "A sequel nobody expected to the film nobody saw."}.movie(), true)
 	sd.catalog(openLibraryBook{Key: "OL999800003W", Title: "Orchards of the North", Author: "June Okafor", Year: sd.yearsAgo(2), Cover: 999800003,
 		Description: "Three generations tend the same apple orchard while the valley around it empties."}.work(), true)
@@ -663,16 +663,23 @@ func (sd *seeder) backlog() {
 		Released: sd.date(1, 70), Status: "Returning Series", Catalan: "Estels sobre Lisboa",
 		Overview: "A kite-maker's family, three generations, one shop.",
 		Seasons:  []tmdbSeason{{930041, "Temporada 1", sd.date(1, 70), 8}}}.show(sd.now), true)
+	// One nobody has started, a sitting of whose is an episode.
+	sd.catalog(tmdbWork{ID: 930009, Title: "The Signal Box", Released: sd.date(3, 40), Status: "Ended", Runtime: 47,
+		Overview: "A branch line closes, and its last signalman keeps the lamps lit.",
+		Seasons:  []tmdbSeason{{930091, "Season 1", sd.date(3, 40), 6}, {930092, "Season 2", sd.date(2, 30), 6}}}.show(sd.now), true)
 	sd.add("book", "A Year of Small Rooms", sd.released(3), 0, true)
 	sd.add("comic", "There's No Way I'm Inheriting the Lighthouse! Unless..., Vol. 2", sd.released(1), 0, true)
 	// An event still to go to: logged on its date, never started.
 	sd.add("live_event", "Lanterns on the Water", sd.day(-20), 0, true)
-	sd.catalog(tmdbWork{ID: 910021, Title: "Ferryman's Song", Released: sd.date(4, 33), IMDb: "tt9100021",
+	sd.catalog(tmdbWork{ID: 910021, Title: "Ferryman's Song", Released: sd.date(4, 33), IMDb: "tt9100021", Runtime: 88,
 		Overview: "A river ferryman's last crossing."}.movie(), true)
-	sd.catalog(tmdbWork{ID: 910022, Title: "Return to the Glass Orchard", Released: sd.date(0, 3),
+	sd.catalog(tmdbWork{ID: 910022, Title: "Return to the Glass Orchard", Released: sd.date(0, 3), Runtime: 118,
 		Collection: 920001, CollectionOf: "The Glass Orchard Collection",
 		Overview: "The apprentice, now a master, finds the orchard has stopped growing."}.movie(), true)
-	// Its TMDB collection, shared, with a third film still to come.
+	// Short enough for tonight, but not out yet.
+	sd.catalog(tmdbWork{ID: 910024, Title: "The Last Timetable", Released: sd.date(-1, 0), Runtime: 96,
+		Overview: "A station clerk writes one more timetable for trains that no longer run."}.movie(), true)
+	// The Glass Orchard's TMDB collection, shared, with a third film still to come.
 	sd.series("tmdb", 920001, tmdbCollection{ID: 920001, Name: "The Glass Orchard Collection", Parts: []tmdbWork{
 		{ID: 910090, Title: "The Glass Orchard: Last Harvest", Released: sd.date(-1, 0),
 			Overview: "The orchard's last season, and the workshop's."},
@@ -687,7 +694,7 @@ func (sd *seeder) backlog() {
 	})
 	// Reordered, and a show's news marked seen: lines in their histories.
 	sd.do("moving up the backlog", func() error {
-		return sd.s.MoveBacklog(sd.ctx, sd.u, sd.entries["Ferryman's Song"], "", store.MoveUp)
+		return sd.s.MoveBacklog(sd.ctx, sd.u, sd.entries["Ferryman's Song"], store.BacklogFilter{}, store.MoveUp)
 	})
 	sd.do("marking news seen", func() error { return sd.s.SkipNews(sd.ctx, sd.u, sd.entries["The Tidewater Inn"]) })
 }

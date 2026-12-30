@@ -213,7 +213,7 @@ func TestBacklogAndStalled(t *testing.T) {
 	t.Parallel()
 	s := statsStore(t)
 	ctx := t.Context()
-	if b := must[[]TypeCount](t)(s.BacklogCounts(ctx, 1)); !slices.Equal(b, []TypeCount{{Type: "game", Count: 2}}) {
+	if b := must[[]TypeCount](t)(s.BacklogCounts(ctx, 1, BacklogFilter{})); !slices.Equal(b, []TypeCount{{Type: "game", Count: 2}}) {
 		t.Errorf("backlog %+v", b)
 	}
 	st := must[[]StalledPass](t)(s.Stalled(ctx, 1, stalledNow))
