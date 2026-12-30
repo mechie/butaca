@@ -52,8 +52,9 @@ func (s *server) renderRematch(w http.ResponseWriter, r *http.Request, code int,
 	title := match.SearchTitle(store.Match{Title: e.Work.Title, Hints: store.ImportHints{FeedURL: feed}})
 	query, picked, wait := strings.TrimSpace(q.Get("q")), q["src"], searchFirstWait
 	if !q.Has("q") && len(sources) > 0 && code != http.StatusBadGateway {
-		// Just opened: the title is searched, where the match came from. Not when fetching the pick failed: a provider that's
-		// down isn't asked again at once.
+		// Just opened: the title is searched, where the match came from.
+		// Not when fetching the pick failed: a provider that's down isn't
+		// asked again at once.
 		query, wait = title, searchOpenWait
 		if len(picked) == 0 {
 			picked = []string{s.matchedSource(e.Work, sources)}

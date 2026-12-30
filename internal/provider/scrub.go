@@ -55,10 +55,7 @@ func feedAddress(h string) *regexp.Regexp {
 // and the URLs in it, and its feed's address without the "https://" too, as
 // each can be a private feed's. It reports whether there were any.
 func ScrubTitle(title, feedURL string) (string, bool) {
-	out := bareURL.ReplaceAllString(bracketedURL.ReplaceAllString(title, ""), "")
-	for _, h := range FeedHosts(feedURL) {
-		out = feedAddress(h).ReplaceAllString(out, "")
-	}
+	out := lessURLs(title, feedURL)
 	if out != title {
 		// What set the address apart from the title goes with it.
 		out = strings.TrimRight(strings.TrimFunc(out, func(r rune) bool {
@@ -67,6 +64,19 @@ func ScrubTitle(title, feedURL string) (string, bool) {
 	}
 	out, email := ScrubEmail(out)
 	return out, email || out != title
+}
+
+// HoldsURL reports whether a title has a URL in it or its feed's address,
+// which an email address alone isn't.
+func HoldsURL(title, feedURL string) bool { return lessURLs(title, feedURL) != title }
+
+// lessURLs takes the URLs and the feed's address out of a title.
+func lessURLs(title, feedURL string) string {
+	out := bareURL.ReplaceAllString(bracketedURL.ReplaceAllString(title, ""), "")
+	for _, h := range FeedHosts(feedURL) {
+		out = feedAddress(h).ReplaceAllString(out, "")
+	}
+	return out
 }
 
 // FeedHosts are the feed URL's host with its port and without, as BareHost

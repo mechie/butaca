@@ -450,6 +450,7 @@ func TestImportAntennaPodAddressTitles(t *testing.T) {
 	plan := antennapod.Assemble([]antennapod.Feed{
 		{URL: "https://feeds.example.com/show-a", Title: "Private podcast https://feeds.example.com/show-a", Listens: listens},
 		{URL: "https://feeds.example.com/show-b", Title: "Private podcast feeds.example.com/show-b", Listens: listens},
+		{URL: "https://feeds.example.com/show-d", Title: "Private podcast (feed for alex@example.com: https://feeds.example.com/show-d)", Listens: listens},
 		{URL: "https://feeds.example.com/talk", Title: "Harbor Talk (private feed for alex@example.com)", Listens: listens},
 	}, time.UTC)
 	rep := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, plan, false))
@@ -458,8 +459,8 @@ func TestImportAntennaPodAddressTitles(t *testing.T) {
 		found = append(found, p.Title+": "+p.Found+", "+p.Pass)
 	}
 	slices.Sort(found)
-	want := []string{"Harbor Talk: title, new", "Private podcast: new, new", "Private podcast: new, new"}
-	if !slices.Equal(found, want) || rep.NewEntries != 2 {
+	want := []string{"Harbor Talk: title, new", "Private podcast: new, new", "Private podcast: new, new", "Private podcast: new, new"}
+	if !slices.Equal(found, want) || rep.NewEntries != 3 {
 		t.Errorf("%q, want %q; %+v", found, want, rep)
 	}
 
@@ -467,15 +468,26 @@ func TestImportAntennaPodAddressTitles(t *testing.T) {
 	// them, in the same import or a later one.
 	bob := user(t, s, "bob@example.com")
 	plain := antennapod.Assemble([]antennapod.Feed{{URL: "https://feeds.example.org/c", Title: "Private podcast", Listens: listens}}, time.UTC).Podcasts
-	same := antennapod.Plan{Podcasts: append(slices.Clone(plan.Podcasts[:1]), plain...)}
+	same := antennapod.Plan{Podcasts: append(slices.Clone(plan.Podcasts[1:2]), plain...)}
 	if rep := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, bob, same, false)); rep.NewEntries != 2 || rep.NewPasses != 2 {
 		t.Errorf("a plain title in the same import: %+v", rep)
 	}
 	cleo := user(t, s, "cleo@example.com")
-	for _, p := range [][]antennapod.Podcast{plan.Podcasts[:1], plain} {
+	for _, p := range [][]antennapod.Podcast{plan.Podcasts[1:2], plain} {
 		if rep := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, cleo, antennapod.Plan{Podcasts: p}, false)); rep.NewEntries != 1 || rep.NewPasses != 1 {
 			t.Errorf("a plain title in a later import: %+v", rep)
 		}
+	}
+
+	// Once the user has given it a title, it's found by that.
+	dana := user(t, s, "dana@example.com")
+	must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, dana, antennapod.Plan{Podcasts: plan.Podcasts[1:2]}, false))
+	var id int64
+	check(t, s.DB.QueryRowContext(ctx, `SELECT id FROM library_entries WHERE user_id = ?`, dana).Scan(&id))
+	moved := antennapod.Assemble([]antennapod.Feed{{URL: "https://feeds.example.org/d", Title: "Night Ferry", Listens: listens}}, time.UTC)
+	must[*QueuedMatch](t)(s.UpdateEntry(ctx, dana, id, EntryEdit{Title: "Night Ferry"}))
+	if rep := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, dana, moved, false)); rep.NewEntries != 0 || rep.Podcasts[0].Found != "title" {
+		t.Errorf("a renamed podcast: %+v", rep)
 	}
 }
 

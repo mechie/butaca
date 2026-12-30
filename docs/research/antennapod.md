@@ -86,5 +86,5 @@ can keep the older one). Private feeds (paid or members-only) carry a token
 in the URL, in the query string or the path (Substack:
 `https://api.substack.com/feed/podcast/<id>/private/<token>.rss`), and
 some put the subscriber's email in `title` ("Show (private feed for
-someone@example.com)"). Neither goes to third parties; the rule and its
+someone@example.com)"), or the feed's address. None of them goes to third parties; the rule and its
 trade-off are in `docs/decisions.md`, "AntennaPod import".

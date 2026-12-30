@@ -27,15 +27,16 @@ import (
 // A podcast already in the library (added by hand, or by the Keep
 // import) is found rather than duplicated: by those refs on live rows
 // (under any spelling of their feed URL), else by feed URL (a Podcast
-// Index work's external_ids.feed_url), else by title. If that entry
-// already has passes of its own, the import leaves them alone and adds
-// only the activity rows; an entry counts a year once, whichever
-// spelling of the feed's URL added it. A podcast in the catalog but not
-// in the library (same feed URL) gets an entry on that work. Anything
-// else becomes a custom work, with what matching needs in
-// metadata.antennapod (ImportHints: the author, the website and the feed
-// URL). Rows in the Trash are not looked at: after a rollback, importing
-// again makes new ones.
+// Index work's external_ids.feed_url), else by title, but for one that
+// held a web address (Podcast.TitleHadURL). If that entry already has
+// passes of its own, the import leaves them alone and adds only the
+// activity rows; an entry counts a year once, whichever spelling of the
+// feed's URL added it. A podcast in the catalog but not in the library
+// (same feed URL) gets an entry on that work. Anything else becomes a
+// custom work, with what matching needs in metadata.antennapod
+// (ImportHints: the author, the website, the feed URL and whether the
+// title held one). Rows in the Trash are not looked at: after a rollback,
+// importing again makes new ones.
 
 // AntennaPodReport says what an import did (or, dry, would do).
 type AntennaPodReport struct {

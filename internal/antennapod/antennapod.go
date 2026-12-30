@@ -326,10 +326,8 @@ func Assemble(feeds []Feed, loc *time.Location) Plan {
 		}
 	}
 	for _, f := range feeds {
-		title := f.Title
-		f.Title, f.TitleScrubbed = provider.ScrubTitle(title, f.URL)
-		lessEmail, _ := provider.ScrubEmail(title)
-		f.TitleHadURL = f.Title != lessEmail
+		f.TitleHadURL = provider.HoldsURL(f.Title, f.URL)
+		f.Title, f.TitleScrubbed = provider.ScrubTitle(f.Title, f.URL)
 		switch {
 		case !f.Web():
 			p.NotWeb = append(p.NotWeb, f)

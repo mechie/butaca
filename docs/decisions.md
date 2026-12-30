@@ -623,8 +623,8 @@ listened (`docs/research/antennapod.md` has the format).
   imports left (under any spelling of its feed's URL, so one renamed
   since is still found), then by feed URL, then by title (but one that
   held a URL neither finds nor is found: what's left can be any
-  podcast's). Rows in the Trash aren't looked at: a re-import after a
-  rollback imports afresh.
+  podcast's, until the user renames it). Rows in the Trash aren't looked
+  at: a re-import after a rollback imports afresh.
 - **A rollback keeps the user's own work**: an entry the import made
   that has since had a pass or activity logged by hand stays, and only
   the import's rows go.
