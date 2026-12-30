@@ -399,6 +399,11 @@ var features = []struct{ name, query string }{
 	{"a watch on both of those, scored otherwise", `SELECT count(*) FROM v_library a JOIN works aw ON aw.id = a.work_id AND NOT aw.is_custom
 		JOIN v_library b ON b.title = a.title AND b.type = a.type JOIN works bw ON bw.id = b.work_id AND bw.is_custom
 		JOIN v_passes ap ON ap.entry_id = a.entry_id JOIN v_passes bp ON bp.entry_id = b.entry_id AND bp.finished = ap.finished AND bp.score <> ap.score`},
+	{"an anime show in the library twice, a season on both and one AniList lacks", `SELECT count(*) FROM library_entries a JOIN works aw ON aw.id = a.work_id AND aw.external_ids ->> '$.anilist' IS NOT NULL
+		JOIN works hw ON hw.title = aw.title AND hw.type = 'show' AND hw.is_custom JOIN library_entries h ON h.work_id = hw.id
+		JOIN v_passes ap ON ap.entry_id = a.id JOIN v_passes hp ON hp.entry_id = h.id AND hp.finished = ap.finished AND hp.score <> ap.score
+		WHERE EXISTS (SELECT 1 FROM v_passes l JOIN works s ON s.id = l.season_work_id WHERE l.entry_id = h.id
+			AND s.sort_index > (SELECT max(sort_index) FROM works WHERE parent_id = aw.id AND deleted_at IS NULL))`},
 	{"a book in the library from both of its sources", `SELECT count(*) FROM v_library a JOIN works aw ON aw.id = a.work_id
 		JOIN v_library b ON b.title = a.title AND b.type = a.type JOIN works bw ON bw.id = b.work_id
 		WHERE aw.external_ids ->> '$.openlibrary' IS NOT NULL AND bw.external_ids ->> '$.hardcover' IS NOT NULL`},

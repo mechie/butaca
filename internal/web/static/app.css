@@ -2092,9 +2092,12 @@ html.story-open { overflow: hidden; }
 }
 /* Merging two entries: the one kept, the one that goes into it, and what
    moves. */
-form.entry-merge { display: flex; flex-direction: column; gap: var(--s-5); margin-top: var(--s-4); }
+form.entry-merge, #merge-body, #merge-rest { display: flex; flex-direction: column; gap: var(--s-5); }
+form.entry-merge { margin-top: var(--s-4); }
+#merge-rest:not(:has(*)) { display: none; }
 .entry-merge h2.label { margin-left: var(--s-1); }
 .entry-merge .card { margin: 0; }
+.entry-merge .season-picks > label { padding-inline: var(--s-4); }
 .entry-merge p { margin: 0; }
 .entry-merge .row-main > .meta { white-space: normal; }
 .rows > li.swap { padding: 0; }
@@ -2107,6 +2110,6 @@ form.entry-merge { display: flex; flex-direction: column; gap: var(--s-5); margi
 .pick-score .seg input { position: absolute; }
 .same-pass:not(:has([name=same]:checked)) :is(.pick-score, .kept) { display: none; }
 .entry-merge .kept { font-size: 0.875rem; }
-.entry-merge .card .notes { margin: var(--s-1) 0 0; padding: 0 0 0 1.25em; background: none; color: var(--muted); }
+.entry-merge .card .notes { margin: var(--s-1) 0 0; padding: 0 0 0 calc(1.25 * 0.9375rem); background: none; color: var(--muted); }
 .entry-merge .notes > * { margin-block: 0; }
 .entry-merge .muted + .actions { margin-top: var(--s-4); }

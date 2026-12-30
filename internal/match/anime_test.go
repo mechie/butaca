@@ -677,6 +677,67 @@ func TestMapSeasons(t *testing.T) {
 	}
 }
 
+// A merge's seasons go to the kept show's by name, whatever each has of the
+// show's in it, then by number: one called as the show, or entered by hand,
+// has no name to go by, and one only near isn't gone by.
+func TestMapMerged(t *testing.T) {
+	t.Parallel()
+	seasons := func(id int64, titles ...string) (out []store.Work) {
+		for i, title := range titles {
+			title, original, _ := strings.Cut(title, "|")
+			out = append(out, store.Work{ID: id + int64(i), SortIndex: i + 1, Title: title, OriginalTitle: original})
+		}
+		return out
+	}
+	const river, saga = "The Long Quiet River", "Lamp Saga: The First Winter"
+	for _, c := range []struct {
+		show       string
+		keep, from []string
+		want       []int64 // the kept season each goes to
+	}{
+		{"Moon Tales", []string{"Moon Tales", "Moon Tales II|Moon Tales: Second Arc", "Moon Tales: Final Arc"},
+			[]string{"Season 1", "Final Arc", "Second Arc", "Season 4", "Season 2 Final Arc"}, []int64{1, 3, 2, 0, 0}},
+		{river, []string{river, river + " Season 2", river + " Season 3"}, []string{"Season One", "Harbour", "Part 3", "Winter Arc"}, []int64{1, 2, 3, 0}},
+		{river, []string{river, river + " Part 2"}, []string{"Part 1", "Part 2", "Part 3"}, []int64{1, 2, 0}},
+		{river, []string{river, river + " Part 2", river + " Season 2", river + " Season 3"}, []string{"Season 1", "Season 2", "Season 3"}, []int64{1, 3, 4}},
+		{river, []string{"Season 1", "Diamonds", "Golden Winds"}, []string{river, river + ": Golden Winds", river + " - Diamonds"}, []int64{1, 3, 2}},
+		{saga, []string{saga, saga + ": After the Storm"}, []string{"The First Winter", saga + ": After the Storm"}, []int64{1, 2}},
+		{"Lamp", []string{"Lamp", "Lamplight"}, []string{"Light", "Lamplight"}, []int64{1, 2}},
+		{"Lamp", []string{"Lamp", "Twice", "Twice"}, []string{"Lamp", "Season 2", "Twice", "Twice"}, []int64{1, 2, 3, 0}},
+	} {
+		var m store.EntriesMerge
+		m.Keep.Work.Title, m.From.Work.Title = c.show, c.show
+		m.Keep.Seasons = seasons(1, c.keep...)
+		for _, w := range seasons(11, c.from...) {
+			m.Seasons = append(m.Seasons, store.MergeSeason{Work: w})
+		}
+		got := MapMerged(m)
+		for i, want := range c.want {
+			if to := got[int64(11+i)]; to != want {
+				t.Errorf("%s: %q goes to %d, want %d", c.show, c.from[i], to, want)
+			}
+		}
+	}
+	// Each may have the show by another name: the longest that fits is it.
+	var other store.EntriesMerge
+	other.Keep.Work.Title, other.From.Work.Title = "Lamp", "Lamp Saga"
+	other.Keep.Seasons = seasons(1, "Lamp Saga", "Lamp Saga: Dusk")
+	other.Seasons = []store.MergeSeason{{Work: seasons(11, "Dusk")[0]}}
+	if got := MapMerged(other); got[11] != 2 {
+		t.Errorf("by a longer name to %v", got)
+	}
+	// By its other title too, but for a show with none; and by hand, the
+	// title says nothing.
+	var m store.EntriesMerge
+	m.Keep.Work, m.From.Work = store.Work{Title: "Moon Tales", OriginalTitle: "Tsuki"}, store.Work{Title: "Tales of the Moon"}
+	m.Keep.Seasons = seasons(1, "Moon Tales|Tsuki", "Tsuki: Owari|Moon Tales: The End")
+	custom := store.Work{ID: 12, SortIndex: 1, Title: "The End", IsCustom: true}
+	m.Seasons = []store.MergeSeason{{Work: store.Work{ID: 11, SortIndex: 1, Title: "Tales of the Moon: The End"}}, {Work: custom}}
+	if got := MapMerged(m); got[11] != 2 || got[12] != 1 {
+		t.Errorf("with other titles to %v", got)
+	}
+}
+
 // A title AniList doesn't know is searched again by the list's other
 // title, in one more request for all such works.
 func TestAnimeAltTitle(t *testing.T) {

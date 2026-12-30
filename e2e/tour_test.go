@@ -480,7 +480,7 @@ func (s *session) crawl(routes []string, visit func(path string)) {
 				r := routes[i]
 				_, ok := chosen[r]
 				state := stateOf(r, query)
-				if !ok || slices.Contains(tourEvery, r) && query == "" || state != "" && !slices.ContainsFunc(order, func(o string) bool {
+				if !ok || slices.Contains(tourEvery, r) && (query == "" || strings.HasPrefix(query, "from=") && r == "/entries/{id}/merge") || state != "" && !slices.ContainsFunc(order, func(o string) bool {
 					op, oq, _ := strings.Cut(o, "?")
 					return re.MatchString(op) && stateOf(r, oq) == state
 				}) {

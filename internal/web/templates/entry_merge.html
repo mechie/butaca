@@ -2,7 +2,7 @@
 
 {{define "content"}}
 {{$d := .Data}}
-<form method="post" action="/entries/{{pid $d.Keep.ID}}/merge" class="entry-merge" data-task="page">
+<form method="post" action="{{if $d.Blocked}}/health/dismiss{{else}}/entries/{{pid $d.Keep.ID}}/merge{{end}}" class="entry-merge" data-task="page" data-swap="merge-rest">
   <input type="hidden" name="from" value="{{pid $d.From.ID}}">
   <section>
     <h2 class="label">{{t "merge.keep"}}</h2>
@@ -15,9 +15,37 @@
       {{with $d.Swap}}<li class="swap"><a href="{{.}}">{{icon "sort"}}{{t "merge.swap"}}</a></li>{{end}}
     </ul>
   </section>
-  {{with $d.Blocked}}<p class="notice">{{.}}</p>
+  {{if $d.Blocked}}
+  <p class="notice">{{$d.Blocked}}</p>
+  <input type="hidden" name="check" value="twice"><input type="hidden" name="show" value="twice">
+  <input type="hidden" name="a" value="{{pid $d.Keep.ID}}"><input type="hidden" name="b" value="{{pid $d.From.ID}}">
+  <div class="actions">
+    <button data-hook="dismiss">{{t "health.dismiss"}}</button>
+    <a class="button" href="/health?show=twice" data-leave>{{t "action.cancel"}}</a>
+  </div>
+  {{else}}
+  <div id="merge-body">
+  {{if $d.Walking}}
+  <p class="meta" role="status" data-poll="merge-body">{{t "seasons.walking"}} <a href="/entries/{{pid $d.Keep.ID}}/merge?from={{pid $d.From.ID}}" data-fallback>{{t "action.reload"}}</a></p>
   <div class="actions"><a class="button" href="/health?show=twice" data-leave>{{t "action.cancel"}}</a></div>
   {{else}}
+  {{if $d.Seasons}}
+  <button hidden formmethod="get" formaction="/entries/{{pid $d.Keep.ID}}/merge" tabindex="-1" aria-hidden="true"></button>
+  <section>
+    <h2 class="label">{{t "merge.which_season"}}</h2>
+    {{range $d.SeasonsOf}}<input type="hidden" name="kept_season" value="{{pid .ID}}">{{end}}
+    <div class="card season-picks">
+    {{range $d.Seasons}}{{$to := .To}}
+    <label><span class="pick-head"><span class="title">{{.Name}}</span> <span class="meta">{{.Passes}}</span></span>
+      <select name="season_{{pid .ID}}" data-live="merge-rest" autocomplete="off">
+        {{range $d.SeasonsOf}}<option value="{{pid .ID}}"{{if eq .ID $to}} selected{{end}}>{{.Name}}{{with .Year}} ({{.}}){{end}}</option>{{end}}
+        <option value="0"{{if not $to}} selected{{end}}>{{t "merge.new_season"}}</option>
+      </select></label>
+    {{end}}
+    </div>
+  </section>
+  {{end}}
+  <div id="merge-rest">
   {{with $d.Lines}}
   <section>
     <h2 class="label">{{t "merge.moves"}}</h2>
@@ -35,24 +63,27 @@
   {{end}}
   {{with $d.Same}}
   <section>
-    <h2 class="label">{{t "merge.twice"}}</h2>
+    <h2 class="label" data-say>{{t "merge.twice"}}</h2>
     {{range .}}
     <div class="card same-pass">
       <p id="same-{{pid .ID}}"><strong>{{.Said}}</strong></p>
-      <input type="hidden" name="pass" value="{{pid .ID}}">
+      <input type="hidden" name="pass" value="{{pid .ID}}"><input type="hidden" name="with_{{pid .ID}}" value="{{pid .With}}">
       <label class="check"><input type="checkbox" name="same" value="{{pid .ID}}" aria-describedby="same-{{pid .ID}}"{{if .On}} checked{{end}}> {{t "merge.once"}}</label>
-      {{if .Scores}}{{template "merge_scores" dict "Name" (printf "score_%s" (pid .ID)) "Scores" .Scores "Score" .Score "Label" (t "merge.its_score")}}{{end}}
+      {{if .Scores}}{{template "merge_scores" dict "Name" (printf "score_%s" (pid .ID)) "Scores" .Scores "Score" .Score "Label" (t "score.label")}}{{end}}
       {{with .Kept}}<p class="muted kept">{{.}}</p>{{end}}
     </div>
     {{end}}
   </section>
   {{end}}
+  </div>
   <div>
     <p class="muted">{{if $d.DropsCover}}{{t "merge.drops_cover"}} {{end}}{{t "merge.no_undo"}}</p>
     <div class="actions">
       <button class="primary" data-hook="confirm">{{t "people.merge_button"}}</button>
       <a class="button" href="/health?show=twice" data-leave>{{t "action.cancel"}}</a>
     </div>
+  </div>
+  {{end}}
   </div>
   {{end}}
 </form>
@@ -63,7 +94,7 @@
 {{template "thumb" dict "Cover" $w.CoverPath "Type" $w.Type "Title" $w.Shown}}
 <span class="row-main">
   <a class="title" data-hook="title" href="/entries/{{pid .ID}}">{{$w.Shown}}</a>
-  <span class="meta">{{template "health_origin" .}}{{with .Said}} · {{.}}{{end}}</span>
+  <span class="meta">{{template "health_origin" .}}{{with .Said}} · <span class="nowrap">{{.}}</span>{{end}}</span>
 </span>
 {{with .Row.Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{num .}}</span>{{end}}
 {{end}}

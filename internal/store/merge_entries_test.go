@@ -74,7 +74,7 @@ func TestMergeEntries(t *testing.T) {
 	_, err = s.DB.ExecContext(ctx, `INSERT INTO matches (user_id, work_id, status) VALUES (?, ?, 'kept_custom')`, u, handWork)
 	check(t, err)
 
-	m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, kept, hand))
+	m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, kept, hand, nil))
 	if m.Either || m.Blocked != "" || m.Cover || !m.DropsCover || !m.Backlog || m.Notes != "The lighthouse." || m.Scores || m.Score != 0 {
 		t.Errorf("preview %+v", m)
 	}
@@ -140,7 +140,7 @@ func TestMergeEntries(t *testing.T) {
 	if _, err := s.MergedInto(ctx, u, kept); !errors.Is(err, ErrNotFound) {
 		t.Errorf("the kept one merged into: %v", err)
 	}
-	if _, err := s.MergeEntriesPreview(ctx, u, kept, hand); !errors.Is(err, ErrNotFound) {
+	if _, err := s.MergeEntriesPreview(ctx, u, kept, hand, nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("merging again: %v", err)
 	}
 	// The watch that went is in the Trash, and comes back as its own.
@@ -175,7 +175,7 @@ func TestMergeEntriesApart(t *testing.T) {
 	check(t, err)
 	_, err = s.DB.ExecContext(ctx, `INSERT INTO collection_works (collection_id, work_id, position) VALUES (900, ?, 1)`, work)
 	check(t, err)
-	if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, b, a)); m.Cover || m.DropsCover || m.Backlog || !m.Either || !slices.Equal(m.Collections, []string{"Rainy days"}) {
+	if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, b, a, nil)); m.Cover || m.DropsCover || m.Backlog || !m.Either || !slices.Equal(m.Collections, []string{"Rainy days"}) {
 		t.Errorf("preview %+v", m)
 	}
 	res := must[EntriesMerged](t)(s.MergeEntries(ctx, u, b, a, MergeChoices{Apart: []int64{as}, Source: "tmdb"}))
@@ -211,7 +211,7 @@ func TestMergeEntriesByHand(t *testing.T) {
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO matches (user_id, work_id, status) VALUES (?, ?, 'failed')`, u, work)
 	check(t, err)
 	open := must[int64](t)(s.AddPass(ctx, u, b, PassInput{Status: "in_progress", Started: "2024"}))
-	m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, b))
+	m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, b, nil))
 	if !m.Either || !m.Cover || m.DropsCover || m.Backlog {
 		t.Errorf("preview %+v", m)
 	}
@@ -255,7 +255,7 @@ func TestMergeEntriesBoardGames(t *testing.T) {
 		return id
 	}
 	a, b, c := game(7), game(9), game(0)
-	m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, b))
+	m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, b, nil))
 	if !m.Scores || m.Score != 0 || m.KeepPlays != 1 || m.FromPlays != 1 {
 		t.Errorf("preview %+v", m)
 	}
@@ -269,10 +269,10 @@ func TestMergeEntriesBoardGames(t *testing.T) {
 	if res.Entry.Score != 9 || res.Moved != 1 {
 		t.Errorf("merged %+v", res)
 	}
-	if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, c, a)); m.Scores || m.Score != 9 || m.FromPlays != 2 {
+	if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, c, a, nil)); m.Scores || m.Score != 9 || m.FromPlays != 2 {
 		t.Errorf("preview onto one with no score %+v", m)
 	}
-	if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, c)); m.Scores || m.Score != 0 || m.Cover || m.DropsCover {
+	if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, c, nil)); m.Scores || m.Score != 0 || m.Cover || m.DropsCover {
 		t.Errorf("preview of one with no score %+v", m)
 	}
 	if res := must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, game(4), MergeChoices{Score: 9})); res.Entry.Score != 9 {
@@ -280,8 +280,17 @@ func TestMergeEntriesBoardGames(t *testing.T) {
 	}
 }
 
-// A show's passes go to the kept one's seasons by number; one it lacks
-// blocks the merge that way round, and the other is the one kept.
+// seasonsOf are the entry's seasons, as the merge page offers them.
+func seasonsOf(t *testing.T, s *Store, u, entry int64) (ids []int64) {
+	t.Helper()
+	for _, w := range must[Entry](t)(s.Entry(t.Context(), u, entry)).Seasons {
+		ids = append(ids, w.ID)
+	}
+	return ids
+}
+
+// A show's passes go to the kept one's seasons by number. One it lacks is
+// for the user to place, and the show that lacks none is the one kept.
 func TestMergeEntriesSeasons(t *testing.T) {
 	t.Parallel()
 	s, ctx := newStore(t), t.Context()
@@ -290,15 +299,15 @@ func TestMergeEntriesSeasons(t *testing.T) {
 	long := must[Added](t)(s.AddFromCatalog(ctx, u, twin("show", 2, 2), false)).EntryID
 	one := must[int64](t)(s.AddPass(ctx, u, short, PassInput{SeasonID: seasonOf(t, s, u, short, 1), Status: "done", Finished: "2021"}))
 	must[int64](t)(s.AddPass(ctx, u, short, PassInput{Status: "dropped", Finished: "2019"}))
-	two := must[int64](t)(s.AddPass(ctx, u, long, PassInput{SeasonID: seasonOf(t, s, u, long, 2), Status: "done", Finished: "2021"}))
+	second := seasonOf(t, s, u, long, 2)
+	two := must[int64](t)(s.AddPass(ctx, u, long, PassInput{SeasonID: second, Status: "done", Finished: "2021"}))
 
-	m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, short, long))
-	if m.Blocked != "merge.season_missing" || m.By != "Season 2" || len(m.Same) != 0 {
+	m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, short, long, nil))
+	if !m.Ask || len(m.Seasons) != 1 || m.Seasons[0].Work.ID != second || m.Seasons[0].To != 0 || len(m.Seasons[0].Passes) != 1 || len(m.Same) != 0 {
 		t.Errorf("preview %+v", m)
 	}
-	var v *ValidationError
-	if _, err := s.MergeEntries(ctx, u, short, long, MergeChoices{Source: "tmdb"}); !errors.As(err, &v) || v.Msg != "error.merge_changed" {
-		t.Errorf("merging without the season: %v", err)
+	if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, long, short, nil)); m.Ask || len(m.Seasons) != 1 || m.Seasons[0].To != seasonOf(t, s, u, long, 1) {
+		t.Errorf("the other way %+v", m)
 	}
 	keeps := func() int64 {
 		t.Helper()
@@ -308,7 +317,7 @@ func TestMergeEntriesSeasons(t *testing.T) {
 		}
 		return list[0].Keeps
 	}
-	if k := keeps(); k != long { // the short one has more logged, but can't take the other in
+	if k := keeps(); k != long { // the short one has more logged, but lacks a season
 		t.Errorf("keeps %d, want %d", k, long)
 	}
 	check(t, s.TrashPass(ctx, u, two))
@@ -316,58 +325,311 @@ func TestMergeEntriesSeasons(t *testing.T) {
 		t.Errorf("with nothing in the way keeps %d, want %d", k, short)
 	}
 	check(t, s.Restore(ctx, u, "pass", two))
-	must[EntriesMerged](t)(s.MergeEntries(ctx, u, long, short, MergeChoices{Source: "tmdb"}))
-	if p := must[Pass](t)(s.Pass(ctx, u, one)); p.EntryID != long || p.SeasonID != seasonOf(t, s, u, long, 1) {
+
+	var v *ValidationError
+	for name, in := range map[string]map[int64]int64{"unsaid": nil, "one with nothing on it": {second: 0, seasonOf(t, s, u, long, 1): 0}, "to one of its own": {second: second}} {
+		if _, err := s.MergeEntries(ctx, u, short, long, MergeChoices{Seasons: in, KeepSeasons: seasonsOf(t, s, u, short), Source: "tmdb"}); !errors.As(err, &v) || v.Msg != "error.merge_changed" {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := s.MergeEntries(ctx, u, long, short, MergeChoices{Seasons: map[int64]int64{seasonOf(t, s, u, short, 1): seasonOf(t, s, u, long, 1)}, Source: "tmdb"}); !errors.As(err, &v) {
+		t.Errorf("said where it wasn't asked: %v", err)
+	}
+	if _, err := s.MergeEntries(ctx, u, short, long, MergeChoices{Seasons: map[int64]int64{second: 0}, Source: "tmdb"}); !errors.As(err, &v) {
+		t.Errorf("with other seasons to pick from than it showed: %v", err)
+	}
+	// One in the Trash, on a season nothing else is logged on, goes along.
+	gone := must[int64](t)(s.AddPass(ctx, u, long, PassInput{SeasonID: seasonOf(t, s, u, long, 1), Status: "done", Finished: "2001"}))
+	check(t, s.TrashPass(ctx, u, gone))
+	// The provider's season stays, for its other users: the kept show gets
+	// one by hand.
+	e := must[EntriesMerged](t)(s.MergeEntries(ctx, u, short, long, MergeChoices{Seasons: map[int64]int64{second: 0}, KeepSeasons: seasonsOf(t, s, u, short), Source: "tmdb"})).Entry
+	if len(e.Seasons) != 2 || !e.Seasons[1].IsCustom || e.Seasons[1].SortIndex != 2 || e.Seasons[1].Title != "Low Tide S2" {
+		t.Errorf("seasons %+v", e.Seasons)
+	}
+	if p := must[Pass](t)(s.Pass(ctx, u, two)); p.EntryID != short || p.SeasonID != e.Seasons[1].ID {
+		t.Errorf("the lacking season's pass %+v", p)
+	}
+	check(t, s.Restore(ctx, u, "pass", gone))
+	for _, id := range []int64{one, gone} {
+		if p := must[Pass](t)(s.Pass(ctx, u, id)); p.SeasonID != e.Seasons[0].ID {
+			t.Errorf("a pass on the season both have %+v", p)
+		}
+	}
+	var live bool
+	check(t, s.DB.QueryRowContext(ctx, `SELECT deleted_at IS NULL FROM works WHERE id = ?`, second).Scan(&live))
+	if !live {
+		t.Error("the provider's season went")
+	}
+}
+
+// A season the kept show lacks keeps its number, so that a refresh that
+// brings it finds it there; one that's taken goes after the others.
+func TestMergeEntriesSeasonNumbers(t *testing.T) {
+	t.Parallel()
+	s, ctx := newStore(t), t.Context()
+	u := user(t, s, "alex@example.com")
+	kept := twin("show", 1, 4)
+	kept.Seasons = slices.Delete(kept.Seasons, 1, 3) // it has 1 and 4
+	a := must[Added](t)(s.AddFromCatalog(ctx, u, kept, false)).EntryID
+	b := must[Added](t)(s.AddFromCatalog(ctx, u, twin("show", 2, 4), false)).EntryID
+	picks, want := map[int64]int64{}, map[int64]int{}
+	for n, to := range map[int]int{1: 5, 3: 3} { // the first is said to be none of the kept show's
+		id := seasonOf(t, s, u, b, n)
+		picks[id] = 0
+		want[must[int64](t)(s.AddPass(ctx, u, b, PassInput{SeasonID: id, Status: "done", Finished: fuzzy.Date("201" + string(rune('0'+n)))}))] = to
+	}
+	must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, b, MergeChoices{Seasons: picks, KeepSeasons: seasonsOf(t, s, u, a), Source: "tmdb"}))
+	for id, n := range want {
+		if p := must[Pass](t)(s.Pass(ctx, u, id)); p.EntryID != a || p.SeasonIndex != n {
+			t.Errorf("on season %d, want %d", p.SeasonIndex, n)
+		}
+	}
+}
+
+// A new season doesn't take the number of another that keeps its own, nor
+// a watch in the Trash that of a new one.
+func TestMergeEntriesSeasonNumberKept(t *testing.T) {
+	t.Parallel()
+	s, ctx := newStore(t), t.Context()
+	u := user(t, s, "alex@example.com")
+	a := must[Added](t)(s.AddFromCatalog(ctx, u, twin("show", 1, 1), false)).EntryID
+	b := must[Added](t)(s.AddFromCatalog(ctx, u, twin("show", 2, 4), false)).EntryID
+	var ids, picked []int64
+	for n := 1; n <= 4; n++ {
+		id := seasonOf(t, s, u, b, n)
+		ids = append(ids, must[int64](t)(s.AddPass(ctx, u, b, PassInput{SeasonID: id, Status: "done"})))
+		picked = append(picked, id)
+	}
+	check(t, s.TrashPass(ctx, u, ids[2]))
+	picks := map[int64]int64{picked[0]: 0, picked[1]: 0, picked[3]: 0} // the first is said to be none of the kept show's
+	must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, b, MergeChoices{Seasons: picks, KeepSeasons: seasonsOf(t, s, u, a), Source: "tmdb"}))
+	for i, n := range map[int]int{0: 5, 1: 2, 3: 4} {
+		if p := must[Pass](t)(s.Pass(ctx, u, ids[i])); p.EntryID != a || p.SeasonIndex != n {
+			t.Errorf("season %d's watch is on %d, want %d", i+1, p.SeasonIndex, n)
+		}
+	}
+	var trashed int64
+	check(t, s.DB.QueryRowContext(ctx, `SELECT season_work_id FROM passes WHERE id = ?`, ids[2]).Scan(&trashed))
+	if trashed != picked[2] {
+		t.Errorf("the watch in the Trash went to season work %d", trashed)
+	}
+}
+
+// A season picked to go to one of the kept show's takes no number there.
+func TestMergeEntriesSeasonNumberFree(t *testing.T) {
+	t.Parallel()
+	s, ctx := newStore(t), t.Context()
+	u := user(t, s, "alex@example.com")
+	a := must[Added](t)(s.AddFromCatalog(ctx, u, twin("show", 1, 1), false)).EntryID
+	b := must[Added](t)(s.AddFromCatalog(ctx, u, twin("show", 2, 3), false)).EntryID
+	first, third := seasonOf(t, s, u, b, 1), seasonOf(t, s, u, b, 3)
+	one := must[int64](t)(s.AddPass(ctx, u, b, PassInput{SeasonID: first, Status: "done"}))
+	must[int64](t)(s.AddPass(ctx, u, b, PassInput{SeasonID: third, Status: "done"}))
+	picks := map[int64]int64{first: 0, third: seasonOf(t, s, u, a, 1)}
+	must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, b, MergeChoices{Seasons: picks, KeepSeasons: seasonsOf(t, s, u, a), Source: "tmdb"}))
+	if p := must[Pass](t)(s.Pass(ctx, u, one)); p.SeasonIndex != 2 {
+		t.Errorf("the new season is %d, want 2", p.SeasonIndex)
+	}
+}
+
+// Numbered goes by the provider's season of that number, else by hand's.
+func TestMergeNumbered(t *testing.T) {
+	t.Parallel()
+	var m EntriesMerge
+	m.Keep.Seasons = []Work{{ID: 1, IsCustom: true}, {ID: 2, SortIndex: 2, IsCustom: true}, {ID: 3, SortIndex: 2}, {ID: 4, SortIndex: 2}, {ID: 5, SortIndex: 3, IsCustom: true}, {ID: 6, SortIndex: 3, IsCustom: true}}
+	for n, want := range []int64{0, 0, 3, 5, 0} {
+		if got := m.Numbered(Work{SortIndex: n}); got != want {
+			t.Errorf("season %d is %d, want %d", n, got, want)
+		}
+	}
+}
+
+// What the kept title takes of the other's own details: only by hand onto
+// one by hand, and only what it lacks.
+func TestMergeDetails(t *testing.T) {
+	t.Parallel()
+	full := func(date, id string) Work {
+		return Work{IsCustom: true, ReleaseDate: fuzzy.Date(date), OriginalTitle: "Mare" + date, Genres: []string{"drama"}, ExternalIDs: map[string]any{"steam": id, "imdb": "tt" + id}}
+	}
+	var m EntriesMerge
+	m.Keep.Work, m.From.Work = Work{IsCustom: true}, full("2001", "1")
+	if d := m.details(); d.ReleaseDate != "2001" || d.OriginalTitle != "Mare2001" || len(d.Genres) != 1 || len(d.ExternalIDs) != 1 || d.ExternalIDs["steam"] != "1" {
+		t.Errorf("onto a bare one %+v", d)
+	}
+	m.Keep.Work = full("1999", "2")
+	if d := m.details(); d.ReleaseDate != "" || d.OriginalTitle != "" || d.Genres != nil || d.ExternalIDs != nil {
+		t.Errorf("onto a full one %+v", d)
+	}
+	for _, provider := range []*Work{&m.Keep.Work, &m.From.Work} {
+		m.Keep.Work, m.From.Work = Work{IsCustom: true}, full("2001", "1")
+		provider.IsCustom = false
+		if d := m.details(); d.ReleaseDate != "" {
+			t.Errorf("with a provider's %+v", d)
+		}
+	}
+}
+
+// The seasons that come along with nothing logged on them.
+func TestMergeNewSeasons(t *testing.T) {
+	t.Parallel()
+	s, ctx := newStore(t), t.Context()
+	u := user(t, s, "alex@example.com")
+	hand := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "Low Tide", Seasons: 5}))
+	must[int64](t)(s.AddPass(ctx, u, hand, PassInput{SeasonID: seasonOf(t, s, u, hand, 4), Status: "done"}))
+	bare := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "Low Tide", Seasons: 5}))
+	tmdb := must[Added](t)(s.AddFromCatalog(ctx, u, twin("show", 1, 1), false)).EntryID
+	more := must[Added](t)(s.AddFromCatalog(ctx, u, twin("show", 2, 3), false)).EntryID
+	al := must[Added](t)(s.AddFromCatalog(ctx, u, twinAnime(2), false)).EntryID
+	for name, x := range map[string]struct {
+		keep, from int64
+		want       int
+	}{"a provider's lacks four, one logged": {tmdb, hand, 3}, "with none logged": {tmdb, bare, 4}, "it has them all": {hand, bare, 0},
+		"AniList's": {al, hand, 0}, "AniList's, none logged": {al, bare, 0}, "from a provider's": {tmdb, more, 0}} {
+		if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, x.keep, x.from, nil)); m.NewSeasons != x.want {
+			t.Errorf("%s: %d, want %d", name, m.NewSeasons, x.want)
+		}
+	}
+}
+
+// By number, from one provider to another, with nothing to ask.
+func TestMergeEntriesSeasonsByNumber(t *testing.T) {
+	t.Parallel()
+	s, ctx := newStore(t), t.Context()
+	u := user(t, s, "alex@example.com")
+	a := must[Added](t)(s.AddFromCatalog(ctx, u, twin("show", 1, 2), false)).EntryID
+	b := must[Added](t)(s.AddFromCatalog(ctx, u, twin("show", 2, 1), false)).EntryID
+	one := must[int64](t)(s.AddPass(ctx, u, b, PassInput{SeasonID: seasonOf(t, s, u, b, 1), Status: "done", Finished: "2021"}))
+	must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, b, MergeChoices{Source: "tmdb"}))
+	if p := must[Pass](t)(s.Pass(ctx, u, one)); p.EntryID != a || p.SeasonID != seasonOf(t, s, u, a, 1) {
 		t.Errorf("the season's pass %+v", p)
 	}
 }
 
+// twinAnime is twin's show, from AniList.
+func twinAnime(seasons int) CatalogWork {
+	w := twin("show", 5, seasons)
+	w.Source, w.ExternalIDs = "anilist", map[string]any{"anilist": 5}
+	return w
+}
+
 // A show entered by hand gives its seasons to the provider's by number,
-// but for AniList's, whose seasons aren't the ones it was entered with.
+// with nothing to ask.
 func TestMergeEntriesShowByHand(t *testing.T) {
 	t.Parallel()
 	s, ctx := newStore(t), t.Context()
 	u := user(t, s, "alex@example.com")
 	hand := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "Low Tide", Seasons: 2}))
 	pass := must[int64](t)(s.AddPass(ctx, u, hand, PassInput{SeasonID: seasonOf(t, s, u, hand, 2), Status: "done"}))
-	anime := twin("show", 5, 2)
-	anime.Source, anime.ExternalIDs = "anilist", map[string]any{"anilist": 5}
-	a := must[Added](t)(s.AddFromCatalog(ctx, u, anime, false)).EntryID
-	if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, hand)); m.Blocked != "merge.anime_seasons" || m.By != "Low Tide S2" {
-		t.Errorf("onto AniList's %+v", m)
-	}
-	// With nothing on its seasons it can: they go, as AniList's are every
+	// With nothing on them they don't go to AniList's, which are every
 	// user's.
+	a := must[Added](t)(s.AddFromCatalog(ctx, u, twinAnime(2), false)).EntryID
 	bare := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "Low Tide", Seasons: 4}))
 	must[int64](t)(s.AddPass(ctx, u, bare, PassInput{Status: "dropped", Finished: "2020"}))
 	if e := must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, bare, MergeChoices{Source: "anilist"})).Entry; len(e.Seasons) != 2 || len(must[[]Pass](t)(s.Passes(ctx, u, a))) != 1 {
 		t.Errorf("AniList's show has seasons %+v", e.Seasons)
 	}
 	kept := must[Added](t)(s.AddFromCatalog(ctx, u, twin("show", 1, 1), false)).EntryID
+	if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, kept, hand, nil)); m.Ask || m.Seasons[0].To != 0 {
+		t.Errorf("preview %+v", m)
+	}
 	must[EntriesMerged](t)(s.MergeEntries(ctx, u, kept, hand, MergeChoices{Source: "tmdb"}))
 	if p := must[Pass](t)(s.Pass(ctx, u, pass)); p.EntryID != kept || p.SeasonIndex != 2 {
 		t.Errorf("pass %+v", p)
 	}
 }
 
-// AniList numbers its seasons its own way, so a pass on one doesn't go to
-// another provider's of that number, nor back.
+// AniList numbers its seasons its own way, so the user says which is which:
+// a watch goes along with its season, in the Trash or not, and is weighed
+// against those of the one it goes to. One with no counterpart becomes a
+// season after the kept show's, and the ones with nothing on them go.
 func TestMergeEntriesAnimeSeasons(t *testing.T) {
 	t.Parallel()
 	s, ctx := newStore(t), t.Context()
 	u := user(t, s, "alex@example.com")
-	w := twin("show", 5, 2)
-	w.Source, w.ExternalIDs = "anilist", map[string]any{"anilist": 5}
-	a := must[Added](t)(s.AddFromCatalog(ctx, u, w, false)).EntryID
-	b := must[Added](t)(s.AddFromCatalog(ctx, u, twin("show", 1, 2), false)).EntryID
-	for _, x := range [][2]int64{{a, b}, {b, a}} {
-		pass := must[int64](t)(s.AddPass(ctx, u, x[1], PassInput{SeasonID: seasonOf(t, s, u, x[1], 2), Status: "done"}))
-		if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, x[0], x[1])); m.Blocked != "merge.anime_seasons" {
-			t.Errorf("%v: %+v", x, m)
+	a := must[Added](t)(s.AddFromCatalog(ctx, u, twinAnime(3), false)).EntryID
+	ours := must[int64](t)(s.AddPass(ctx, u, a, PassInput{SeasonID: seasonOf(t, s, u, a, 1), Status: "done", Finished: "2021", Score: 9}))
+	hand := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "Low Tide", Seasons: 6}))
+	from := func(n int) int64 { return seasonOf(t, s, u, hand, n) }
+	one := must[int64](t)(s.AddPass(ctx, u, hand, PassInput{SeasonID: from(1), Status: "done", Finished: "2021", Score: 9}))
+	two := must[int64](t)(s.AddPass(ctx, u, hand, PassInput{SeasonID: from(2), Status: "done", Finished: "2021", Score: 9}))
+	gone := must[int64](t)(s.AddPass(ctx, u, hand, PassInput{SeasonID: from(2), Status: "dropped"}))
+	check(t, s.TrashPass(ctx, u, gone))
+	four := must[int64](t)(s.AddPass(ctx, u, hand, PassInput{SeasonID: from(4), Status: "done"}))
+	six := must[int64](t)(s.AddPass(ctx, u, hand, PassInput{SeasonID: from(6), Status: "done"}))
+	whole := must[int64](t)(s.AddPass(ctx, u, hand, PassInput{Status: "dropped", Finished: "2010"}))
+
+	to := func(m EntriesMerge) (out []int64) {
+		for _, x := range m.Seasons {
+			out = append(out, x.To)
 		}
-		check(t, s.TrashPass(ctx, u, pass))
-		if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, x[0], x[1])); m.Blocked != "" {
-			t.Errorf("%v with nothing logged: %+v", x, m)
+		return out
+	}
+	m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, hand, nil))
+	if want := []int64{seasonOf(t, s, u, a, 1), seasonOf(t, s, u, a, 2), 0, 0}; !m.Ask || !slices.Equal(to(m), want) || len(m.Same) != 1 || m.Same[0].From.ID != one {
+		t.Errorf("by number to %v, want %v; same %+v", to(m), want, m.Same)
+	}
+	picks := map[int64]int64{from(1): seasonOf(t, s, u, a, 3), from(2): seasonOf(t, s, u, a, 1), from(4): 0, from(6): 0}
+	m = must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, hand, picks))
+	if want := []int64{picks[from(1)], picks[from(2)], 0, 0}; !slices.Equal(to(m), want) || len(m.Same) != 1 || m.Same[0].From.ID != two {
+		t.Errorf("as picked to %v, want %v; same %+v", to(m), want, m.Same)
+	}
+	if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, hand, map[int64]int64{from(1): from(2)})); m.Seasons[0].To != seasonOf(t, s, u, a, 1) {
+		t.Errorf("one it doesn't have picked: %v", to(m))
+	}
+	var v *ValidationError
+	if _, err := s.MergeEntries(ctx, u, a, hand, MergeChoices{Seasons: picks, KeepSeasons: seasonsOf(t, s, u, a), Once: map[int64]int{two: 0}, With: map[int64]int64{two: one}, Source: "anilist"}); !errors.As(err, &v) {
+		t.Errorf("counted once with another than it was shown with: %v", err)
+	}
+	res := must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, hand, MergeChoices{Seasons: picks, KeepSeasons: seasonsOf(t, s, u, a), Once: map[int64]int{two: 0}, With: map[int64]int64{two: ours}, Source: "anilist"}))
+	if res.Once != 1 || res.Moved != 4 {
+		t.Errorf("merged %+v", res)
+	}
+	if n := len(res.Entry.Seasons); n != 5 || !res.Entry.Seasons[3].IsCustom || res.Entry.Seasons[4].Title != "Low Tide S5" {
+		t.Errorf("seasons %+v", res.Entry.Seasons)
+	}
+	check(t, s.Restore(ctx, u, "pass", gone))
+	for id, n := range map[int64]int{ours: 1, one: 3, gone: 1, four: 4, six: 5, whole: 0} {
+		if p := must[Pass](t)(s.Pass(ctx, u, id)); p.EntryID != a || p.SeasonIndex != n || n != 0 && p.SeasonID != seasonOf(t, s, u, a, n) {
+			t.Errorf("pass %d is on %+v, want season %d", id, p, n)
+		}
+	}
+}
+
+// Between AniList's and another provider's it asks either way round, once
+// something is logged on a season, and AniList's is the one kept, however
+// little is on it.
+func TestMergeEntriesAnimeOrNot(t *testing.T) {
+	t.Parallel()
+	for _, first := range []bool{true, false} {
+		s, ctx := newStore(t), t.Context()
+		u := user(t, s, "alex@example.com")
+		works := []CatalogWork{twinAnime(2), twin("show", 1, 2)}
+		if !first {
+			slices.Reverse(works)
+		}
+		var ids []int64
+		for _, w := range works {
+			ids = append(ids, must[Added](t)(s.AddFromCatalog(ctx, u, w, false)).EntryID)
+		}
+		a, b := ids[0], ids[1]
+		if !first {
+			a, b = b, a
+		}
+		must[int64](t)(s.AddPass(ctx, u, b, PassInput{Status: "dropped", Finished: "2015"}))
+		for _, x := range [][2]int64{{a, b}, {b, a}} {
+			if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, x[0], x[1], nil)); m.Ask {
+				t.Errorf("%v with nothing logged on a season: %+v", x, m)
+			}
+			pass := must[int64](t)(s.AddPass(ctx, u, x[1], PassInput{SeasonID: seasonOf(t, s, u, x[1], 2), Status: "done"}))
+			if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, x[0], x[1], nil)); !m.Ask || m.Blocked != "" || len(m.Seasons) != 1 || m.Seasons[0].To != seasonOf(t, s, u, x[0], 2) {
+				t.Errorf("%v: %+v", x, m)
+			}
+			check(t, s.TrashPass(ctx, u, pass))
+		}
+		list, _, err := s.LikelySameEntries(ctx, u, false, Window{})
+		if err != nil || len(list) != 1 || list[0].Keeps != a {
+			t.Errorf("pairs %+v, %v; want %d kept", list, err, a)
 		}
 	}
 }
@@ -394,7 +656,7 @@ func TestMergeEntriesOwned(t *testing.T) {
 		check(t, err)
 		return out
 	}
-	if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, b)); len(m.Owned) != 3 {
+	if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, b, nil)); len(m.Owned) != 3 {
 		t.Errorf("owned %v", m.Owned)
 	}
 	must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, b, MergeChoices{Once: map[int64]int{from: 0}, Source: "igdb"}))
@@ -424,10 +686,10 @@ func TestMergeEntriesTwoGames(t *testing.T) {
 		return id
 	}
 	a, b, c := game(`{"steam": 1145350, "gog": "x"}`), game(`{"steam": 2}`), game(`{"steam": "1145350", "epic": "y"}`)
-	if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, b)); m.Blocked != "merge.two_games" || m.By != "steam" {
+	if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, b, nil)); m.Blocked != "merge.two_games" || m.By != "steam" {
 		t.Errorf("two games %+v", m)
 	}
-	if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, c)); m.Blocked != "" {
+	if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, c, nil)); m.Blocked != "" {
 		t.Errorf("the same game %+v", m)
 	}
 	// The store's ID isn't what tells apart one from IGDB.
@@ -437,7 +699,7 @@ func TestMergeEntriesTwoGames(t *testing.T) {
 	}
 	x, y := igdb(10), igdb(20)
 	for _, pair := range [][2]int64{{x, y}, {x, b}} {
-		if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, pair[0], pair[1])); m.Blocked != "" {
+		if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, pair[0], pair[1], nil)); m.Blocked != "" {
 			t.Errorf("onto one from IGDB %+v", m)
 		}
 	}
@@ -608,7 +870,7 @@ func TestMergeEntriesBacklog(t *testing.T) {
 		}
 		_, err := s.DB.ExecContext(ctx, `UPDATE library_entries SET in_backlog = ?1, backlog_rank = iif(?1, 'z' || id, NULL) WHERE id = ?2`, tc.from, b)
 		check(t, err)
-		if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, b)); m.Backlog != tc.want {
+		if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, b, nil)); m.Backlog != tc.want {
 			t.Errorf("%+v: %v", tc, m.Backlog)
 		}
 		if e := must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, b, MergeChoices{})).Entry; e.InBacklog != (tc.want || tc.keep && !tc.open) {
@@ -685,8 +947,8 @@ func TestSamePasses(t *testing.T) {
 		"open and finished":         {[]Pass{open(1, "in_progress", "2020")}, []Pass{done(2, "2020")}, nil},
 		"the surest first":          {[]Pass{done(1, ""), done(3, "2020-01"), done(5, "2020-01-02")}, []Pass{done(2, "2020-01-02"), done(4, "2020-01-05")}, [][2]int64{{5, 2}, {3, 4}}},
 		"each once":                 {[]Pass{done(1, "2020")}, []Pass{done(2, "2020"), done(4, "2020")}, [][2]int64{{1, 2}}},
-		"a season by number":        {[]Pass{season(done(1, "2020"), 10, 2)}, []Pass{season(done(2, "2020"), 20, 2)}, [][2]int64{{1, 2}}},
-		"another season":            {[]Pass{season(done(1, "2020"), 10, 1)}, []Pass{season(done(2, "2020"), 20, 2)}, nil},
+		"the same season":           {[]Pass{season(done(1, "2020"), 10, 2)}, []Pass{season(done(2, "2020"), 10, 2)}, [][2]int64{{1, 2}}},
+		"another of that number":    {[]Pass{season(done(1, "2020"), 10, 2)}, []Pass{season(done(2, "2020"), 20, 2)}, nil},
 		"a season and the show":     {[]Pass{season(done(1, "2020"), 10, 1)}, []Pass{done(2, "2020")}, nil},
 		"seasons with no numbers":   {[]Pass{season(done(1, "2020"), 10, 0)}, []Pass{season(done(2, "2020"), 20, 0)}, nil},
 	} {

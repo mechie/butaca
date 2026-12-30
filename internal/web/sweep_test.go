@@ -219,6 +219,9 @@ func TestRouteSweep(t *testing.T) {
 				} else if rawCols[col] {
 					continue
 				}
+				if slices.Contains(strings.Fields(r.common), col) {
+					continue
+				}
 				if own[col] == theirs[col] {
 					t.Fatalf("%s: alex and robin share row %s; select one only alex can reach", col, own[col])
 				}

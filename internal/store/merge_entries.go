@@ -26,6 +26,11 @@ type EntriesMerge struct {
 	// Either says that From could be kept instead: both are from
 	// providers, or both entered by hand. Of one each, the provider's is.
 	Either bool
+	// Seasons are the seasons of From with something logged, and which of
+	// Keep's each is. Ask says that it's for the user to look at: numbers
+	// don't tell, as AniList has its own, or one has no counterpart.
+	Seasons []MergeSeason
+	Ask     bool
 	// Same are the pairs of passes that are likely one, logged on both.
 	Same []SamePass
 	// What Keep gains besides passes and plays.
@@ -37,6 +42,8 @@ type EntriesMerge struct {
 	Ranked       []int // years From is ranked in, and Keep isn't
 	Counted      []int // years only From's activity counts it in
 	Cover        bool  // From's cover, as Keep's work, entered by hand, has none
+	Details      Work  // From's release date, original title, genres and store IDs that Keep's work, entered by hand, lacks
+	NewSeasons   int   // From's seasons with nothing logged, entered by hand, that Keep lacks
 	Notes        string
 	Score        int // board games: From's, as Keep has none
 	// Scores says that both have a score of their own (board games) and
@@ -44,9 +51,17 @@ type EntriesMerge struct {
 	Scores bool
 	// DropsCover says that the cover the user added to From is deleted.
 	DropsCover bool
-	// Blocked is why they can't merge this way round, a message ID, ""
-	// if they can, and By the season or the store it's about.
+	// Blocked is why they can't merge, a message ID, "" if they can, and By the store it's about.
 	Blocked, By string
+}
+
+// MergeSeason is a season with something logged, and the one of the kept
+// show it goes to: 0 leaves it as it is, a season of its own there after
+// the others.
+type MergeSeason struct {
+	Work   Work
+	Passes []Pass
+	To     int64
 }
 
 // SamePass is a pass of each entry that are likely the same: From's
@@ -78,12 +93,11 @@ func (p Pass) When() fuzzy.Date {
 func (p Pass) open() bool { return p.Status == "in_progress" || p.Status == "paused" }
 
 // alike says how sure it is that a pass of each entry is the same one: 0
-// (it isn't), or more the more they agree. They're of the same season,
-// both finished, both given up or both still open, and what one says of
+// (it isn't), or more the more they agree. They're of the same season
+// (b's being the one it goes to), both finished, both given up or both still open, and what one says of
 // its dates doesn't contradict the other.
 func alike(a, b Pass) int {
-	sameSeason := a.SeasonID == 0 && b.SeasonID == 0 || a.SeasonIndex > 0 && a.SeasonIndex == b.SeasonIndex
-	if !sameSeason || a.open() != b.open() || !a.open() && a.Status != b.Status {
+	if a.SeasonID != b.SeasonID || a.open() != b.open() || !a.open() && a.Status != b.Status {
 		return 0
 	}
 	if _, _, ok := oneSpan(a, b); !ok {
@@ -199,17 +213,19 @@ func samePasses(keep, from []Pass) []SamePass {
 	return out
 }
 
-// MergeEntriesPreview says what MergeEntries would do. ErrNotFound: the
-// health page finds no such pair in the user's library.
-func (s *Store) MergeEntriesPreview(ctx context.Context, userID, keep, from int64) (EntriesMerge, error) {
+// MergeEntriesPreview says what MergeEntries would do, with seasons going
+// where the user says (from From's to Keep's or 0; those it leaves out, or
+// that Keep doesn't have, go by number). ErrNotFound: the health page finds
+// no such pair in the user's library.
+func (s *Store) MergeEntriesPreview(ctx context.Context, userID, keep, from int64, seasons map[int64]int64) (EntriesMerge, error) {
 	if _, _, err := s.healthProblem(ctx, userID, "", HealthTwice, keep, from); err != nil {
 		return EntriesMerge{}, err
 	}
-	return s.entriesMerge(ctx, userID, keep, from)
+	return s.entriesMerge(ctx, userID, keep, from, seasons)
 }
 
 // entriesMerge is MergeEntriesPreview for two entries known to be alike.
-func (s *Store) entriesMerge(ctx context.Context, userID, keep, from int64) (EntriesMerge, error) {
+func (s *Store) entriesMerge(ctx context.Context, userID, keep, from int64, seasons map[int64]int64) (EntriesMerge, error) {
 	var m EntriesMerge
 	var err error
 	if m.Keep, err = s.Entry(ctx, userID, keep); err != nil {
@@ -225,7 +241,8 @@ func (s *Store) entriesMerge(ctx context.Context, userID, keep, from int64) (Ent
 		return m, err
 	}
 	m.Either = m.Keep.Work.IsCustom == m.From.Work.IsCustom
-	m.Same = samePasses(m.KeepPasses, m.FromPasses)
+	m.Seasons, m.Ask = m.seasons(seasons)
+	m.Same = samePasses(m.KeepPasses, m.goingTo())
 	m.Blocked, m.By = m.blocked()
 	m.Notes = m.From.Notes
 	if m.Notes == m.Keep.Notes {
@@ -240,11 +257,46 @@ func (s *Store) entriesMerge(ctx context.Context, userID, keep, from int64) (Ent
 		m.Cover = m.Keep.Work.IsCustom && m.Keep.Work.CoverPath == ""
 		m.DropsCover = !m.Cover
 	}
+	m.Details = m.details()
+	if m.From.Work.IsCustom && !m.Ask && !fromAniList(m.Keep.Work) {
+		for _, w := range m.From.Seasons {
+			if m.Numbered(w) == 0 && !slices.ContainsFunc(m.Seasons, func(x MergeSeason) bool { return x.Work.ID == w.ID }) {
+				m.NewSeasons++
+			}
+		}
+	}
 	m.Backlog = m.From.InBacklog && !m.Keep.InBacklog && !slices.ContainsFunc(append(m.KeepPasses, m.FromPasses...), Pass.open)
 	return m, s.mergeGains(ctx, userID, &m)
 }
 
-// blocked is why the entries can't merge this way round (EntriesMerge).
+// details is what the kept work, entered by hand, takes from the other
+// (mergeUserWorks).
+func (m EntriesMerge) details() (w Work) {
+	keep, from := m.Keep.Work, m.From.Work
+	if !keep.IsCustom || !from.IsCustom {
+		return w
+	}
+	if keep.ReleaseDate == "" {
+		w.ReleaseDate = from.ReleaseDate
+	}
+	if keep.OriginalTitle == "" {
+		w.OriginalTitle = from.OriginalTitle
+	}
+	if len(keep.Genres) == 0 {
+		w.Genres = from.Genres
+	}
+	for id, v := range from.ExternalIDs {
+		if _, ok := keep.ExternalIDs[id]; !ok && slices.Contains(Services, id) {
+			if w.ExternalIDs == nil {
+				w.ExternalIDs = map[string]any{}
+			}
+			w.ExternalIDs[id] = v
+		}
+	}
+	return w
+}
+
+// blocked is why the entries can't merge (EntriesMerge).
 func (m EntriesMerge) blocked() (msg, by string) {
 	if m.Keep.Work.IsCustom && m.From.Work.IsCustom && m.Keep.Work.Type == "game" {
 		// Each goes by its own ID there, and a game entered by hand has one.
@@ -255,18 +307,69 @@ func (m EntriesMerge) blocked() (msg, by string) {
 			}
 		}
 	}
-	for _, p := range m.FromPasses {
-		switch {
-		case p.SeasonID == 0:
-		case fromAniList(m.Keep.Work) != fromAniList(m.From.Work):
-			// AniList's seasons aren't the others': the review queue maps
-			// them, not their numbers.
-			return "merge.anime_seasons", p.SeasonTitle
-		case !m.From.Work.IsCustom && !slices.ContainsFunc(m.Keep.Seasons, func(w Work) bool { return w.SortIndex == p.SeasonIndex }):
-			return "merge.season_missing", p.SeasonTitle
+	return "", ""
+}
+
+// seasons are the seasons of From with something logged and where each
+// goes, by the user's picks, else by number, and whether to ask. A show
+// entered by hand brings the ones the other lacks along unasked, but for
+// AniList's.
+func (m EntriesMerge) seasons(picks map[int64]int64) (out []MergeSeason, ask bool) {
+	across := m.AcrossAniList()
+	has := func(id int64) bool {
+		return slices.ContainsFunc(m.Keep.Seasons, func(w Work) bool { return w.ID == id })
+	}
+	for _, w := range m.From.Seasons {
+		x := MergeSeason{Work: w, To: m.Numbered(w)}
+		for _, p := range m.FromPasses {
+			if p.SeasonID == w.ID {
+				x.Passes = append(x.Passes, p)
+			}
+		}
+		if len(x.Passes) == 0 {
+			continue
+		}
+		ask = ask || across || x.To == 0 && !m.From.Work.IsCustom
+		if to, ok := picks[w.ID]; ok && (to == 0 || has(to)) {
+			x.To = to
+		}
+		out = append(out, x)
+	}
+	return out, ask
+}
+
+// Numbered is the kept show's season of w's number, 0 for none: the
+// provider's before a custom one, as mergeSeasonsByNumber.
+func (m EntriesMerge) Numbered(w Work) (id int64) {
+	for _, k := range m.Keep.Seasons {
+		if w.SortIndex > 0 && k.SortIndex == w.SortIndex && (id == 0 || !k.IsCustom) {
+			id = k.ID
+			if !k.IsCustom {
+				break
+			}
 		}
 	}
-	return "", ""
+	return id
+}
+
+// AcrossAniList says that one of the two is AniList's, which has seasons,
+// and numbers, of its own.
+func (m EntriesMerge) AcrossAniList() bool {
+	return fromAniList(m.Keep.Work) != fromAniList(m.From.Work)
+}
+
+// goingTo are From's passes, each on the season it goes to: one that stays
+// its own is none of Keep's.
+func (m EntriesMerge) goingTo() []Pass {
+	out := slices.Clone(m.FromPasses)
+	for i, p := range out {
+		for _, x := range m.Seasons {
+			if x.Work.ID == p.SeasonID && x.To != 0 {
+				out[i].SeasonID = x.To
+			}
+		}
+	}
+	return out
 }
 
 // idText is an external ID as text, a number or not.
@@ -326,8 +429,8 @@ func (s *Store) mergeGains(ctx context.Context, userID int64, m *EntriesMerge) e
 
 // mergeKeeps is which of two alike entries a merge keeps unless the user
 // says otherwise: the provider's of one from a provider and one entered
-// by hand; else the one that can take the other in, the one with more
-// logged, or the older.
+// by hand, AniList's of two; else the one whose seasons the other's go to,
+// the one with more logged, or the older.
 func (s *Store) mergeKeeps(ctx context.Context, userID int64, a, b Entry) (int64, error) {
 	if a.Work.IsCustom != b.Work.IsCustom {
 		if a.Work.IsCustom {
@@ -338,14 +441,21 @@ func (s *Store) mergeKeeps(ctx context.Context, userID int64, a, b Entry) (int64
 	if b.ID < a.ID {
 		a, b = b, a
 	}
-	m, err := s.entriesMerge(ctx, userID, a.ID, b.ID)
+	if anime := fromAniList(a.Work); anime != fromAniList(b.Work) {
+		if anime {
+			return a.ID, nil
+		}
+		return b.ID, nil
+	}
+	m, err := s.entriesMerge(ctx, userID, a.ID, b.ID, nil)
 	if err != nil {
 		return 0, err
 	}
 	other := EntriesMerge{Keep: b, From: a, FromPasses: m.KeepPasses}
-	blocked, _ := other.blocked()
-	if (m.Blocked == "") != (blocked == "") {
-		if blocked == "" {
+	_, lacks := m.seasons(nil)
+	_, lacked := other.seasons(nil)
+	if lacks != lacked {
+		if lacks {
 			return b.ID, nil
 		}
 		return a.ID, nil
@@ -364,6 +474,14 @@ type MergeChoices struct {
 	// real. Together they're the ones the page asked about.
 	Once  map[int64]int
 	Apart []int64
+	// With says which pass of the kept entry each of them was shown to be
+	// the same as.
+	With map[int64]int64
+	// Seasons say where each of the seasons the page asked about goes
+	// (EntriesMerge.Ask), as MergeSeason.To does, and KeepSeasons which
+	// seasons of the kept show it offered, in order.
+	Seasons     map[int64]int64
+	KeepSeasons []int64
 	// Score is the one kept, where both entries have their own and they
 	// differ (EntriesMerge.Scores).
 	Score int
@@ -384,14 +502,14 @@ type EntriesMerged struct {
 
 // MergeEntries merges one of the user's entries into another that is the
 // same work, with everything on it (mergeEntry). A work entered by hand
-// goes too, its seasons into the kept one's by number; a provider's stays
-// in the catalog, as others may have it. A pass on both, by the user's
+// goes too, its seasons into the kept one's by number, or as the user says
+// (MergeChoices.Seasons); a provider's stays in the catalog, as others may have it. A pass on both, by the user's
 // say, is counted once. It's refused (ErrNotFound, or a ValidationError)
 // when it isn't what the page showed.
 func (s *Store) MergeEntries(ctx context.Context, userID, keep, from int64, in MergeChoices) (EntriesMerged, error) {
 	var res EntriesMerged
 	err := withTx(ctx, s.DB, func(ctx context.Context, tx *sql.Tx) error {
-		m, err := s.MergeEntriesPreview(ctx, userID, keep, from)
+		m, err := s.MergeEntriesPreview(ctx, userID, keep, from, in.Seasons)
 		if err != nil {
 			return err
 		}
@@ -447,8 +565,23 @@ var errMergeChanged = invalid("merge", "error.merge_changed")
 // chosen are the passes to count once, by the user's choices, which are
 // refused if they aren't among the ones offered.
 func (m EntriesMerge) chosen(in MergeChoices) ([]SamePass, error) {
+	asked := 0
+	if m.Ask {
+		asked = len(m.Seasons)
+	}
+	for _, x := range m.Seasons {
+		if to, ok := in.Seasons[x.Work.ID]; ok != m.Ask || ok && to != x.To {
+			return nil, errMergeChanged
+		}
+	}
+	if len(in.Seasons) != asked || m.Ask && !slices.EqualFunc(in.KeepSeasons, m.Keep.Seasons, func(id int64, w Work) bool { return id == w.ID }) {
+		return nil, errMergeChanged
+	}
 	var once []SamePass
 	for _, p := range m.Same {
+		if k, ok := in.With[p.From.ID]; ok && k != p.Keep.ID {
+			return nil, errMergeChanged
+		}
 		score, ok := in.Once[p.From.ID]
 		if !ok {
 			if !slices.Contains(in.Apart, p.From.ID) {
@@ -530,9 +663,16 @@ func mergeUserWorks(ctx context.Context, tx *sql.Tx, userID int64, m EntriesMerg
 	if err := tx.QueryRowContext(ctx, `SELECT CAST(external_ids ->> ('$.' || nullif(?, '')) AS TEXT) FROM works WHERE id = ?`, source, into.ID).Scan(&sourceID); err != nil {
 		return "", err
 	}
-	if !from.IsCustom {
-		if err := moveSeasonPasses(ctx, tx, m.From.ID, from.ID, into.ID); err != nil {
+	if m.Ask {
+		if err := moveSeasons(ctx, tx, m); err != nil {
 			return "", err
+		}
+	}
+	if !from.IsCustom {
+		if !m.Ask {
+			if err := moveSeasonPasses(ctx, tx, m.From.ID, from.ID, into.ID); err != nil {
+				return "", err
+			}
 		}
 		if err := mergeEntry(ctx, tx, m.Keep.ID, m.From.ID); err != nil {
 			return "", err
@@ -559,7 +699,7 @@ func mergeUserWorks(ctx context.Context, tx *sql.Tx, userID int64, m EntriesMerg
 		}
 	}
 	if fromAniList(into) {
-		// The user's seasons, with nothing logged on them (blocked), aren't
+		// The user's seasons with nothing left on them (moveSeasons) aren't
 		// AniList's, which every user sees.
 		if _, err := tx.ExecContext(ctx, `UPDATE works SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+` WHERE parent_id = ? AND deleted_at IS NULL`, from.ID); err != nil {
 			return "", err
@@ -581,6 +721,66 @@ func mergeUserWorks(ctx context.Context, tx *sql.Tx, userID int64, m EntriesMerg
 		return "", err
 	}
 	return dropped, retitleCustomSeasons(ctx, tx, into.ID)
+}
+
+// moveSeasons takes what's logged on the seasons of the entry that goes to
+// the kept show's, by the user's picks, what's in the Trash with it; what's
+// only there goes by number, unless AniList has other ones. One left as it is becomes a season entered by hand of the kept show, by its
+// number, if that's free and theirs mean the same, else after the others;
+// a provider's own stays where it is, for its other users.
+func moveSeasons(ctx context.Context, tx *sql.Tx, m EntriesMerge) error {
+	move := func(from, to int64) error {
+		_, err := tx.ExecContext(ctx, `UPDATE passes SET season_work_id = ?, updated_at = `+nowSQL+` WHERE entry_id = ? AND season_work_id = ?`, to, m.From.ID, from)
+		return err
+	}
+	if !m.AcrossAniList() {
+		for _, w := range m.From.Seasons {
+			to := m.Numbered(w)
+			if to == 0 || slices.ContainsFunc(m.Seasons, func(x MergeSeason) bool { return x.Work.ID == w.ID }) {
+				continue
+			}
+			if err := move(w.ID, to); err != nil {
+				return err
+			}
+		}
+	}
+	last, used := 0, map[int]bool{}
+	for _, w := range m.Keep.Seasons {
+		last, used[w.SortIndex] = max(last, w.SortIndex), true
+	}
+	number := map[int64]int{} // of the new ones that keep theirs
+	for _, x := range m.Seasons {
+		if n := x.Work.SortIndex; x.To == 0 && !used[n] && !m.AcrossAniList() {
+			last, used[n], number[x.Work.ID] = max(last, n), true, n
+		}
+	}
+	for _, x := range m.Seasons {
+		to := x.To
+		if to == 0 {
+			n := number[x.Work.ID]
+			if n == 0 {
+				last++
+				n = last
+			}
+			if m.From.Work.IsCustom {
+				if _, err := tx.ExecContext(ctx, `UPDATE works SET parent_id = ?, sort_index = ?, updated_at = `+nowSQL+` WHERE id = ?`,
+					m.Keep.Work.ID, n, x.Work.ID); err != nil {
+					return err
+				}
+				continue
+			}
+			if err := insertSeason(ctx, tx, m.Keep.Work.ID, n, m.Keep.Work.Title); err != nil {
+				return err
+			}
+			if err := tx.QueryRowContext(ctx, `SELECT max(id) FROM works WHERE parent_id = ?`, m.Keep.Work.ID).Scan(&to); err != nil {
+				return err
+			}
+		}
+		if err := move(x.Work.ID, to); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // mergePass makes the two passes one, both on the same entry by now: the

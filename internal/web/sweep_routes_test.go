@@ -23,6 +23,9 @@ type sweepRoute struct {
 	// missing is, for a column that isn't a row ID, a value naming
 	// nothing; with it the column is swapped like a row ID.
 	missing map[string]string
+	// common are columns that are rows of shared works, which every user
+	// has the same.
+	common string
 	// again says why a route already in the table is called a second
 	// way, on other rows.
 	again string
@@ -100,10 +103,19 @@ const (
 	dismissed = `SELECT entry_id AS a FROM health_dismissals WHERE user_id = ?1 AND problem = 'covers' AND deleted_at IS NULL ORDER BY id LIMIT 1`
 	// A title Library health finds twice, the one a merge keeps first, and
 	// the watch on both that the other has.
-	twoTitles = `SELECT k.id, h.id AS "from", hp.id AS pass FROM library_entries k JOIN works kw ON kw.id = k.work_id AND NOT kw.is_custom
+	twoTitles = `SELECT k.id, h.id AS "from", hp.id AS pass, kp.id AS "with" FROM library_entries k JOIN works kw ON kw.id = k.work_id AND NOT kw.is_custom
 		JOIN library_entries h ON h.user_id = k.user_id AND h.deleted_at IS NULL JOIN works hw ON hw.id = h.work_id AND hw.is_custom AND hw.title = kw.title
 		JOIN passes kp ON kp.entry_id = k.id JOIN passes hp ON hp.entry_id = h.id AND hp.finished = kp.finished
 		WHERE k.user_id = ?1 AND k.deleted_at IS NULL AND kw.title = 'Low Tide Crossing'`
+	// An anime entered by hand too: S1 on both, S2, and one AniList lacks.
+	twoAnime = `SELECT k.id, h.id AS "from", k1.id AS k1, k2.id AS k2, k3.id AS k3, k4.id AS k4, h1.id AS h1, h2.id AS h2, h5.id AS h5, hp.id AS pass, kp.id AS "with" FROM library_entries k
+		JOIN works kw ON kw.id = k.work_id AND kw.external_ids ->> '$.anilist' IS NOT NULL
+		JOIN works hw ON hw.title = kw.title AND hw.type = 'show' AND hw.is_custom JOIN library_entries h ON h.work_id = hw.id AND h.user_id = k.user_id
+		JOIN works k1 ON k1.parent_id = kw.id AND k1.sort_index = 1 JOIN works k2 ON k2.parent_id = kw.id AND k2.sort_index = 2
+		JOIN works k3 ON k3.parent_id = kw.id AND k3.sort_index = 3 JOIN works k4 ON k4.parent_id = kw.id AND k4.sort_index = 4
+		JOIN works h1 ON h1.parent_id = hw.id AND h1.sort_index = 1 JOIN works h2 ON h2.parent_id = hw.id AND h2.sort_index = 2 JOIN works h5 ON h5.parent_id = hw.id AND h5.sort_index = 5
+		JOIN passes hp ON hp.season_work_id = h1.id AND hp.entry_id = h.id JOIN passes kp ON kp.season_work_id = k1.id AND kp.entry_id = k.id
+		WHERE k.user_id = ?1 AND k.deleted_at IS NULL AND h.deleted_at IS NULL AND kw.title = 'Starlight Courier'`
 	// A playthrough on no store, of a game owned on several, Epic too.
 	storeless = `SELECT p.id FROM v_passes p WHERE p.user_id = ?1 AND p.service IS NULL AND p.entry_id IN
 		(SELECT entry_id FROM entry_owned WHERE service = 'epic' AND state = 'owned') ORDER BY p.id LIMIT 1`
@@ -280,7 +292,10 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /entries/{id}/split", ids: brokenPlay},
 
 	{pattern: "GET /entries/{id}/merge", ids: twoTitles, form: "from={from}"},
-	{pattern: "POST /entries/{id}/merge", ids: twoTitles, form: "from={from}&pass={pass}&same={pass}&score_{pass}=8", invalid: "from={from}&pass={from}&same={from}"},
+	{pattern: "POST /entries/{id}/merge", ids: twoTitles, form: "from={from}&pass={pass}&with_{pass}={with}&same={pass}&score_{pass}=8", invalid: "from={from}&pass={from}&same={from}"},
+	{pattern: "GET /entries/{id}/merge", ids: twoAnime, form: "from={from}&season_{h1}={k2}", common: "k1 k2 k3 k4", again: "an anime's seasons are asked about"},
+	{pattern: "POST /entries/{id}/merge", ids: twoAnime, form: "from={from}&kept_season={k1}&kept_season={k2}&kept_season={k3}&kept_season={k4}&season_{h1}={k1}&season_{h2}={k2}&season_{h5}=0&pass={pass}&with_{pass}={with}&same={pass}&score_{pass}=8",
+		invalid: "from={from}&kept_season={k1}&season_{h1}={k2}", common: "k1 k2 k3 k4", again: "an anime's seasons move"},
 
 	{pattern: "GET /trash", form: "n=2&from=1"},
 	{pattern: "POST /trash/restore", ids: trashed, form: "kind=entry&id={id}&n=60"},

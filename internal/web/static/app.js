@@ -29,11 +29,14 @@
 //                      back to it, and it keeps its back link as they do  collection
 //   data-swap="id…"    GET search form that redraws only those regions     rematch, review_item,
 //                      (a form that also saves searches with its           collection_add,
-//                      formmethod="get" buttons)                           surprise
+//                      formmethod="get" buttons)                          entry_merge,
+//                                                                         surprise
 //   data-live="id…"    search field: as it's typed (and on Enter) its      list_search, library,
-//                      form redraws only those regions                     collection_add
+//                      form redraws only those regions; so does a menu     collection_add,
+//                      picked from                                         entry_merge
 //   data-say           in a region a search redraws: read out by screen    library, people,
-//                      readers, as what's found takes the old one's place collections
+//                      readers, as what's found takes the old one's place collections,
+//                                                                         entry_merge
 //   data-say="text"    on the region itself: that is read out instead     inbox, surprise,
 //                                                                         collection_add
 //   data-grow="n"      a long list's Show more, after its n rows: the next grow
@@ -45,7 +48,8 @@
 //                      waits, with none
 //   data-poll="id…"    something under way: refetch, redraw those regions  entry, review*,
 //                      until it's gone; no form that saves by itself       source_pending,
-//                      goes in one (redraw)                                store, settings
+//                      goes in one (redraw)                                store, settings,
+//                                                                         entry_merge
 //   data-fallback      by-hand link, hidden while data-poll works          same pages, add
 //   data-more="id"     a "more results" link that appends to region id     add
 //   data-append        the list in a region that keeps its rows (by        add, review*, rematch
@@ -566,7 +570,7 @@
   // A list's search runs as it's typed, redrawing the list under it.
   if (window.fetch) {
     var search = function (i, entered) {
-      swap(i.form, null, i.dataset.live.split(" "), entered);
+      if (i.form) swap(i.form, null, i.dataset.live.split(" "), entered);
     };
     document.addEventListener("input", function (ev) {
       var i = ev.target;
@@ -1583,10 +1587,10 @@
     });
     var mine = form.asked = (form.asked || 0) + 1;
     form.missed = null;
-    var had = Object.keys(ticked(form)).sort().join();
+    var had = chosen(form);
     fetchPage(url.href).then(function (doc) {
       if (mine !== form.asked || !form.isConnected) return;
-      if (had !== Object.keys(ticked(form)).sort().join()) {
+      if (had !== chosen(form)) {
         swap(form, button, ids, entered); // ticked meanwhile, which the answer lacks
         return;
       }
@@ -1595,6 +1599,7 @@
       announce(ids, entered);
       if (!form.closest(".sheet")) {
         history.replaceState(null, "", url.href);
+        if (nav && nav.currentEntry && nav.updateCurrentEntry) nav.updateCurrentEntry({ state: { task: task } });
         remember();
       }
       poll();
@@ -1614,6 +1619,15 @@
         if (r) r.removeAttribute("aria-busy");
       });
     });
+  }
+
+  // chosen is what's ticked and picked in a form, to tell a change by.
+  function chosen(form) {
+    return Array.prototype.filter.call(form.elements, function (i) {
+      return i.checked;
+    }).map(function (i) {
+      return i.name + "=" + i.value;
+    }).concat(Object.keys(ticked(form))).sort().join();
   }
 
   // searched is the page a form's search leads to, sent with button (or

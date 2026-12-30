@@ -1331,8 +1331,14 @@ moves over and that there's no Undo, before anything does
 (`store.MergeEntries`). It merges only pairs Library health finds, and
 does what Fix match onto the other's work would, with no search.
 - **Kept**: a provider's over one entered by hand, always. Of two alike,
-  the one that can take the other in, the one with more logged, or the
-  older; the page can swap them.
+  AniList's, the one with all the other's seasons, the one with more
+  logged, or the older; the page can swap them.
+- **Seasons** go by number, unless AniList has one of the two, as it
+  numbers them its own way, or a provider's season logged has none to go
+  to. Then the page asks where each season with something logged goes,
+  with the likeliest picked (`match.MapMerged`: the one of the same name,
+  else of the same number). A new season is as one entered by hand, by its
+  number if that's free, else, or with AniList's, after the others.
 - **A pass on both counts once** unless unticked: same season, both
   finished, both given up or both still open, and dates that don't
   contradict each other (two open ones may have started on other days of
@@ -1343,12 +1349,10 @@ does what Fix match onto the other's work would, with no search.
 - **What's owned stays owned**: Steam's games follow onto the kept
   game, and a service only the counted-once pass named is kept by hand.
 - **The work entered by hand goes** with its cover, unless the kept one
-  is by hand too and has none. A provider's stays in the catalog.
-- **Not from here**: two providers' shows where something is logged on a
-  season the kept one lacks (one entered by hand brings its own along),
-  or on any, from or to AniList, which numbers them its own way.
-  Nor two games entered by hand that go by different IDs at one store.
-  The page says so and leads to both entries.
+  is by hand too and has none; such a one takes its date, original title,
+  genres and store links where it has none. A provider's stays in the catalog.
+- **Not from here**: two games entered by hand that go by different IDs
+  at one store. The page says so and offers Not a problem.
 - **Rejected: merging in one tap**, as nothing takes it back; and **Merge
   all**, as two films can share a title.
 

@@ -789,6 +789,17 @@ func (sd *seeder) health() {
 		Released: fmt.Sprintf("%d-10-08", sd.yearsAgo(9)), Pages: 344, Authors: []string{"June Okafor"},
 		Description: "A lamplighter's daughter keeps a harbour town lit through the longest winter on record."}.work(), true)
 
+	// The anime show entered by hand before, its seasons numbered as they
+	// were watched: two that AniList has too, and one it doesn't.
+	courier := sd.entries["Starlight Courier"]
+	byHand := sd.add("show", "Starlight Courier", "", 5, false)
+	sd.entries["Starlight Courier"] = courier
+	if ss := sd.seasons(byHand); len(ss) == 5 {
+		sd.pass(byHand, store.PassInput{SeasonID: ss[0].ID, Status: "done", Started: sd.day(600), Finished: sd.day(560), Score: 8, Companions: []string{"Alex"}})
+		sd.pass(byHand, store.PassInput{SeasonID: ss[1].ID, Status: "done", Started: sd.day(120), Finished: sd.day(95), Score: 7})
+		sd.pass(byHand, store.PassInput{SeasonID: ss[4].ID, Status: "done", Finished: sd.day(210), Notes: "The recap special."})
+	}
+
 	// Read the year before it came out, as written down.
 	salt := sd.add("book", "The Salt Archive", sd.released(0), 0, false)
 	sd.pass(salt, store.PassInput{Status: "done", Started: sd.day(400), Finished: sd.day(390), Score: 6})
