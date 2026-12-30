@@ -21,9 +21,10 @@
     <span class="row-main">
       <a class="title" data-hook="title" id="{{$id}}" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
       {{$season := ""}}{{with .Season}}{{$season = printf "%s · " (t "seasons.short" .)}}{{end}}
-      {{- if .StartedWrong}}<span class="meta">{{$season}}{{t "pass.started_on" (date .Started)}}</span>{{$season = ""}}{{end}}
-      {{- if .FinishedWrong}}<span class="meta">{{$season}}{{t "health.finished" (date .Finished)}}</span>{{end}}
-      {{if not .Future}}<span class="meta">{{t "health.dates.before" (date .Release)}}</span>{{end}}
+      {{- if or .StartedAhead .StartedEarly}}<span class="meta">{{$season}}{{t "pass.started_on" (date .Started)}}</span>{{$season = ""}}{{end}}
+      {{if and .StartedEarly (not .FinishedEarly)}}<span class="meta">{{t "health.dates.before" (date .Release)}}</span>{{end}}
+      {{- if or .FinishedAhead .FinishedEarly}}<span class="meta">{{$season}}{{t "health.finished" (date .Finished)}}</span>{{end}}
+      {{if .FinishedEarly}}<span class="meta">{{t "health.dates.before" (date .Release)}}</span>{{end}}
     </span>
     <div class="trail">
       <a class="button small" href="/passes/{{pid .PassID}}/edit" aria-describedby="{{$id}}">{{t "action.edit"}}</a>

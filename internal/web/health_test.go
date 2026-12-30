@@ -44,6 +44,10 @@ func TestHealthDates(t *testing.T) {
 	pass(store.NewEntry{Type: "show", Title: "Two Seasons", ReleaseDate: "2015", Seasons: 2},
 		store.PassInput{Status: "done", Started: "2013-05-06", Finished: "2014-07-08"})
 
+	// Each date with what's wrong with it: the start is early, the finish
+	// still to come.
+	pass(store.NewEntry{Type: "book", Title: "Two Wrongs", ReleaseDate: "2020"}, store.PassInput{Status: "done", Started: "2019-02", Finished: "2998"})
+
 	c := newApp(t, d)
 	c.lang = "en"
 	_, page, _ := strings.Cut(c.get("/health?show=dates"), `id="health-rows"`)
@@ -51,7 +55,8 @@ func TestHealthDates(t *testing.T) {
 	for _, m := range regexp.MustCompile(`<span class="meta">(.*?)</span>`).FindAllStringSubmatch(page, -1) {
 		lines = append(lines, m[1])
 	}
-	want := []string{"Finished 4 Mar 2998", "S2 · Started 6 May 2013", "Finished 8 Jul 2014", "before it came out (2015)"}
+	want := []string{"Finished 4 Mar 2998", "S2 · Started 6 May 2013", "Finished 8 Jul 2014", "before it came out (2015)",
+		"Started Feb 2019", "before it came out (2020)", "Finished 2998"}
 	if !slices.Equal(lines, want) {
 		t.Errorf("the rows say %q, want %q", lines, want)
 	}

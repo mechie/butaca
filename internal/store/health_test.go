@@ -77,7 +77,7 @@ func TestOddPasses(t *testing.T) {
 	wrong := map[int64][2]bool{}
 	for _, p := range got {
 		ids = append(ids, p.PassID)
-		wrong[p.PassID] = [2]bool{p.StartedWrong, p.FinishedWrong}
+		wrong[p.PassID] = [2]bool{p.StartedAhead || p.StartedEarly, p.FinishedAhead || p.FinishedEarly}
 	}
 	// By title (Ahead, Early Reader, Next Year, Two Seasons), then pass.
 	want := []int64{tomorrow, nextYear, byDay, byMonth, yearPass, seasonPass}
@@ -91,11 +91,11 @@ func TestOddPasses(t *testing.T) {
 	for _, p := range got {
 		switch p.PassID {
 		case tomorrow:
-			if !p.Future || p.Release != "" || p.EntryID != future || p.Title != "Ahead" || p.Type != "book" || p.Finished != "2026-06-16" {
+			if p.Release != "" || p.EntryID != future || p.Title != "Ahead" || p.Type != "book" || p.Finished != "2026-06-16" {
 				t.Errorf("future pass %+v", p)
 			}
 		case byDay:
-			if p.Future || p.Release != "2020-05-01" || p.Started != "2019-12-30" || p.Finished != "2020-05-02" || p.Season != 0 {
+			if p.Release != "2020-05-01" || p.Started != "2019-12-30" || p.Finished != "2020-05-02" || p.Season != 0 {
 				t.Errorf("pass before release %+v", p)
 			}
 		case seasonPass:
@@ -127,9 +127,8 @@ func TestOddPasses(t *testing.T) {
 	if _, n, err := s.OddPasses(ctx, u, today, false, Window{Limit: 10}); err != nil || n.Open != 7 {
 		t.Errorf("once decided: %+v, %v", n, err)
 	}
-	// Both dates of a pass can be wrong, whether it's still to come or
-	// was over before the release; one already here isn't, though it's
-	// also before a release.
+	// Both dates of a pass can be wrong: still to come, before the
+	// release, or one of each.
 	both := pass(other, add(other, "Both", "2020"), PassInput{Started: "2018", Finished: "2019-02"})
 	ahead := pass(other, add(other, "Both Ahead", "2020"), PassInput{Started: "2026-06-16", Finished: "2026-07"})
 	mixed := pass(other, add(other, "Mixed", "2020"), PassInput{Started: "2019", Finished: "2027"})
@@ -137,11 +136,14 @@ func TestOddPasses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, want := range []struct {
-		pass              int64
-		started, finished bool
-	}{{both, true, true}, {ahead, true, true}, {mixed, false, true}} {
-		if p := odd[i]; p.PassID != want.pass || p.StartedWrong != want.started || p.FinishedWrong != want.finished {
+	for i, want := range []OddPass{
+		{PassID: both, StartedEarly: true, FinishedEarly: true},
+		{PassID: ahead, StartedAhead: true, FinishedAhead: true},
+		{PassID: mixed, StartedEarly: true, FinishedAhead: true},
+	} {
+		p := odd[i]
+		if got := (OddPass{PassID: p.PassID, StartedAhead: p.StartedAhead, FinishedAhead: p.FinishedAhead,
+			StartedEarly: p.StartedEarly, FinishedEarly: p.FinishedEarly}); got != want {
 			t.Errorf("wrong dates of %+v, want %+v", p, want)
 		}
 	}
