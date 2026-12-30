@@ -117,7 +117,7 @@ func (c *client) get(path string) string {
 	}
 	b := w.Body.String()
 	checkMessages(c.t, path, b)
-	checkNesting(c.t, path, b)
+	checkNesting(c.t, path, w)
 	if c.lang == "" {
 		c.checkCatalan(path)
 	}
@@ -180,12 +180,12 @@ func checkMessages(t *testing.T, path, body string) {
 // checkNesting fails on a block, such as a form or a <details>, inside
 // an element that only takes text and what goes along a line of it.
 // Browsers cope, but it isn't HTML.
-func checkNesting(t *testing.T, path, body string) {
+func checkNesting(t *testing.T, path string, w *httptest.ResponseRecorder) {
 	t.Helper()
-	if !utf8.ValidString(body) {
-		return // a picture or a zip, whose bytes can look like tags
+	if !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {
+		return // a script's text or a picture's bytes can look like tags
 	}
-	if l := misnested(body); len(l) > 0 {
+	if l := misnested(w.Body.String()); len(l) > 0 {
 		t.Errorf("%s: not valid HTML: %v", path, l)
 	}
 }

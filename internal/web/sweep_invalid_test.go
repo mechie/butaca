@@ -61,7 +61,7 @@ func TestFormErrors(t *testing.T) {
 				a := f.app(t)
 				w := a.doIn(lang, method, path, body)
 				page := w.Body.String()
-				checkNesting(t, path, page)
+				checkNesting(t, path, w)
 				if w.Code != http.StatusUnprocessableEntity {
 					t.Fatalf("%s: %d, want 422\n%s", lang, w.Code, pageMessage(page))
 				}
