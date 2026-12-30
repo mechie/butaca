@@ -21,11 +21,12 @@
     if (!list || input.dataset.chips) return;
     input.dataset.chips = "1";
     // As the server compares names (store.SameName): capital by capital, so
-    // that ς is σ, but ß isn't ss, nor ı an i.
+    // that ς is σ, but ß isn't ss, nor ı an i (ﬅ and ﬆ share a capital).
     var one = function (was, s) { return Array.from(s).length === 1 ? s : was; };
     var low = function (s) {
       return Array.from(s.trim().replace(/\s+/g, " ").normalize("NFD"), function (c) {
         if (c === "ı") return c;
+        if (c === "ﬆ") return "ﬅ";
         c = one(c, c.toUpperCase());
         return one(c, c.toLowerCase());
       }).join("").normalize();

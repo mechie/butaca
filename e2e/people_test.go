@@ -39,7 +39,7 @@ func TestPeople(t *testing.T) {
 	s.wantText("h1", "Morgan")
 	s.wantText(`section:has(h2) `+row(harbor)+` [data-hook=title]`, "Harbor Lights")
 	s.tapToLoad(`a[href="` + twins[0] + `?edit=1"]`)
-	s.typeIn(`input[name=aliases]`, "the twins, Άρης")
+	s.typeIn(`input[name=aliases]`, "the twins, Άρης ﬆ")
 	s.tapToLoad(`form[action="` + twins[0] + `/edit"] [data-hook=save]`)
 	s.wantContains("[data-hook=meta]", "Also the twins")
 	s.open(twins[1] + "?edit=1")
@@ -85,7 +85,7 @@ func TestPeople(t *testing.T) {
 	// In other capitals, as the server reads it: a Greek word ends in
 	// another σ.
 	s.addByHand("movie", "Paper Moons", "done", "")
-	s.typeIn(field, "ΆΡΗσ")
+	s.typeIn(field, "ΆΡΗσ ﬅ\r")
 	if n, m := s.count(chips), s.count(fresh); n != 1 || m != 0 {
 		t.Errorf("%d chips (%d new) for an alias in other capitals, want one known", n, m)
 	}
