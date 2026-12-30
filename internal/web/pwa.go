@@ -68,7 +68,8 @@ func (s *server) serviceWorker(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Write([]byte(`"use strict";
 const CACHE = ` + strconv.Quote("butaca-"+assetVersion+"-"+s.Version) + `;
-const SHELL = ["/static/app.css?v=" + ` + strconv.Quote(assetVersion) + `, "/static/icon-192.png", "/static/favicon.svg", "/offline"];
+const V = ` + strconv.Quote("?v="+assetVersion) + `;
+const SHELL = ["/static/app.css" + V, "/static/app.js" + V, "/static/icon-192.png", "/static/favicon.svg", "/offline"];
 const fresh = (url) => new Request(url, { cache: "reload" });
 let refreshed = Promise.resolve();
 

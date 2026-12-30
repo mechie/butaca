@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 )
 
@@ -307,6 +309,11 @@ func TestOfflineTryAgain(t *testing.T) {
 		}
 		return false
 	})
+	// The page has its script though the browser's own cache let it go.
+	step(s, "empty the browser's cache", chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+		_, err := cdp.Call(ctx, tg, network.ClearBrowserCache, cdp.Empty{})
+		return err
+	}))
 	offline.Store(true)
 	s.open("/people/new?back=%2Fpeople#kept")
 	s.wantContains("h1", "can't be reached")
