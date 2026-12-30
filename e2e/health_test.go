@@ -4,11 +4,11 @@ import (
 	"testing"
 )
 
-// TestHealthFixMatch finds a film in the library twice, from TMDB and
-// entered by hand, on Library health, reached from the menu, and fixes
-// the one by hand's match onto the other: the two merge, and the page
-// has nothing left to show.
-func TestHealthFixMatch(t *testing.T) {
+// TestHealthMerge finds a film in the library twice, from TMDB and
+// entered by hand, on Library health, reached from the menu, and merges
+// them there: the watch on both counts once, with the score picked, and
+// the page has nothing left to show.
+func TestHealthMerge(t *testing.T) {
 	tmdb := fakeTMDB(t)
 	s := start(t, withEnv("TMDB_READ_ACCESS_TOKEN=e2e-tmdb-token", "BUTACA_TMDB_API_BASE="+tmdb.URL))
 	s.open("/add?type=movie&q=Northbound&src=tmdb")
@@ -17,25 +17,37 @@ func TestHealthFixMatch(t *testing.T) {
 	kept := s.entryID()
 	s.addByHand("movie", "Northbound", "none", "")
 	byHand := s.entryID()
+	for id, score := range map[string]string{kept: "7", byHand: "9"} {
+		s.open("/entries/" + id + "/finish")
+		s.tapToLoad(`button[name=score][value="` + score + `"]:not([hidden])`)
+	}
 
 	s.open("/")
 	s.tap(`[data-hook=more] > summary`)
 	s.tapToLoad(`[data-hook=more] a[href="/health"]`)
-	fix := `a[href="/entries/` + byHand + `/match"]`
-	s.tapToLoad(fix)
-	if v := s.value(`input[name=q]`); v != "Northbound" {
-		t.Errorf("the search starts with %q", v)
+	merge := `a[href="/entries/` + kept + `/merge?from=` + byHand + `"]`
+	s.tapToLoad(merge)
+	// Counted once unless unticked, which leaves no score to pick.
+	pick := `label:has(input[name^=score_][value="9"])`
+	s.tap(`label:has(input[name=same])`)
+	if s.shown(pick) != 0 {
+		t.Error("a score to pick with the two kept apart")
 	}
-	// It opens with that search done.
-	s.tap(`[data-key="tmdb:101"] summary`)
-	s.tapToLoad(`[data-key="tmdb:101"] form[action="/entries/` + byHand + `/match"] button`)
-	if p := s.path(); p != "/entries/"+kept {
-		t.Fatalf("after picking: %s, want the TMDB entry", p)
+	s.tap(`label:has(input[name=same])`)
+	s.tap(pick)
+	s.tapToLoad(`[data-hook=confirm]`)
+	if p := s.path(); p != "/health?show=twice" {
+		t.Fatalf("after merging: %s", p)
 	}
-
-	s.open("/health")
-	if n := s.count(fix); n != 0 {
+	if n := s.count(merge); n != 0 {
 		t.Error("the pair is still on Library health")
+	}
+	s.open("/entries/" + kept)
+	if got := s.text(`[data-hook=badges] [data-hook=score]`); got != "9" {
+		t.Errorf("scored %q", got)
+	}
+	if n := s.count(`#watches a[href$="/edit"]`); n != 1 {
+		t.Errorf("%d watches", n)
 	}
 }
 

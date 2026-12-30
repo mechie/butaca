@@ -1279,8 +1279,7 @@ and the user would want it fixed:
 - **People**: names that fold alike (case, accents, punctuation), or one
   named like another's alias. Merge keeps the one used more.
 - **Twice**: two entries of a type whose titles fold alike and whose
-  known years agree. Fix match on the one entered by hand (or the later
-  of two from providers) merges them.
+  known years agree. They merge from the row (below).
 - **Covers**: titles entered by hand, of a type that has covers. A
   provider work's cover comes with it.
 - **100%**: a game with every Steam achievement unlocked and
@@ -1325,6 +1324,33 @@ and the user would want it fixed:
   problem, so it comes back when they change (a new year, a renamed
   person); a missing cover has none. Dismissed lists them, with Show again; that's the undo, as
   the toast's Undo belongs to an entry's history and these aren't in it.
+
+### Library health merges a title in the library twice (2026-12-30)
+Merge, on a pair's row, opens a page that says which entry is kept, what
+moves over and that there's no Undo, before anything does
+(`store.MergeEntries`). It merges only pairs Library health finds, and
+does what Fix match onto the other's work would, with no search.
+- **Kept**: a provider's over one entered by hand, always. Of two alike,
+  the one that can take the other in, the one with more logged, or the
+  older; the page can swap them.
+- **A pass on both counts once** unless unticked: same season, both
+  finished, both given up or both still open, and dates that don't
+  contradict each other (two open ones may have started on other days of
+  a year), nor make it count in years neither does. The kept one takes the
+  finer dates, what it lacks, and everyone and the notes of both; the
+  other goes to the Trash. Two different scores are the user's pick;
+  the page says what else they differ in, and the kept one's stays.
+- **What's owned stays owned**: Steam's games follow onto the kept
+  game, and a service only the counted-once pass named is kept by hand.
+- **The work entered by hand goes** with its cover, unless the kept one
+  is by hand too and has none. A provider's stays in the catalog.
+- **Not from here**: two providers' shows where something is logged on a
+  season the kept one lacks (one entered by hand brings its own along),
+  or on any, from or to AniList, which numbers them its own way.
+  Nor two games entered by hand that go by different IDs at one store.
+  The page says so and leads to both entries.
+- **Rejected: merging in one tap**, as nothing takes it back; and **Merge
+  all**, as two films can share a title.
 
 ### Stats is the year in review (2026-11-12)
 Stats opens on this year's review; a year's list is Library's year

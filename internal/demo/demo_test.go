@@ -396,6 +396,12 @@ var features = []struct{ name, query string }{
 	{"a title in the library twice, from TMDB and by hand", `SELECT count(*) FROM v_library a JOIN works aw ON aw.id = a.work_id
 		JOIN v_library b ON b.title = a.title AND b.type = a.type JOIN works bw ON bw.id = b.work_id AND bw.is_custom AND NOT aw.is_custom
 		WHERE aw.external_ids ->> '$.tmdb' IS NOT NULL`},
+	{"a watch on both of those, scored otherwise", `SELECT count(*) FROM v_library a JOIN works aw ON aw.id = a.work_id AND NOT aw.is_custom
+		JOIN v_library b ON b.title = a.title AND b.type = a.type JOIN works bw ON bw.id = b.work_id AND bw.is_custom
+		JOIN v_passes ap ON ap.entry_id = a.entry_id JOIN v_passes bp ON bp.entry_id = b.entry_id AND bp.finished = ap.finished AND bp.score <> ap.score`},
+	{"a book in the library from both of its sources", `SELECT count(*) FROM v_library a JOIN works aw ON aw.id = a.work_id
+		JOIN v_library b ON b.title = a.title AND b.type = a.type JOIN works bw ON bw.id = b.work_id
+		WHERE aw.external_ids ->> '$.openlibrary' IS NOT NULL AND bw.external_ids ->> '$.hardcover' IS NOT NULL`},
 	{"a Steam playthrough with no hours", `SELECT count(*) FROM steam_games g JOIN works w ON w.external_ids ->> '$.steam' = g.app_id JOIN library_entries e ON e.work_id = w.id
 		JOIN passes p ON p.entry_id = e.id WHERE g.minutes > 0 AND p.status = 'done' AND p.hours IS NULL AND p.started IS NULL`},
 	{"a game in progress not played for months", `SELECT count(*) FROM steam_games g JOIN works w ON w.external_ids ->> '$.steam' = g.app_id JOIN library_entries e ON e.work_id = w.id
@@ -700,7 +706,8 @@ func TestSeedCovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	covered := 0
+	covered := map[string]bool{}
+	var bare []string
 	for rows.Next() {
 		var title, typ, file string
 		if err := rows.Scan(&title, &typ, &file); err != nil {
@@ -716,7 +723,11 @@ func TestSeedCovers(t *testing.T) {
 		if typ == "podcast" {
 			t.Errorf("podcast %s has a stand-in", title)
 		}
-		covered++
+		if file == "" {
+			bare = append(bare, title)
+			continue
+		}
+		covered[title] = true
 		if !covers.FileName.MatchString(file) || !strings.HasSuffix(file, ".jpg") {
 			t.Errorf("%s: cover %q, want a .jpg", title, file)
 			continue
@@ -741,8 +752,13 @@ func TestSeedCovers(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if covered != len(demoCovers) {
-		t.Errorf("%d works have stand-ins, want %d", covered, len(demoCovers))
+	for _, title := range bare { // fine for a title in the library twice, on one of the two
+		if !covered[title] {
+			t.Errorf("%s has no cover", title)
+		}
+	}
+	if len(covered) != len(demoCovers) {
+		t.Errorf("%d titles have stand-ins, want %d", len(covered), len(demoCovers))
 	}
 	var photos int
 	if err := s.DB.QueryRowContext(t.Context(), `SELECT count(*) FROM people WHERE photo_path IS NOT NULL AND deleted_at IS NULL`).Scan(&photos); err != nil {

@@ -125,10 +125,10 @@ func TestHealth(t *testing.T) {
 		`href="/passes/`+c.id(early)+`/edit"`, "Started 30 Dec 2023", "before it came out (8 Mar 2024)",
 		// People: merged, the lower ID kept on a tie.
 		`href="/people/`+c.id(zoe)+`/merge?from=`+c.id(zoe2)+`"`, "Zoë and Zoe",
-		// Twice: fixed on the later one's match, both being TMDB's, or on
-		// the one entered by hand.
-		`href="/entries/`+c.id(again)+`/match"`, "TMDB, 2024", `href="/entries/`+c.id(ferryHand)+`/match"`,
-		"Entered by hand</span>", `<a href="/entries/`+c.id(ferry)+`">Also: TMDB, 2019`,
+		// Twice: merged, the one with more logged kept, or the provider's of
+		// one entered by hand.
+		`href="/entries/`+c.id(northbound)+`/merge?from=`+c.id(again)+`"`, "TMDB, 2024", `href="/entries/`+c.id(ferry)+`/merge?from=`+c.id(ferryHand)+`"`,
+		`<span class="meta">TMDB, 2019</span>`, `<span class="meta">Entered by hand</span>`,
 		// Coverless custom works: the edit form, which takes a cover.
 		`href="/entries/`+c.id(books[0])+`/edit" aria-describedby="health-covers-`+c.id(books[0])+`">Add cover`,
 		`id="health-covers-`+c.id(books[0])+`" href="/entries/`+c.id(books[0])+`"`,

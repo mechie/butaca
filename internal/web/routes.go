@@ -27,6 +27,8 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("GET /entries/{id}", s.entry)
 	mux.HandleFunc("GET /entries/{id}/edit", s.entryEditForm)
 	mux.HandleFunc("POST /entries/{id}/edit", s.entryEdit)
+	mux.HandleFunc("GET /entries/{id}/merge", s.entryMergeForm)
+	mux.HandleFunc("POST /entries/{id}/merge", s.entryMerge)
 	mux.HandleFunc("GET /entries/{id}/delete", s.entryDeleteConfirm)
 	mux.HandleFunc("POST /entries/{id}/delete", s.entryDelete)
 	mux.HandleFunc("POST /entries/{id}/backlog", s.entryBacklog)

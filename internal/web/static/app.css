@@ -1066,12 +1066,11 @@ svg.art { display: block; max-width: 100%; height: auto; }
 .row :is(button, .button, a:not(.title), input, select, summary, .handle),
 .card :is(button, .button, a:not(.title), input, select, summary, .handle) { position: relative; z-index: 1; }
 /* Links alone in a paragraph or list item ("Back", "View on …",
-   Settings' lists), the other of two alike on Library health, and an
-   item's "Also on" links: the pad reaches past the text, not over other
-   links. */
-main :is(p, li) > a:only-child, .rate-card h2 a, .results .meta a, ul.health .meta > a, .item .genres a,
+   Settings' lists), and an item's "Also on" links: the pad reaches past
+   the text, not over other links. */
+main :is(p, li) > a:only-child, .rate-card h2 a, .results .meta a, .item .genres a,
 .bar-head a, .tag a, .lead a, button.small, .button.small { position: relative; }
-main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .results .meta a::before, ul.health .meta > a::before, .item .genres a::before, .bar-head a::before, .tag a::before, .lead a::before, button.small::before, .button.small::before {
+main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .results .meta a::before, .item .genres a::before, .bar-head a::before, .tag a::before, .lead a::before, button.small::before, .button.small::before {
   content: ""; position: absolute;
   top: min(0px, calc((100% - var(--tap)) / 2)); bottom: min(0px, calc((100% - var(--tap)) / 2));
   left: min(0px, calc((100% - var(--tap)) / 2)); right: min(0px, calc((100% - var(--tap)) / 2));
@@ -2091,3 +2090,23 @@ html.story-open { overflow: hidden; }
   .wrapped.playing .story-card.current { --room: calc(100dvh - var(--top) - var(--s-4)); }
   .wrapped.playing .story-bar { left: 0; right: 0; margin: 0 auto; width: min(100%, calc((100dvh - 56px - var(--s-4)) * 9 / 16)); }
 }
+/* Merging two entries: the one kept, the one that goes into it, and what
+   moves. */
+form.entry-merge { display: flex; flex-direction: column; gap: var(--s-5); margin-top: var(--s-4); }
+.entry-merge h2.label { margin-left: var(--s-1); }
+.entry-merge .card { margin: 0; }
+.entry-merge p { margin: 0; }
+.entry-merge .row-main > .meta { white-space: normal; }
+.rows > li.swap { padding: 0; }
+.swap a { display: flex; align-items: center; gap: var(--s-2); min-height: 48px; padding: 0 var(--s-4); font-size: 0.9375rem; font-weight: 600; text-decoration: none; }
+.swap svg.icon { width: 18px; height: 18px; }
+.same-pass { display: flex; flex-direction: column; gap: var(--s-1); }
+.same-pass .check input { margin: 0; }
+.pick-score { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); margin: 0; padding: 0; border: 0; font-size: 0.9375rem; font-weight: 500; }
+.pick-score .seg { flex: 0 1 11rem; }
+.pick-score .seg input { position: absolute; }
+.same-pass:not(:has([name=same]:checked)) :is(.pick-score, .kept) { display: none; }
+.entry-merge .kept { font-size: 0.875rem; }
+.entry-merge .card .notes { margin: var(--s-1) 0 0; padding: 0 0 0 1.25em; background: none; color: var(--muted); }
+.entry-merge .notes > * { margin-block: 0; }
+.entry-merge .muted + .actions { margin-top: var(--s-4); }

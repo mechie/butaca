@@ -69,7 +69,7 @@ func (sd *seeder) movies() {
 	sd.done(summers, 440, 0)
 	// Matched to a same-named film by mistake, then back: rematches in its history.
 	for _, w := range []tmdbWork{
-		{ID: 910008, Title: "Borrowed Summers", Released: sd.date(30, 15), Overview: "A television film about a summer camp."},
+		{ID: 910014, Title: "Borrowed Summers", Released: sd.date(30, 15), Overview: "A television film about a summer camp."},
 		{ID: 910004, Title: "Borrowed Summers", Released: sd.date(1, 200), IMDb: "tt9100004"},
 	} {
 		sd.do("rematching", func() error {
@@ -772,9 +772,22 @@ func (sd *seeder) health() {
 	// Zoe, typed without the accent, becomes a second Zoë.
 	sd.pass(crossing, store.PassInput{Status: "done", Started: sd.day(1200), Finished: sd.day(1200), Score: 7,
 		Companions: []string{"Zoe"}})
-	// The same film added by hand before, with no year.
+	// The same film added by hand before, with no year: that watch, scored
+	// otherwise, and an earlier one.
 	again := sd.add("movie", "Low Tide Crossing", "", 0, false)
 	sd.done(again, 1300, 0)
+	sd.done(again, 1200, 8)
+	sd.tag(again, "ferries")
+	sd.do("recommending", func() error { return sd.s.AddRecommendation(sd.ctx, sd.u, again, "Morgan", "", "", "") })
+	sd.do("noting", func() error {
+		_, err := sd.s.UpdateEntry(sd.ctx, sd.u, again, store.EntryEdit{Title: "Low Tide Crossing", Notes: "The one with the lighthouse at the end."})
+		return err
+	})
+
+	// A book from both of its sources, wanted again.
+	sd.catalog(hardcoverBook{ID: 970030, Title: "Ninety Lanterns", Slug: "ninety-lanterns",
+		Released: fmt.Sprintf("%d-10-08", sd.yearsAgo(9)), Pages: 344, Authors: []string{"June Okafor"},
+		Description: "A lamplighter's daughter keeps a harbour town lit through the longest winter on record."}.work(), true)
 
 	// Read the year before it came out, as written down.
 	salt := sd.add("book", "The Salt Archive", sd.released(0), 0, false)

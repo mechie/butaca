@@ -98,6 +98,12 @@ const (
 		AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.work_id = w.id AND m.status IN ('pending', 'review'))
 		AND NOT EXISTS (SELECT 1 FROM health_dismissals d WHERE d.entry_id = e.id AND d.deleted_at IS NULL) ORDER BY e.id LIMIT 1`
 	dismissed = `SELECT entry_id AS a FROM health_dismissals WHERE user_id = ?1 AND problem = 'covers' AND deleted_at IS NULL ORDER BY id LIMIT 1`
+	// A title Library health finds twice, the one a merge keeps first, and
+	// the watch on both that the other has.
+	twoTitles = `SELECT k.id, h.id AS "from", hp.id AS pass FROM library_entries k JOIN works kw ON kw.id = k.work_id AND NOT kw.is_custom
+		JOIN library_entries h ON h.user_id = k.user_id AND h.deleted_at IS NULL JOIN works hw ON hw.id = h.work_id AND hw.is_custom AND hw.title = kw.title
+		JOIN passes kp ON kp.entry_id = k.id JOIN passes hp ON hp.entry_id = h.id AND hp.finished = kp.finished
+		WHERE k.user_id = ?1 AND k.deleted_at IS NULL AND kw.title = 'Low Tide Crossing'`
 	// A playthrough on no store, of a game owned on several, Epic too.
 	storeless = `SELECT p.id FROM v_passes p WHERE p.user_id = ?1 AND p.service IS NULL AND p.entry_id IN
 		(SELECT entry_id FROM entry_owned WHERE service = 'epic' AND state = 'owned') ORDER BY p.id LIMIT 1`
@@ -272,6 +278,9 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /entries/{id}/steam-dates", ids: brokenPlay, form: "show=steam_dates"},
 	{pattern: "GET /entries/{id}/split", ids: brokenPlay},
 	{pattern: "POST /entries/{id}/split", ids: brokenPlay},
+
+	{pattern: "GET /entries/{id}/merge", ids: twoTitles, form: "from={from}"},
+	{pattern: "POST /entries/{id}/merge", ids: twoTitles, form: "from={from}&pass={pass}&same={pass}&score_{pass}=8", invalid: "from={from}&pass={from}&same={from}"},
 
 	{pattern: "GET /trash", form: "n=2&from=1"},
 	{pattern: "POST /trash/restore", ids: trashed, form: "kind=entry&id={id}&n=60"},

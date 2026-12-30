@@ -1,0 +1,78 @@
+{{define "heading"}}{{template "named_heading" dict "URL" "/health?show=twice" "Label" (t "health.title") "Name" .Title}}{{end}}
+
+{{define "content"}}
+{{$d := .Data}}
+<form method="post" action="/entries/{{pid $d.Keep.ID}}/merge" class="entry-merge" data-task="page">
+  <input type="hidden" name="from" value="{{pid $d.From.ID}}">
+  <section>
+    <h2 class="label">{{t "merge.keep"}}</h2>
+    <ul class="rows"><li class="row">{{template "merge_side" $d.Keep}}</li></ul>
+  </section>
+  <section>
+    <h2 class="label">{{t "merge.goes"}}</h2>
+    <ul class="rows">
+      <li class="row">{{template "merge_side" $d.From}}</li>
+      {{with $d.Swap}}<li class="swap"><a href="{{.}}">{{icon "sort"}}{{t "merge.swap"}}</a></li>{{end}}
+    </ul>
+  </section>
+  {{with $d.Blocked}}<p class="notice">{{.}}</p>
+  <div class="actions"><a class="button" href="/health?show=twice" data-leave>{{t "action.cancel"}}</a></div>
+  {{else}}
+  {{with $d.Lines}}
+  <section>
+    <h2 class="label">{{t "merge.moves"}}</h2>
+    <div class="card">
+      <ul class="confirm-lines">{{range .}}<li>{{.}}</li>{{end}}</ul>
+      {{with $d.Notes}}<div class="notes">{{md .}}</div>{{end}}
+    </div>
+  </section>
+  {{end}}
+  {{if $d.Scores}}
+  <section>
+    <h2 class="label">{{t "merge.which_score"}}</h2>
+    {{template "merge_scores" dict "Name" "score" "Scores" $d.Scores "Score" $d.Score "Label" (t "merge.which_score") "Alone" true}}
+  </section>
+  {{end}}
+  {{with $d.Same}}
+  <section>
+    <h2 class="label">{{t "merge.twice"}}</h2>
+    {{range .}}
+    <div class="card same-pass">
+      <p id="same-{{pid .ID}}"><strong>{{.Said}}</strong></p>
+      <input type="hidden" name="pass" value="{{pid .ID}}">
+      <label class="check"><input type="checkbox" name="same" value="{{pid .ID}}" aria-describedby="same-{{pid .ID}}"{{if .On}} checked{{end}}> {{t "merge.once"}}</label>
+      {{if .Scores}}{{template "merge_scores" dict "Name" (printf "score_%s" (pid .ID)) "Scores" .Scores "Score" .Score "Label" (t "merge.its_score")}}{{end}}
+      {{with .Kept}}<p class="muted kept">{{.}}</p>{{end}}
+    </div>
+    {{end}}
+  </section>
+  {{end}}
+  <div>
+    <p class="muted">{{if $d.DropsCover}}{{t "merge.drops_cover"}} {{end}}{{t "merge.no_undo"}}</p>
+    <div class="actions">
+      <button class="primary" data-hook="confirm">{{t "people.merge_button"}}</button>
+      <a class="button" href="/health?show=twice" data-leave>{{t "action.cancel"}}</a>
+    </div>
+  </div>
+  {{end}}
+</form>
+{{end}}
+
+{{/* One of the two entries: a mergeSide. */}}
+{{define "merge_side"}}{{$w := .Work}}
+{{template "thumb" dict "Cover" $w.CoverPath "Type" $w.Type "Title" $w.Shown}}
+<span class="row-main">
+  <a class="title" data-hook="title" href="/entries/{{pid .ID}}">{{$w.Shown}}</a>
+  <span class="meta">{{template "health_origin" .}}{{with .Said}} · {{.}}{{end}}</span>
+</span>
+{{with .Row.Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{num .}}</span>{{end}}
+{{end}}
+
+{{/* Which of two scores to keep. dict: Name, Scores, Score (the one
+picked), Label, Alone (the heading says the label) */}}
+{{define "merge_scores"}}{{$d := .}}
+<fieldset class="pick-score">
+  <legend class="sr">{{.Label}}</legend>{{if not .Alone}}<span aria-hidden="true">{{.Label}}</span>{{end}}
+  <div class="seg">{{range .Scores}}<label><input type="radio" name="{{$d.Name}}" value="{{.}}"{{if eq . $d.Score}} checked{{end}}><span>{{.}}</span></label>{{end}}</div>
+</fieldset>
+{{end}}
