@@ -346,6 +346,31 @@ func TestPeopleAliasLikeAName(t *testing.T) {
 	}
 }
 
+// An alias two people share doesn't take the place of one person's own
+// alias typed as it's spelled, though they differ only in accents and
+// name the same person.
+func TestPeopleAliasSpelledAsTyped(t *testing.T) {
+	s := start(t)
+	for _, p := range [][2]string{{"Ana", "Ana, Àna"}, {"Bob", "Ana"}} {
+		s.addPeople(p[0])
+		s.tapToLoad(`a[href="` + s.path() + `?edit=1"]`)
+		s.typeIn(`input[name=aliases]`, p[1])
+		s.tapToLoad(`form[action$="/edit"] [data-hook=save]`)
+	}
+	s.addByHand("movie", "Harbor Lights", "done", "")
+	const chips = `[data-hook$=person-chip]`
+	for _, c := range []struct {
+		typed string
+		want  []string
+	}{{"Àna", []string{"Ana"}}, {"Ana", []string{"Ana", "Bob"}}} {
+		s.typeIn(`input[name=companions]`, c.typed+"\r")
+		if got := s.texts(chips + ` > .clip`); !slices.Equal(got, c.want) {
+			t.Errorf("%s: chips %q, want %q", c.typed, got, c.want)
+		}
+		s.typeIn(`input[name=companions]`, strings.Repeat("\b", len(c.want)))
+	}
+}
+
 // Accents don't keep a name from being found, though they tell people
 // apart: one spelled as typed comes first, and someone new can still be
 // added.

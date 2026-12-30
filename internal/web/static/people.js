@@ -193,14 +193,14 @@
       var offer = function (o, typed) {
         o.near = near(typed);
         if (o.names.every(has) && o.near < (known ? 2 : 1)) return;
-        // A name is offered once, as the server reads it: an alias for
-        // several people before a person.
+        // A name is offered once: whoever it's nearer to as typed, else as
+        // the server reads it, an alias for several people before a person.
         var same = out.filter(function (p) {
           return p.label === o.label || (p.alias || o.alias) && low(p.label) === low(o.label);
         })[0];
         if (!same) out.push(o);
-        else if (o.alias) out[out.indexOf(same)] = o;
-        else if (!same.alias) same.near = Math.max(same.near, o.near);
+        else if (!o.alias && !same.alias) same.near = Math.max(same.near, o.near);
+        else if (o.near > same.near || o.near === same.near && o.alias) out[out.indexOf(same)] = o;
       };
       // An alias for one person suggests that person.
       aliases.forEach(function (a) {
