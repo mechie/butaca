@@ -436,7 +436,7 @@ func TestImportAntennaPodHostTitles(t *testing.T) {
 }
 
 // Two feeds whose titles differ only in their own addresses, taken out,
-// are two podcasts, and so is one titled by hand like what's left. An
+// are two podcasts, and none is one titled by hand like what's left. An
 // email taken out leaves the title it had been added to.
 func TestImportAntennaPodAddressTitles(t *testing.T) {
 	t.Parallel()
@@ -461,6 +461,21 @@ func TestImportAntennaPodAddressTitles(t *testing.T) {
 	want := []string{"Harbor Talk: title, new", "Private podcast: new, new", "Private podcast: new, new"}
 	if !slices.Equal(found, want) || rep.NewEntries != 2 {
 		t.Errorf("%q, want %q; %+v", found, want, rep)
+	}
+
+	// Nor does a feed with just those words for its title find one of
+	// them, in the same import or a later one.
+	bob := user(t, s, "bob@example.com")
+	plain := antennapod.Assemble([]antennapod.Feed{{URL: "https://feeds.example.org/c", Title: "Private podcast", Listens: listens}}, time.UTC).Podcasts
+	same := antennapod.Plan{Podcasts: append(slices.Clone(plan.Podcasts[:1]), plain...)}
+	if rep := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, bob, same, false)); rep.NewEntries != 2 || rep.NewPasses != 2 {
+		t.Errorf("a plain title in the same import: %+v", rep)
+	}
+	cleo := user(t, s, "cleo@example.com")
+	for _, p := range [][]antennapod.Podcast{plan.Podcasts[:1], plain} {
+		if rep := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, cleo, antennapod.Plan{Podcasts: p}, false)); rep.NewEntries != 1 || rep.NewPasses != 1 {
+			t.Errorf("a plain title in a later import: %+v", rep)
+		}
 	}
 }
 

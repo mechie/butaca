@@ -59,6 +59,9 @@ type ImportHints struct {
 	// FeedURL is a podcast's feed (AntennaPod), compared with search
 	// results here. It may hold a token: it never leaves.
 	FeedURL string `json:"feed_url,omitempty"`
+	// TitleHadURL: the podcast's title is what a web address was taken
+	// out of, so another titled so isn't taken for it.
+	TitleHadURL bool `json:"title_had_url,omitempty"`
 	// FromTMDB: the work isn't custom but a TMDB work that is anime,
 	// being moved to AniList (anime_move.go).
 	FromTMDB bool `json:"from_tmdb,omitempty"`
