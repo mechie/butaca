@@ -4,6 +4,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 )
 
 // People fields become chips: who'd be new shows before saving, an alias
@@ -204,13 +207,7 @@ func TestPersonBackLink(t *testing.T) {
 // are saved.
 func TestPeopleNamedAlike(t *testing.T) {
 	s := start(t)
-	names := []string{"Àngel", "àngel"}
-	for _, name := range names {
-		s.open("/people/new")
-		s.typeIn(`form[action="/people"] input[name=name]`, name)
-		s.tapToLoad(`form[action="/people"] button`)
-		s.wantText("h1", name)
-	}
+	s.addPeople("Àngel", "àngel")
 	s.addByHand("movie", "Harbor Lights", "done", "")
 	const field, chips = `input[name=companions]`, `[data-hook$=person-chip]`
 	for _, end := range []string{"\r", ","} {
@@ -232,4 +229,171 @@ func TestPeopleNamedAlike(t *testing.T) {
 	}
 	s.tapToLoad(saveForm)
 	s.wantText(`article[id^=pass-] [data-hook=people]`, "With Àngel àngel")
+}
+
+// addPeople adds people from their page.
+func (s *session) addPeople(names ...string) {
+	s.t.Helper()
+	for _, name := range names {
+		s.open("/people/new")
+		s.typeIn(`form[action="/people"] input[name=name]`, name)
+		s.tapToLoad(`form[action="/people"] button`)
+		s.wantText("h1", name)
+	}
+}
+
+// A name typed again is the person whose chip is there, not the next one
+// that starts the same: a known person, someone new, or an alias.
+func TestPeopleTypedTwice(t *testing.T) {
+	s := start(t)
+	s.addPeople("Ana", "Ana Maria", "Riley Stone", "Theo", "Bobby", "Robert")
+	s.tapToLoad(`a[href="` + s.path() + `?edit=1"]`)
+	s.typeIn(`input[name=aliases]`, "Bob")
+	s.tapToLoad(`form[action$="/edit"] [data-hook=save]`)
+
+	s.logDone("movie", "Cold Current", 0, "Ana") // the usual pick
+	s.addByHand("movie", "Harbor Lights", "done", "")
+	const field, chips = `input[name=companions]`, `[data-hook$=person-chip]`
+	want := func(when string, names ...string) {
+		t.Helper()
+		if got := s.texts(chips + ` > .clip`); !slices.Equal(got, names) {
+			t.Errorf("%s: chips %q, want %q", when, got, names)
+		}
+	}
+	for _, end := range []string{"\r", ","} {
+		s.typeIn(field, "Ana"+end)
+		want("Ana", "Ana")
+		s.typeIn(field, "ana")
+		if got := s.attrs(`[role=listbox] [role=option]`, "data-value"); !slices.Equal(got, []string{"Ana", "Ana Maria"}) {
+			t.Errorf("typing Ana again offers %q", got)
+		}
+		s.typeIn(field, end)
+		want("Ana again", "Ana")
+		// Part of her name still finds the others.
+		s.typeIn(field, "An"+end)
+		want("An", "Ana", "Ana Maria")
+		s.typeIn(field, "\b\b")
+		want("after Backspace")
+
+		s.typeIn(field, "Bob"+end)
+		want("an alias", "Robert")
+		s.typeIn(field, "Bob"+end)
+		want("an alias again", "Robert")
+		s.typeIn(field, "\b")
+	}
+
+	// A comma picks the suggestion the arrows reached, as Enter does, but
+	// a name pasted with its comma is that person, not one suggested
+	// before it (the empty field's usual picks).
+	s.typeIn(field, "An"+kb.ArrowDown+",")
+	want("a comma after the arrows", "Ana Maria")
+	s.typeIn(field, "\b")
+	s.tap(field)
+	if s.count(`[role=listbox] [role=option]`) == 0 {
+		t.Error("the empty field offers no one")
+	}
+	step(s, "paste Theo,", chromedp.Evaluate[bool](`document.execCommand("insertText", false, "Theo,")`))
+	want("pasted with a comma", "Theo")
+	s.typeIn(field, "\b")
+	// Left and come back to, what's typed has its first suggestion picked
+	// out again.
+	s.typeIn(field, "The")
+	step(s, "leave and come back", chromedp.Evaluate[bool](`(f => { f.blur(); f.focus(); return true })(document.querySelector("input[name=companions]"))`))
+	s.typeIn(field, ",")
+	want("a comma after coming back", "Theo")
+	s.typeIn(field, "\b")
+	// Nothing but what's set aside in names is nobody's.
+	s.typeIn(field, "·\r")
+	want("a dot", "·")
+	s.typeIn(field, "\b")
+
+	// Someone new, picked by their "Add" row, below who's known.
+	s.typeIn(field, "Riley")
+	s.tap(`[data-hook=make][data-value="Riley"]`)
+	want("someone new", "Riley")
+	s.typeIn(field, "riley")
+	if s.count(`[data-hook=make]`) != 0 {
+		t.Error("offers to add Riley, who has a chip, as someone new")
+	}
+	s.typeIn(field, "\r")
+	want("someone new again", "Riley")
+}
+
+// An alias two people share, named like a third: the server reads it as
+// the two, so the third isn't offered, though their own alias fits too.
+func TestPeopleAliasLikeAName(t *testing.T) {
+	s := start(t)
+	for _, p := range [][2]string{{"Sam", "Big Sam"}, {"Alex", "sam"}, {"Jordan", "sam"}, {"Bobby", "Theo Bob"}, {"Theo", "Theo Great"}} {
+		s.addPeople(p[0])
+		s.tapToLoad(`a[href="` + s.path() + `?edit=1"]`)
+		s.typeIn(`input[name=aliases]`, p[1])
+		s.tapToLoad(`form[action$="/edit"] [data-hook=save]`)
+	}
+	s.addByHand("movie", "Harbor Lights", "done", "")
+	const field = `input[name=companions]`
+	s.typeIn(field, "Sam")
+	if got, want := s.texts(`[role=listbox] [role=option]`), []string{"sam Alex + Jordan"}; !slices.Equal(got, want) {
+		t.Errorf("offers %q, want %q", got, want)
+	}
+	s.typeIn(field, "\r")
+	if got := s.texts(`[data-hook$=person-chip] > .clip`); !slices.Equal(got, []string{"Alex", "Jordan"}) {
+		t.Errorf("chips %q, want Alex and Jordan", got)
+	}
+	// Found by a longer alias first, someone is still the one typed.
+	s.typeIn(field, "Theo")
+	if got, want := s.texts(`[role=listbox] [role=option]`), []string{"Theo", "Bobby"}; !slices.Equal(got, want) {
+		t.Errorf("Theo offers %q, want %q", got, want)
+	}
+}
+
+// Accents don't keep a name from being found, though they tell people
+// apart: one spelled as typed comes first, and someone new can still be
+// added.
+func TestPeopleWithoutAccents(t *testing.T) {
+	s := start(t)
+	s.addPeople("Angela", "Àngel", "Marcel·la", "Zoe", "Zoë")
+	s.addByHand("movie", "Harbor Lights", "done", "")
+	const field, chips, options = `input[name=companions]`, `[data-hook$=person-chip]`, `[role=listbox] [role=option]`
+	want := func(when string, names ...string) {
+		t.Helper()
+		if got := s.texts(chips + ` > .clip`); !slices.Equal(got, names) {
+			t.Errorf("%s: chips %q, want %q", when, got, names)
+		}
+	}
+	offers := func(typed string, want ...string) {
+		t.Helper()
+		s.typeIn(field, typed)
+		if got := s.attrs(options, "data-value"); !slices.Equal(got, want) {
+			t.Errorf("typing %q offers %q, want %q", typed, got, want)
+		}
+	}
+	offers("angel", "Àngel", "Angela", "angel")
+	s.typeIn(field, "\r")
+	want("angel", "Àngel")
+	offers("angel", "Àngel", "Angela", "angel")
+	s.typeIn(field, "\r")
+	want("angel again", "Àngel")
+	s.typeIn(field, "angel")
+	s.tap(`[data-hook=make][data-value="angel"]`)
+	want("someone new named so", "Àngel", "angel")
+	s.typeIn(field, "\b\b")
+
+	offers("marcella", "Marcel·la", "marcella")
+	s.typeIn(field, "\r")
+	// Typed with an accent, a name without it is found too.
+	offers("ángela", "Angela", "ángela")
+	s.typeIn(field, "\r")
+	want("two more", "Marcel·la", "Angela")
+	s.typeIn(field, "\b\b")
+
+	offers("zoe", "Zoe", "Zoë")
+	s.typeIn(field, "\r")
+	offers("zoe", "Zoe", "Zoë")
+	s.typeIn(field, "\r")
+	want("zoe twice", "Zoe")
+	offers("zoë", "Zoë")
+	s.typeIn(field, "\r")
+	want("both", "Zoe", "Zoë")
+	s.tapToLoad(saveForm)
+	s.wantText(`article[id^=pass-] [data-hook=people]`, "With Zoe Zoë")
 }

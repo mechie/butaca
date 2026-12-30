@@ -31,6 +31,11 @@
         return one(c, c.toLowerCase());
       }).join("").normalize();
     };
+    // As names are looked for: without their accents, or the dot in
+    // "Marcel·la". Two names alike so are still two people's.
+    var plain = function (s) {
+      return low(s).normalize("NFD").replace(/[\u0300-\u036f·]/g, "") || low(s);
+    };
     var people = [], aliases = [];
     each(list.options, function (o) {
       if (o.dataset.people) aliases.push({ label: o.value, names: JSON.parse(o.dataset.people) });
@@ -169,39 +174,61 @@
       drawChips();
     };
 
-    var options = [], active = -1;
+    var options = [], active = -1, drawn; // drawn: the text options are for
     var starts = function (s, q) {
-      return low(s).indexOf(q) === 0 || low(s).split(" ").some(function (w) { return w.indexOf(q) === 0; });
+      return plain(s).split(" ").concat(plain(s)).some(function (w) { return w.indexOf(q) === 0; });
     };
     var suggest = function (text) {
       if (/ and | & |[\/+]/.test(text)) return [];
       var q = low(text), out = [];
-      var person = function (p) {
-        if (!has(p) && !out.some(function (o) { return o.label === p; })) out.push({ label: p, names: [p] });
+      // How near a name is to the one typed: 3 the very same, 2 in other
+      // capitals, 1 with other accents, 0 longer.
+      var near = function (s) {
+        return s === text ? 3 : low(s) === q ? 2 : plain(s) === plain(q) ? 1 : 0;
+      };
+      var known = aliasFor(text) || personFor(text) || chosen.some(function (c) { return near(c.name) >= 2; });
+      // Someone with a chip already is offered only when they're the one
+      // typed: picking them shows their chip, where leaving them out would
+      // pick the next name that starts the same.
+      var offer = function (o, typed) {
+        o.near = near(typed);
+        if (o.names.every(has) && o.near < (known ? 2 : 1)) return;
+        // A name is offered once, as the server reads it: an alias for
+        // several people before a person.
+        var same = out.filter(function (p) {
+          return p.label === o.label || (p.alias || o.alias) && low(p.label) === low(o.label);
+        })[0];
+        if (!same) out.push(o);
+        else if (o.alias) out[out.indexOf(same)] = o;
+        else if (!same.alias) same.near = Math.max(same.near, o.near);
       };
       // An alias for one person suggests that person.
       aliases.forEach(function (a) {
-        if (!starts(a.label, q)) return;
-        if (a.names.length === 1) person(a.names[0]);
-        else if (!a.names.every(has)) out.push({ label: a.label, names: a.names, alias: true });
+        if (!starts(a.label, plain(q))) return;
+        if (a.names.length === 1) offer({ label: a.names[0], names: a.names }, a.label);
+        else offer({ label: a.label, names: a.names, alias: true }, a.label);
       });
       // Of people named as typed, only the one it's read as.
       people.forEach(function (p) {
-        if (starts(p, q) && (low(p) !== q || p === personFor(text))) person(p);
+        if (starts(p, plain(q)) && (low(p) !== q || !aliasFor(text) && p === personFor(text))) offer({ label: p, names: [p] }, p);
+      });
+      chosen.forEach(function (c) {
+        if (c.isNew) offer({ label: c.name, names: [c.name] }, c.name);
       });
       var rank = function (o) {
         var u = usual.indexOf(o.label);
-        return (o.label === text ? -2000 : low(o.label) === q ? -1000 : 0) + (u < 0 ? usual.length : u);
+        return o.near * -1000 + (u < 0 ? usual.length : u);
       };
       out = out.map(function (o, i) { return [rank(o), i, o]; }).sort(function (a, b) {
         return a[0] - b[0] || a[1] - b[1];
       }).map(function (x) { return x[2]; }).slice(0, 6);
-      if (!aliasFor(text) && !personFor(text)) out.push(exact(text));
+      if (!known) out.push(exact(text));
       return out;
     };
     var draw = function () {
       var text = input.value.trim();
       var typed = text !== "";
+      drawn = text;
       options = typed ? suggest(text) : usual.map(exact).filter(function (o) {
         return !o.isNew && !o.names.every(has);
       });
@@ -258,22 +285,22 @@
       sync();
       draw();
     };
-    // Typed names end at a comma; pasted lists come apart the same way.
+    // Typed names end at a comma, which picks as Enter does; pasted lists
+    // come apart the same way.
     var split = function () {
       var parts = input.value.split(/[,;]/);
-      if (parts.length < 2) return false;
+      if (parts.length < 2) return;
       var last = parts.pop();
-      if (parts.length === 1 && !last.trim() && options[active]) {
+      if (parts.length === 1 && !last.trim() && drawn === parts[0].trim() && options[active]) {
         add(options[active]);
       } else {
         addTyped(parts.join(","));
       }
       input.value = last.replace(/^\s+/, "");
-      return true;
     };
     input.addEventListener("input", function () {
+      split();
       active = input.value.trim() ? 0 : -1;
-      if (split()) active = input.value.trim() ? 0 : -1;
       sync();
       draw();
     });
@@ -313,7 +340,10 @@
       if (ev.key === "Enter" && chipped) ev.preventDefault();
       chipped = false;
     });
-    input.addEventListener("focus", draw);
+    input.addEventListener("focus", function () {
+      active = input.value.trim() ? 0 : -1;
+      draw();
+    });
     // What's typed and left is sent as it is. Turning it into chips here
     // would move the page under the finger that's tapping Save.
     input.addEventListener("blur", function () {
