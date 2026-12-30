@@ -19,7 +19,9 @@ import (
 )
 
 // migrateWithSnapshot applies pending migrations, first taking a snapshot
-// unless the database is new. If the snapshot fails, nothing is migrated.
+// unless the database is new. If the snapshot fails, nothing is migrated. If
+// no migration applies, the snapshot goes: the database is as it was, and a
+// container that starts over and over would leave one each time.
 func migrateWithSnapshot(ctx context.Context, cfg config, d *sql.DB, log *slog.Logger) ([]db.Migration, error) {
 	pending, err := db.Pending(ctx, d, db.Migrations)
 	if err != nil || len(pending) == 0 {
@@ -29,16 +31,22 @@ func migrateWithSnapshot(ctx context.Context, cfg config, d *sql.DB, log *slog.L
 	if err != nil {
 		return nil, err
 	}
+	var before string
 	if current > 0 {
-		path, err := db.Snapshot(ctx, d, cfg.BackupDir, time.Now())
+		before, err = db.SnapshotBeforeUpdate(ctx, d, cfg.BackupDir, time.Now())
 		if err != nil {
 			return nil, fmt.Errorf("snapshot before migrating: %w", err)
 		}
-		log.Info("snapshot before migrating", "path", path)
+		log.Info("snapshot before migrating", "path", before)
 	}
 	applied, err := db.Migrate(ctx, d, db.Migrations)
 	for _, m := range applied {
 		log.Info("migration applied", "name", m.Name)
+	}
+	if len(applied) == 0 && before != "" { // it failed, or another process did it first
+		if err := os.Remove(before); err != nil {
+			log.Warn("removing the snapshot of a migration that did nothing", "err", err)
+		}
 	}
 	return applied, err
 }
@@ -127,12 +135,12 @@ use, or too damaged to tell, unless given -force.
 	}
 	fmt.Fprintln(stdout, "restored", snap, "to", cfg.dbPath())
 	// Covers aren't in the snapshot; bring back the backed-up ones.
-	copied, _, err := jobs.MirrorCovers(filepath.Join(cfg.BackupDir, "covers"), cfg.coversDir(), false)
-	if err != nil {
-		return fmt.Errorf("restoring covers: %w", err)
-	}
+	copied, err := jobs.RestoreCovers(ctx, snap, filepath.Join(cfg.BackupDir, "covers"), cfg.coversDir())
 	if copied > 0 {
 		fmt.Fprintln(stdout, "restored", copied, "covers")
+	}
+	if err != nil {
+		return fmt.Errorf("restoring covers: %w", err)
 	}
 	return nil
 }

@@ -7,11 +7,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
-	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/mechie/butaca/internal/db"
@@ -25,8 +22,9 @@ type Nightly struct {
 	Dir       string
 	Hour, Min int
 	Retention db.Retention
-	// CoversDir, if set, is mirrored into Dir/covers after each snapshot, and
-	// copied there at startup.
+	// CoversDir, if set, is mirrored into Dir/covers after each snapshot
+	// (but for what a snapshot kept still needs), and copied there at
+	// startup.
 	CoversDir string
 	Log       *slog.Logger
 	Now       func() time.Time // time.Now if nil
@@ -73,7 +71,7 @@ func (n *Nightly) Start(ctx context.Context) {
 		n.run(ctx, now)
 	default:
 		// That snapshot may be a manual one, which leaves covers out.
-		n.mirrorCovers(false)
+		n.mirrorCovers(ctx, false)
 	}
 	n.next = n.nextAfter(now)
 	n.Log.Info("snapshot: next run", "at", n.next.Format(time.RFC3339))
@@ -102,119 +100,27 @@ func (n *Nightly) run(ctx context.Context, now time.Time) {
 	if err != nil {
 		n.Log.Error("snapshot prune failed", "err", err)
 	}
-	n.mirrorCovers(true)
+	n.mirrorCovers(ctx, true)
 }
 
-func (n *Nightly) mirrorCovers(prune bool) {
+func (n *Nightly) mirrorCovers(ctx context.Context, prune bool) {
 	if n.CoversDir == "" {
 		return
 	}
-	copied, deleted, err := MirrorCovers(n.CoversDir, filepath.Join(n.Dir, "covers"), prune)
+	backup := filepath.Join(n.Dir, "covers")
+	copied, err := copyCovers(n.CoversDir, backup, nil)
+	deleted := 0
+	if prune {
+		var pruneErr error
+		deleted, pruneErr = pruneCovers(n.CoversDir, backup, func() (map[string]bool, error) { return snapshotPictures(ctx, n.Dir) })
+		err = errors.Join(err, pruneErr)
+	}
 	if err != nil {
 		n.Log.Error("covers backup failed", "err", err)
-	} else if copied+deleted > 0 {
+	}
+	if copied+deleted > 0 {
 		n.Log.Info("covers backed up", "copied", copied, "deleted", deleted)
 	}
-}
-
-// MirrorCovers copies src's new or changed cover files into dst (through
-// a temporary name). With prune, files gone from src are deleted from
-// dst, so a cover dropped under a provider's terms doesn't live on in the
-// backups. Covers are written once and never edited, so a size match
-// means unchanged.
-func MirrorCovers(src, dst string, prune bool) (copied, deleted int, err error) {
-	entries, err := os.ReadDir(src)
-	if errors.Is(err, os.ErrNotExist) {
-		entries, err = nil, nil
-	}
-	if err != nil {
-		return 0, 0, err
-	}
-	if err := os.MkdirAll(dst, 0o700); err != nil {
-		return 0, 0, err
-	}
-	want, copied, err := mirror(entries, src, dst)
-	if err != nil || !prune {
-		return copied, 0, err
-	}
-	have, err := os.ReadDir(dst)
-	if err != nil {
-		return copied, deleted, err
-	}
-	for _, e := range have {
-		if e.Type().IsRegular() && !want[e.Name()] {
-			if err := os.Remove(filepath.Join(dst, e.Name())); err != nil {
-				return copied, deleted, err
-			}
-			deleted++
-		}
-	}
-	return copied, deleted, nil
-}
-
-// mirror copies those of src's entries that dst lacks. there are the
-// pictures src still had: one deleted since it was listed is no error.
-func mirror(entries []os.DirEntry, src, dst string) (there map[string]bool, copied int, err error) {
-	there = map[string]bool{}
-	for _, e := range entries {
-		if !Mirrored(e) {
-			continue
-		}
-		from, to := filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())
-		si, err := e.Info()
-		if err == nil {
-			if di, err := os.Stat(to); err == nil && di.Size() == si.Size() {
-				there[e.Name()] = true
-				continue
-			}
-			err = copyFile(from, to)
-		}
-		if err != nil {
-			if _, gone := os.Lstat(from); errors.Is(gone, os.ErrNotExist) {
-				continue
-			}
-			return there, copied, err
-		}
-		there[e.Name()] = true
-		copied++
-	}
-	return there, copied, nil
-}
-
-// Mirrored reports whether MirrorCovers copies a file of the covers
-// folder: not one still being written.
-func Mirrored(e os.DirEntry) bool {
-	return e.Type().IsRegular() && !strings.HasPrefix(e.Name(), ".")
-}
-
-func copyFile(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	tmp := dst + ".tmp"
-	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		os.Remove(tmp)
-		return err
-	}
-	// On disk before it takes its name, or a power cut could leave a
-	// damaged copy that its size says is whole.
-	if err := out.Sync(); err != nil {
-		out.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := out.Close(); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return os.Rename(tmp, dst)
 }
 
 func (n *Nightly) nextAfter(t time.Time) time.Time {

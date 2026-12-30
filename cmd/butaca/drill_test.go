@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"database/sql"
+	"errors"
 	"image"
 	"image/color"
 	"image/draw"
@@ -29,8 +30,9 @@ import (
 
 // TestRestoreDrill is the restore drill of docs/self-hosting.md, end to end, on the
 // demo library: the nightly job's snapshot, a change made after it, a
-// lost cover, then `butaca restore`. Everything the snapshot held must
-// come back exactly, and nothing the restore replaced may be deleted.
+// lost cover, a photo replaced before the next night's, then `butaca
+// restore` of the first. Everything the snapshot held must come back
+// exactly, and nothing the restore replaced may be deleted.
 func TestRestoreDrill(t *testing.T) {
 	ctx := t.Context()
 	dataDir, backupDir := testEnv(t)
@@ -66,23 +68,49 @@ func TestRestoreDrill(t *testing.T) {
 		}
 		coverFiles = append(coverFiles, name)
 	}
+	// And a person's photo, which only Butaca has.
+	person, err := st.AddPerson(ctx, u.ID, "Robin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	setPhoto := func(shade uint8) (name, old string) {
+		name = drillCover(t, coversDir, shade)
+		old, err := st.SetPersonPhoto(ctx, u.ID, person, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return name, old
+	}
+	photo, _ := setPhoto(200)
+	coverFiles = append(coverFiles, photo)
 	before := drillState(t, d, coversDir, u.ID, now)
 
 	// The nightly job's catch-up snapshot: there is none yet.
+	night := now
 	n := &jobs.Nightly{DB: d, Dir: backupDir, Hour: 4, Retention: db.DefaultRetention, CoversDir: coversDir, Log: log,
-		Now: func() time.Time { return now }}
+		Now: func() time.Time { return night }}
 	n.Start(ctx)
 	snaps, err := db.ListSnapshots(backupDir, time.UTC)
 	if err != nil || len(snaps) != 1 {
 		t.Fatalf("snapshots after the nightly job: %v %v", snaps, err)
 	}
 
-	// Then: an entry added after the snapshot, a cover lost, the app
-	// stopped.
+	// Then: an entry added after the snapshot, another photo, and another
+	// night, whose cleanup of the backup knows the first snapshot needs the
+	// old one. A cover is lost, and the app stopped.
 	if _, err := st.AddEntry(ctx, u.ID, store.NewEntry{Type: "movie", Title: "After The Snapshot"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(filepath.Join(coversDir, coverFiles[0])); err != nil {
+	newPhoto, oldPhoto := setPhoto(250)
+	if oldPhoto != photo {
+		t.Fatalf("the new photo replaced %q, want %q", oldPhoto, photo)
+	}
+	if err := covers.New(coversDir, "", log).Remove(oldPhoto); err != nil {
+		t.Fatal(err)
+	}
+	night = now.AddDate(0, 0, 1)
+	n.Start(ctx)
+	if err := errors.Join(os.Remove(filepath.Join(coversDir, coverFiles[0])), os.Remove(filepath.Join(coversDir, newPhoto))); err != nil {
 		t.Fatal(err)
 	}
 	d.Close()
@@ -91,8 +119,13 @@ func TestRestoreDrill(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("restore: %d %s %s", code, out, errOut)
 	}
-	if !strings.Contains(out, "restored 1 covers") {
+	// The cover lost, and the old photo with its thumbnail; not the new one,
+	// which this library doesn't have.
+	if !strings.Contains(out, "restored 3 covers") {
 		t.Errorf("restore output: %s", out)
+	}
+	if _, err := os.Stat(filepath.Join(coversDir, newPhoto)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the photo from after the snapshot was restored: %v", err)
 	}
 
 	// The previous database is kept, with the entry made after the
@@ -239,7 +272,8 @@ func drillState(t *testing.T, d *sql.DB, coversDir string, userID int64, now tim
 		t.Fatal(err)
 	}
 	s.covers = map[string][]byte{}
-	names, err := d.QueryContext(ctx, `SELECT cover_path FROM works WHERE cover_path IS NOT NULL`)
+	names, err := d.QueryContext(ctx, `SELECT cover_path FROM works WHERE cover_path IS NOT NULL
+		UNION SELECT photo_path FROM people WHERE photo_path IS NOT NULL`)
 	if err != nil {
 		t.Fatal(err)
 	}

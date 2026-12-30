@@ -1,6 +1,7 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -23,7 +24,11 @@ const (
 	localLayout    = "20060102-150405"
 )
 
-var snapshotName = regexp.MustCompile(`^butaca-(\d{8}-\d{6}Z?)\.sqlite3$`)
+// beforeUpdate marks the snapshots to go back to if an update turns out
+// badly, which Keep doesn't let a later one of the day replace.
+const beforeUpdate = "-before-update"
+
+var snapshotName = regexp.MustCompile(`^butaca-(\d{8}-\d{6}Z?)(` + beforeUpdate + `)?\.sqlite3$`)
 
 // SnapshotName is the file name for a snapshot taken at t, in UTC.
 func SnapshotName(t time.Time) string {
@@ -41,6 +46,18 @@ func SnapshotName(t time.Time) string {
 // existing snapshot is never overwritten, and a later one still sorts
 // after it.
 func Snapshot(ctx context.Context, db *sql.DB, dir string, now time.Time) (string, error) {
+	return snapshot(ctx, db, dir, now, SnapshotName)
+}
+
+// SnapshotBeforeUpdate is Snapshot for a database about to be migrated:
+// the last copy the previous version can open.
+func SnapshotBeforeUpdate(ctx context.Context, db *sql.DB, dir string, now time.Time) (string, error) {
+	return snapshot(ctx, db, dir, now, func(t time.Time) string {
+		return strings.Replace(SnapshotName(t), ".", beforeUpdate+".", 1)
+	})
+}
+
+func snapshot(ctx context.Context, db *sql.DB, dir string, now time.Time, name func(time.Time) string) (string, error) {
 	live, err := fileOf(ctx, db)
 	if err != nil {
 		return "", err
@@ -48,10 +65,10 @@ func Snapshot(ctx context.Context, db *sql.DB, dir string, now time.Time) (strin
 	var final, tmp string
 	for tries := 0; final == ""; tries++ {
 		if tries > 60 {
-			return "", fmt.Errorf("snapshot %s already exists, and the minute after it is taken", SnapshotName(now))
+			return "", fmt.Errorf("snapshot %s already exists, and the minute after it is taken", name(now))
 		}
 		var err error
-		if final, tmp, err = reserve(filepath.Join(dir, SnapshotName(now.Add(time.Duration(tries)*time.Second)))); err != nil {
+		if final, tmp, err = reserve(filepath.Join(dir, name(now.Add(time.Duration(tries)*time.Second)))); err != nil {
 			return "", err
 		}
 	}
@@ -153,8 +170,9 @@ func syncFile(path string) error {
 
 // A SnapshotFile is a finished snapshot in the backup folder.
 type SnapshotFile struct {
-	Path  string
-	Taken time.Time // from the file name
+	Path         string
+	Taken        time.Time // from the file name
+	BeforeUpdate bool      // taken by SnapshotBeforeUpdate
 }
 
 // ListSnapshots returns the snapshots in dir, newest first, with their
@@ -179,9 +197,12 @@ func ListSnapshots(dir string, loc *time.Location) ([]SnapshotFile, error) {
 		if err != nil {
 			continue
 		}
-		out = append(out, SnapshotFile{Path: filepath.Join(dir, e.Name()), Taken: t.In(loc)})
+		out = append(out, SnapshotFile{Path: filepath.Join(dir, e.Name()), Taken: t.In(loc), BeforeUpdate: m[2] != ""})
 	}
-	slices.SortFunc(out, func(a, b SnapshotFile) int { return b.Taken.Compare(a.Taken) })
+	slices.SortFunc(out, func(a, b SnapshotFile) int {
+		// Of two from one second, the one before an update sorts as the older.
+		return cmp.Or(b.Taken.Compare(a.Taken), strings.Compare(b.Path, a.Path))
+	})
 	return out, nil
 }
 
@@ -203,7 +224,8 @@ func earliest(t time.Time) time.Time {
 }
 
 // Retention says how many snapshots Prune keeps: the newest one of each of
-// the Daily most recent days that have one, and likewise for Monthly.
+// the Daily most recent days that have one, and likewise for Monthly. Those
+// taken before an update are all kept for as long as their day's is.
 type Retention struct {
 	Daily, Monthly int
 }
@@ -262,6 +284,7 @@ func Prune(dir string, r Retention, now time.Time) ([]string, error) {
 // first, as ListSnapshots returns them.
 func Keep(snaps []SnapshotFile, r Retention) map[string]bool {
 	keep := map[string]bool{}
+	day := func(t time.Time) string { return t.Format("2006-01-02") }
 	bucket := func(n int, key func(time.Time) string) {
 		seen := map[string]bool{}
 		for _, s := range snaps {
@@ -276,7 +299,18 @@ func Keep(snaps []SnapshotFile, r Retention) map[string]bool {
 			keep[s.Path] = true
 		}
 	}
-	bucket(r.Daily, func(t time.Time) string { return t.Format("2006-01-02") })
+	bucket(r.Daily, day)
 	bucket(r.Monthly, func(t time.Time) string { return t.Format("2006-01") })
+	days := map[string]bool{}
+	for _, s := range snaps {
+		if keep[s.Path] {
+			days[day(s.Taken)] = true
+		}
+	}
+	for _, s := range snaps {
+		if s.BeforeUpdate && days[day(s.Taken)] {
+			keep[s.Path] = true
+		}
+	}
 	return keep
 }

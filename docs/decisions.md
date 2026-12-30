@@ -118,12 +118,21 @@ backups, a nearly full disk and a runner that stopped passing
 
 ## Data and storage
 
-### Snapshots (2026-10-23)
+### Snapshots (2026-10-23, 2026-12-28)
 - **`.sqlite3` files from `VACUUM INTO` on a host bind mount**; the live
   database stays in a named volume (why: `research/infra.md`).
 - **On a wall-clock timer rather than the jobs table**: a check once a
   minute (which copes with sleep and DST changes) plus a catch-up at
   startup. Snapshots are a schedule, not a queue of work.
+- **The one taken before migrating has a name of its own** and stays as
+  long as its day's does: the night's, with the new schema, is no use to
+  the version one rolls back to.
+- **A replaced picture's copy goes with the last snapshot that names it**
+  if the user uploaded it (a custom title's cover, a person's photo), as
+  no provider has it and the export leaves it out. Providers' covers go
+  from the backup the same night, under their terms. The snapshots are
+  asked, rather than a copy's age: how long one is kept depends on which
+  days have others.
 
 ### Snapshots leave out the sign-ins at stores (2026-12-28)
 Epic's token does what its launcher can, itch.io's never expires, and

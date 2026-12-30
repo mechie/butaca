@@ -3,6 +3,7 @@ package db
 import (
 	"bytes"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -253,6 +254,65 @@ func TestKeep(t *testing.T) {
 
 	if got := Keep(snaps[:1], Retention{}); len(got) != 0 {
 		t.Errorf("zero retention kept %v", got)
+	}
+}
+
+// Those from before an update stay for as long as their day's does, also
+// when that's its month's.
+func TestKeepBeforeUpdate(t *testing.T) {
+	at := func(month time.Month, hour int) time.Time { return time.Date(2026, month, 30, hour, 0, 0, 0, time.UTC) }
+	snaps := []SnapshotFile{
+		{Path: "now", Taken: at(10, 3)},
+		{Path: "month's", Taken: at(9, 3)},
+		{Path: "second update", Taken: at(9, 2), BeforeUpdate: true},
+		{Path: "first update", Taken: at(9, 1), BeforeUpdate: true},
+		{Path: "same day", Taken: at(9, 0)},
+		{Path: "older update", Taken: at(8, 1), BeforeUpdate: true},
+	}
+	for _, c := range []struct {
+		r    Retention
+		want []string
+	}{
+		{Retention{Daily: 1}, []string{"now"}},
+		{Retention{Daily: 1, Monthly: 2}, []string{"first update", "month's", "now", "second update"}},
+		{Retention{Daily: 3}, []string{"first update", "month's", "now", "older update", "second update"}},
+	} {
+		if got := slices.Sorted(maps.Keys(Keep(snaps, c.r))); !slices.Equal(got, c.want) {
+			t.Errorf("%+v kept %v, want %v", c.r, got, c.want)
+		}
+	}
+}
+
+// The snapshot an update takes has a name of its own, which the night's
+// doesn't replace, not even from the same second.
+func TestSnapshotBeforeUpdate(t *testing.T) {
+	d, _ := migrated(t)
+	dir := t.TempDir()
+	now := time.Date(2026, 10, 24, 3, 30, 0, 0, time.UTC)
+	before, err := SnapshotBeforeUpdate(t.Context(), d, dir, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "butaca-20261024-033000Z-before-update.sqlite3"; filepath.Base(before) != want {
+		t.Errorf("%s, want %s", filepath.Base(before), want)
+	}
+	if err := Verify(t.Context(), before); err != nil {
+		t.Error(err)
+	}
+	night, err := Snapshot(t.Context(), d, dir, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := before + ".tmp"
+	if err := errors.Join(os.WriteFile(stale, nil, 0o600), os.Chtimes(stale, now, now)); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := Prune(dir, Retention{Daily: 1}, now.Add(staleTmpAge)); err != nil || !slices.Equal(removed, []string{stale}) {
+		t.Errorf("removed %v, %v", removed, err)
+	}
+	snaps, err := ListSnapshots(dir, time.UTC)
+	if err != nil || len(snaps) != 2 || snaps[0].Path != night || snaps[0].BeforeUpdate || snaps[1].Path != before || !snaps[1].BeforeUpdate {
+		t.Errorf("left %v, %v", snaps, err)
 	}
 }
 
