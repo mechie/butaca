@@ -51,6 +51,7 @@ type entryData struct {
 	PlayStats playStats
 	Outcomes  []string
 	Players   []coPlayer
+	AllPlays  bool // the page was asked for them all
 	Source    *sourceLink
 	AlsoOn    []sourceLink
 	Genres    []genreLink
@@ -233,7 +234,7 @@ func (s *server) entryPage(r *http.Request, id int64) (*entryData, error) {
 		Collections: collections, MyCollections: mine, MyTags: myTags,
 		Entry: e, Passes: passes, Activity: activity, Recommendations: recs, Tags: tags,
 		Seasons: seasons, SeasonsOut: seasonsOut(seasons), Whole: wholeShowOf(passes), Walking: walking, People: names, Row: row,
-		Plays: shown, PlayStats: statsOf(plays), Outcomes: store.Outcomes, Players: playersOf(plays), Source: source, AlsoOn: alsoOn(e.Work),
+		Plays: shown, PlayStats: statsOf(plays), Outcomes: store.Outcomes, Players: playersOf(plays), AllPlays: r.URL.Query().Get("plays") == "all", Source: source, AlsoOn: alsoOn(e.Work),
 		Genres:      genreLinks(reqCtx(r.Context()).printer, e.Work.Genres),
 		Description: description, LongDescription: longText(description), Active: active, ActiveCount: activeCount, Finished: finished,
 		Rate: toScore, RateNow: rateNow, RateGame: r.URL.Query().Has("rate"),

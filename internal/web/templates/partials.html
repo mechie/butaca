@@ -145,29 +145,35 @@ back to its list over its name. dict: URL, Label, Name. */}}
    title. Takes the page, whose Data has the Entry. */}}
 {{define "entry_heading"}}{{template "named_heading" dict "URL" (printf "/entries/%s" (pid .Data.Entry.ID)) "Label" .Data.Entry.Work.Shown "Name" .Title}}{{end}}
 
-{{/* A board game play's fields, on the play sheet and on its page. A
-   form sent back shows what was sent; a new one starts on today, with
-   whoever played last. Takes the page, whose Data has Outcomes and
-   Players. */}}
+{{/* A board game play's fields, on the play sheet, on its page and on the
+   play's edit form. A form sent back shows what was sent, an edit form the
+   play; a new one starts on today, with whoever played last. An edit form
+   says who it showed ticked (there), for playRows. Takes the page, whose
+   Data has Outcomes and Players. */}}
 {{define "play_fields"}}{{$f := .Form}}{{$field := .Field}}
+      {{/* A day is a calendar's to pick; a play known by its month or year
+         keeps the fields that can say so. */}}
+      {{if $f.Has "date_y"}}{{template "date_input" dict "Name" "date" "Label" "plays.date" "Form" $f "Page" .}}{{else}}
       <div class="extras">
         <label class="field-chip{{if eq $field "date"}} invalid{{end}}">{{icon "calendar"}}<span class="sr">{{t "plays.date"}}</span>
           <input type="date" name="date" value="{{if $f}}{{$f.Get "date"}}{{else}}{{.Today}}{{end}}"></label>
-      </div>
+      </div>{{end}}
       <fieldset class="chips{{if eq $field "outcome"}} invalid{{end}}">
         <legend>{{t "plays.how"}}</legend>
         {{range $i, $o := .Data.Outcomes}}<label class="chip"><input type="radio" name="outcome" value="{{$o}}" required{{if $f}}{{if eq $o ($f.Get "outcome")}} checked{{end}}{{else if eq $i 0}} checked{{end}}><span>{{t (printf "outcome.%s" $o)}}</span></label>{{end}}
       </fieldset>
       <fieldset class="players">
         <legend>{{t "plays.players"}}</legend>
-        <div class="player">
+        <div class="player" data-player>
           <label class="who"><input type="checkbox" name="played" value="1"{{if or (not $f) (eq ($f.Get "played") "1")}} checked{{end}}>{{template "avatar" dict "Name" (t "plays.me") "Class" "av-self"}}<span class="name">{{t "plays.me"}}</span>{{icon "check"}}</label>
+          {{if and ($f.Has "was") (eq ($f.Get "played") "1")}}<input type="hidden" name="there" value="me">{{end}}
           <label class="won"><input type="checkbox" name="won" value="1"{{if eq ($f.Get "won") "1"}} checked{{end}}><span>{{icon "trophy"}}{{t "plays.winner"}}</span></label>
         </div>
         {{range .Data.Players}}
-        <div class="player">
-          <label class="who"><input type="checkbox" name="player" value="{{.Name}}"{{if $f}}{{if inList .Name (index $f "player")}} checked{{end}}{{else if .Last}} checked{{end}}>{{template "avatar" dict "ID" .ID "Name" .Name}}<span class="name">{{.Name}}</span>{{icon "check"}}</label>
-          <label class="won"><input type="checkbox" name="winner" value="{{.Name}}"{{if inList .Name (index $f "winner")}} checked{{end}}><span>{{icon "trophy"}}{{t "plays.winner"}}<span class="sr"> · {{.Name}}</span></span></label>
+        <div class="player" data-player>
+          <label class="who"><input type="checkbox" name="player" value="{{.Value}}"{{if $f}}{{if inList .Value (index $f "player")}} checked{{end}}{{else if .Last}} checked{{end}}>{{template "avatar" dict "ID" .ID "Name" .Name}}<span class="name">{{.Name}}</span>{{icon "check"}}</label>
+          {{if and ($f.Has "was") (inList .Value (index $f "player"))}}<input type="hidden" name="there" value="{{.Value}}">{{end}}
+          <label class="won"><input type="checkbox" name="winner" value="{{.Value}}"{{if inList .Value (index $f "winner")}} checked{{end}}><span>{{icon "trophy"}}{{t "plays.winner"}}<span class="sr"> · {{.Name}}</span></span></label>
         </div>
         {{end}}
         <div class="player new">
@@ -176,11 +182,13 @@ back to its list over its name. dict: URL, Label, Name. */}}
           <label class="won"><input type="checkbox" name="others_won" value="1"{{if eq ($f.Get "others_won") "1"}} checked{{end}}><span>{{icon "trophy"}}{{t "plays.winner"}}<span class="sr"> · {{t "plays.someone_else"}}</span></span></label>
         </div>
       </fieldset>
-      <div class="pair">
+      {{/* A note being edited may have lines. */}}
+      <div class="{{if $f.Has "was"}}play-notes{{else}}pair{{end}}">
         <label{{if eq $field "my_score"}} class="invalid"{{end}}><span>{{t "plays.my_score"}} <span class="muted">{{t "form.optional"}}</span></span>
           <input name="my_score" value="{{$f.Get "my_score"}}" inputmode="numeric" pattern="-?[0-9]+" title="{{t "error.my_score"}}" autocomplete="off"></label>
         <label><span>{{t "form.notes"}} <span class="muted">{{t "form.optional"}}</span></span>
-          <input name="notes" value="{{$f.Get "notes"}}" maxlength="{{maxNotes}}" autocomplete="off"></label>
+          {{if $f.Has "was"}}<textarea name="notes" maxlength="{{maxNotes}}" rows="3">{{$f.Get "notes"}}</textarea>
+          {{- else}}<input name="notes" value="{{$f.Get "notes"}}" maxlength="{{maxNotes}}" autocomplete="off">{{end}}</label>
       </div>
 {{end}}
 

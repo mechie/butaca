@@ -62,6 +62,7 @@ const (
 	fieldStamp   // when something was last done: history.flag.<table>.<col>.on when done, .off when cleared
 	fieldMove    // a row moved to another (store's moves): the headline is history.<table>.<col>
 	fieldGenres  // a JSON list of genre IDs
+	fieldPlayers // a JSON list of a play's players (store.PlayFields)
 )
 
 // historyFields says how each column of the tables in an entry's history
@@ -105,6 +106,7 @@ var historyFields = map[string]map[string]fieldKind{
 	},
 	"plays": {
 		"date": fieldDate, "outcome": fieldOutcome, "notes": fieldText, "entry_id": fieldMove,
+		"players": fieldPlayers, "winners": fieldPlayers, "my_score": fieldNumber,
 		"source_ref": fieldHidden, "deleted_at": fieldHidden,
 	},
 	"entry_tags":  {"entry_id": fieldHidden, "tag_id": fieldHidden},
@@ -180,6 +182,9 @@ func describeChange(p *i18n.Printer, c store.Change) historyLine {
 		who = field(c, "free_text").After + field(c, "free_text").Before
 	}
 	args := []any{who}
+	if c.Table == "plays" && c.Op == "update" && c.Label != "" {
+		id, args = "history.plays.update_of", []any{fieldValue(p, fieldDate, c.Label)}
+	}
 	for _, f := range c.Fields {
 		if historyFields[c.Table][f.Field] == fieldMove {
 			id, args = "history."+c.Table+"."+f.Field, []any{f.Before, f.After, who}
@@ -208,7 +213,7 @@ func describeChange(p *i18n.Printer, c store.Change) historyLine {
 // fieldOrder is the order a change's details read in, as on its form;
 // the rest (flags, mostly) follow.
 var fieldOrder = []string{"season_work_id", "status", "type", "title", "original_title", "release_date", "custom_genres", "started", "finished", "date",
-	"score", "score_declined", "format", "completion", "service", "platform", "hours", "progress", "details", "outcome", "note", "notes"}
+	"score", "score_declined", "format", "completion", "service", "platform", "hours", "progress", "details", "outcome", "players", "winners", "my_score", "note", "notes"}
 
 func fieldRank(name string) int {
 	if i := slices.Index(fieldOrder, name); i >= 0 {
@@ -313,6 +318,16 @@ func fieldValue(p *i18n.Printer, kind fieldKind, v string) string {
 			names := make([]string, 0, len(ids))
 			for _, g := range genreLinks(p, ids) {
 				names = append(names, g.Name)
+			}
+			return strings.Join(names, ", ")
+		}
+	case fieldPlayers:
+		var names []string
+		if json.Unmarshal([]byte(v), &names) == nil {
+			for i, n := range names {
+				if n == "" {
+					names[i] = p.T("plays.me")
+				}
 			}
 			return strings.Join(names, ", ")
 		}

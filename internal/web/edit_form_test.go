@@ -20,9 +20,15 @@ var wasRE = regexp.MustCompile(`name="was" value="([^"]*)"`)
 // what saving it untouched sends.
 func (c *client) stale(path string) url.Values {
 	c.t.Helper()
-	m := wasRE.FindStringSubmatch(c.get(path))
+	return c.formIn(c.get(path))
+}
+
+// formIn is stale's form, from its page.
+func (c *client) formIn(page string) url.Values {
+	c.t.Helper()
+	m := wasRE.FindStringSubmatch(page)
 	if m == nil {
-		c.t.Fatalf("%s doesn't carry what it was filled with", path)
+		c.t.Fatal("no form that carries what it was filled with")
 	}
 	was := html.UnescapeString(m[1])
 	f := url.Values{}

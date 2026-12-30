@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// The forms that edit a pass, an entry, a person or a collection carry, in
+// The forms that edit a pass, a play, an entry, a person or a collection carry, in
 // their hidden field was, the values they were filled with. merged tells by
 // them what the user changed, so that saving a form left open keeps what
 // changed elsewhere meanwhile.
@@ -23,13 +23,15 @@ var (
 	finishFields = editFields{{"score"}, {"with"}, {"completion"}, {"format", "format_new"}, {"hours"}, {"notes"}}
 	entryFields  = editFields{{"title"}, {"original_title"}, {"type"}, {"release_y", "release_m", "release_d"},
 		{"genre"}, {"score"}, {"notes"}}
+	playFields = editFields{{"date", "date_y", "date_m", "date_d"}, {"outcome"}, {"played"}, {"won"}, {"player"}, {"winner"},
+		{"players"}, {"others_won"}, {"my_score"}, {"notes"}}
 	personFields     = editFields{{"name"}, {"aliases"}, {"notes"}}
 	collectionFields = editFields{{"name"}, {"kind"}, {"notes"}}
 )
 
 // checkboxes send nothing when off; any other field that isn't sent
 // wasn't on the form.
-var checkboxes = []string{"ongoing", "is_repeat", "genre"}
+var checkboxes = []string{"ongoing", "is_repeat", "genre", "played", "won", "player", "winner"}
 
 // filled is a form showing now, the record's values, with them in was.
 func filled(now url.Values) url.Values {

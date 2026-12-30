@@ -517,6 +517,65 @@ func TestFuzzyDates(t *testing.T) {
 	}
 }
 
+// A play logged wrong is put right from its pencil, in the sheet it was
+// logged in, and the toast's Undo puts it back whole.
+func TestEditPlay(t *testing.T) {
+	s := start(t)
+	s.addByHand("board_game", "Lighthouse Keepers", "none", "")
+	here := "/entries/" + s.entryID()
+	form := `form[action="` + here + `/plays"]`
+	s.tap(`details:has(` + form + `) summary`)
+	s.set(form+` input[name=date]`, "2025-05-10")
+	s.typeIn(form+` input[name=players]`, "Alex, Sam")
+	s.set(form+` input[name=my_score]`, "41")
+	s.tap(form + ` label:has(input[name=others_won])`)
+	s.tapToLoad(form + ` [data-hook=save]`)
+
+	play := `article[data-hook=play]`
+	winners := func(want ...string) {
+		t.Helper()
+		if got := s.texts(play + ` [data-hook=winner]`); !slices.Equal(got, want) {
+			t.Errorf("won by %q, want %q", got, want)
+		}
+	}
+	winners("Alex", "Sam")
+	s.tap(play + ` a[href$="/edit"]`)
+	edit := `.sheet form[action$="/edit"]`
+	s.wantContains(edit+` h1`, "Lighthouse Keepers")
+	if d, score := s.value(edit+` input[name=date]`), s.value(edit+` input[name=my_score]`); d != "2025-05-10" || score != "41" {
+		t.Errorf("the sheet shows %s and %s points", d, score)
+	}
+	sam := s.attrs(edit+` input[name=winner]`, "value")[1] // after Alex
+	was := func(field string) bool { return s.count(edit+` input[name=`+field+`][value="`+sam+`"]:checked`) == 1 }
+	// Won and being there go together.
+	s.tap(edit + ` label:has(input[name=player][value="` + sam + `"])`)
+	if was("player") || was("winner") {
+		t.Errorf("Sam, taken off: there %v, won %v", was("player"), was("winner"))
+	}
+	s.tap(edit + ` label:has(input[name=winner][value="` + sam + `"])`)
+	if !was("player") || !was("winner") {
+		t.Errorf("Sam, who won: there %v, won %v", was("player"), was("winner"))
+	}
+	s.tap(edit + ` label:has(input[name=player][value="` + sam + `"])`)
+	s.set(edit+` input[name=my_score]`, "43")
+	s.set(edit+` input[name=date]`, "2025-05-11")
+	s.tapToLoad(edit + ` [data-hook=save]`)
+	if p := s.path(); p != here {
+		t.Errorf("after saving: %s, want %s", p, here)
+	}
+	winners("Alex")
+	if got := s.texts(play + ` [data-hook=person]`); !slices.Equal(got, []string{"Me 43"}) {
+		t.Errorf("who else is on it: %q, want just me with 43", got)
+	}
+	s.wantContains(play+` [data-hook=card-head]`, "11 May 2025")
+	s.wantContains(play, "43")
+
+	s.tapToLoad(`[data-toast] form[action="` + here + `/undo"] button`)
+	winners("Alex", "Sam")
+	s.wantContains(play+` [data-hook=card-head]`, "10 May 2025")
+	s.wantContains(play, "41")
+}
+
 func TestBoardGamePlays(t *testing.T) {
 	s := start(t)
 	s.addByHand("board_game", "Lighthouse Keepers", "none", "")
@@ -587,9 +646,10 @@ func TestBoardGamePlays(t *testing.T) {
 	// Trash brings the play back.
 	here := "/entries/" + id
 	s.open(here)
-	del := lost + ` a[href^="/plays/"]`
-	playID := strings.Split(s.attr(del, "href"), "/")[2]
-	s.tapToLoad(del)
+	pencil := lost + ` a[href^="/plays/"]`
+	playID := strings.Split(s.attr(pencil, "href"), "/")[2]
+	s.tap(pencil)
+	s.tapToLoad(`a[href="/plays/` + playID + `/delete"]`)
 	s.tapToLoad(`[data-hook=confirm]`)
 	if p := s.path(); p != here {
 		t.Errorf("after deleting the play: %s, want %s", p, here)

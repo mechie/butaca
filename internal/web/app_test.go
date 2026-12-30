@@ -882,7 +882,8 @@ func TestBoardGamePlays(t *testing.T) {
 		t.Errorf("play of a movie: %d", w.Code)
 	}
 	// Deleting a play asks first and goes to the Trash.
-	del := regexp.MustCompile(`/plays/` + idRE + `/delete`).FindString(c.get(e + "?edit=1"))
+	edit := regexp.MustCompile(`/plays/` + idRE + `/edit`).FindString(c.get(e))
+	del := regexp.MustCompile(`/plays/` + idRE + `/delete`).FindString(c.get(edit))
 	contains(t, "confirm", c.get(del), "Delete this play?")
 	c.post(del, form("back", e))
 	contains(t, "trash", c.get("/trash"), "Harbor Lights", "Play")

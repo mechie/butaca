@@ -136,5 +136,5 @@ func TestBoardGameLatestPlays(t *testing.T) {
 	lacks(t, "four plays", item, "1 Oct 2026")
 	all := c.get(e + "?plays=all")
 	contains(t, "all plays", all, "1 Oct 2026", "4 Oct 2026")
-	lacks(t, "all plays", all, "plays=all")
+	lacks(t, "all plays", all, "plays=all#plays")
 }
