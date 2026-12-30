@@ -402,37 +402,64 @@ func TestPlayHistoryAfterMerge(t *testing.T) {
 	}
 }
 
-// An import writes every play, then every player, a while later in a large
+// An import writes every play, then every player, over a while in a large
 // library: they're told as the plays logged with them. What's changed on
-// one since is its own.
+// one right after is its own.
 func TestPlayHistoryImported(t *testing.T) {
 	t.Parallel()
-	s, u, game, play := loggedPlay(t)
-	ctx := t.Context()
-	second := must[int64](t)(s.AddPlay(ctx, u, game, PlayInput{Date: "2026-11-14", Outcome: "coop_win", Others: []string{"Alex", "Sam"}}))
-	sqlRun := func(q string, args ...any) { t.Helper(); must[sql.Result](t)(s.DB.ExecContext(ctx, q, args...)) }
-	at := func(table, at string) {
-		t.Helper()
-		sqlRun(`UPDATE change_log SET at = ? WHERE table_name = ? AND at > '2026-11-20T10:02'`, at, table)
-	}
-	sqlRun(`UPDATE change_log SET id = id + 1000 WHERE table_name = 'play_players'`)
-	at("plays", "2026-11-20T10:00:00Z")
-	at("play_players", "2026-11-20T10:01:00Z")
-	logged := []string{
-		`insert; date  > 2026-11-14; outcome  > coop_win; players  > ["Alex","Sam"]; undo`,
-		`insert; date  > 2026-11-13; notes  > Close.; outcome  > competitive; players  > ["","Alex","Jordan"]; winners  > ["Jordan"]; my_score  > 41; undo`,
-	}
-	sqlRun(`UPDATE change_log SET after = json_set(after, '$.created_at', '2026-11-13T22:00:00Z') WHERE table_name = 'plays'`)
-	wantTold(t, s, u, game, logged...)
+	add := func(name string) func(*PlayInput) { return func(in *PlayInput) { in.Others = append(in.Others, name) } }
+	for name, tc := range map[string]struct {
+		after int // seconds from the import's last change
+		// before is logged between the import and the edit.
+		before string
+		edit   func(*PlayInput)
+		told   string
+	}{
+		"someone added":            {2, "", add("Sam"), `players ["","Alex","Jordan"] > ["","Alex","Jordan","Sam"]`},
+		"added after a play's row": {1, "UPDATE plays SET notes = 'Again.' WHERE date = '2026-11-14'", add("Sam"), `players ["","Alex","Jordan"] > ["","Alex","Jordan","Sam"]`},
+		"added after a tag":        {1, "INSERT INTO tags (user_id, name) SELECT id, 'cozy' FROM users", add("Sam"), `players ["","Alex","Jordan"] > ["","Alex","Jordan","Sam"]`},
+		"the winner":               {1, "", func(in *PlayInput) { in.Winners = []string{"Alex"} }, `winners ["Jordan"] > ["Alex"]`},
+		"the score":                {1, "", func(in *PlayInput) { in.MyScore = 42 }, `my_score 41 > 42`},
+		"the notes":                {1, "", func(in *PlayInput) { in.Notes = "Far." }, `notes Close. > Far.`},
+		"the outcome":              {1, "", func(in *PlayInput) { in.Outcome, in.Winners = "unfinished", nil }, `outcome competitive > unfinished; winners ["Jordan"] > `},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, u, game, play := loggedPlay(t)
+			ctx := t.Context()
+			must[int64](t)(s.AddPlay(ctx, u, game, PlayInput{Date: "2026-11-14", Outcome: "coop_win", Others: []string{"Alex", "Sam"}}))
+			run := func(q string, args ...any) { t.Helper(); must[sql.Result](t)(s.DB.ExecContext(ctx, q, args...)) }
+			run(`UPDATE change_log SET id = id + iif(table_name = 'plays', 1000, 2000) WHERE table_name IN ('plays', 'play_players')`)
+			run(`UPDATE change_log SET after = json_set(after, '$.created_at', '2026-11-13T22:00:00Z') WHERE table_name = 'plays'`)
+			// A second for each.
+			run(`UPDATE change_log SET at = strftime('%Y-%m-%dT%H:%M:%SZ', '2026-11-20T10:00:00Z', '+' ||
+				(SELECT count(*) FROM change_log b WHERE b.id < change_log.id) || ' seconds')`)
+			logged := []string{
+				`insert; date  > 2026-11-14; outcome  > coop_win; players  > ["Alex","Sam"]; undo`,
+				`insert; date  > 2026-11-13; notes  > Close.; outcome  > competitive; players  > ["","Alex","Jordan"]; winners  > ["Jordan"]; my_score  > 41; undo`,
+			}
+			wantTold(t, s, u, game, logged...)
+			before := table(t, s, play)
 
-	check(t, s.UpdatePlay(ctx, u, play, PlayInput{Date: "2026-11-13", Outcome: "competitive", Played: true, MyScore: 41, Others: []string{"Alex", "Sam"}, Notes: "Close."}))
-	at("play_players", "2026-11-20T10:00:30Z")
-	check(t, s.UpdatePlay(ctx, u, second, PlayInput{Date: "2026-11-14", Outcome: "coop_win", Others: []string{"Alex", "Sam", "Jordan"}}))
-	at("play_players", "2026-11-20T10:01:01Z")
-	wantTold(t, s, u, game, append([]string{
-		`update 2026-11-14; players ["Alex","Sam"] > ["Alex","Jordan","Sam"]; undo`,
-		`update 2026-11-13; players ["","Alex","Jordan"] > ["","Alex","Sam"]; winners ["Jordan"] > ; undo`,
-	}, logged...)...)
+			var last int64
+			check(t, s.DB.QueryRowContext(ctx, `SELECT max(id) FROM change_log`).Scan(&last))
+			if tc.before != "" {
+				run(tc.before)
+			}
+			in := PlayInput{Date: "2026-11-13", Outcome: "competitive", Played: true, MyScore: 41, Others: []string{"Alex", "Jordan"}, Winners: []string{"Jordan"}, Notes: "Close."}
+			tc.edit(&in)
+			check(t, s.UpdatePlay(ctx, u, play, in))
+			run(`UPDATE change_log SET at = (SELECT strftime('%Y-%m-%dT%H:%M:%SZ', at, '+' || ?1 || ' seconds') FROM change_log WHERE id = ?2) WHERE id > ?2`, tc.after, last)
+			got := told(t, s, u, game)
+			if want := "update 2026-11-13; " + tc.told + "; undo"; got[0] != want || !slices.Equal(got[len(got)-2:], logged) {
+				t.Fatalf("told as\n%s\nwant first\n%s", strings.Join(got, "\n"), want)
+			}
+			check(t, s.UndoChange(ctx, u, game, must[[]Change](t)(s.History(ctx, u, game))[0].ID))
+			if got := table(t, s, play); got != before {
+				t.Errorf("undone to %q, was %q", got, before)
+			}
+		})
+	}
 }
 
 // What two people's merge changed on the plays is put play by play, up to

@@ -228,8 +228,7 @@ func TestImportedPlaysHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	importBytes(t, dst, to, exportBytes(t, src, from, false), ids)
-	// A large library's, and some time ago.
-	run(dst, `UPDATE change_log SET at = strftime('%Y-%m-%dT%H:%M:%SZ', at, iif(table_name = 'play_players', '-3600 seconds', '-3630 seconds'))`)
+	run(dst, `UPDATE change_log SET at = strftime('%Y-%m-%dT%H:%M:%SZ', at, '-10 seconds')`)
 
 	s := &store.Store{DB: dst}
 	told := func() (out []string) {

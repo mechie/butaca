@@ -85,7 +85,11 @@ func (c *Change) ofPlay(row int64, before, after string) error {
 // quickly by one that changes the players alone is told with it, and two of
 // those not at all if the second put back what the first changed.
 func (s *Store) tellPlays(ctx context.Context, changes []Change) ([]Change, error) {
-	changes = byPlay(afterPlay(changes))
+	changes, err := s.afterPlay(ctx, changes)
+	if err != nil {
+		return nil, err
+	}
+	changes = byPlay(changes)
 	// Each play as it is, and its day and players as the changes walked
 	// past leave them.
 	type now struct {
@@ -149,25 +153,32 @@ func (s *Store) tellPlays(ctx context.Context, changes []Change) ([]Change, erro
 // those are from another entry, before a merge moved the play here
 // (migration 0030 logged them by the entry the play was on by then). It
 // puts an imported play's players right after it: an import writes every
-// play before any of their players, which takes seconds in a large library.
-func afterPlay(changes []Change) []Change {
-	var out []Change                // oldest first
-	importing := map[int64]Change{} // the imported plays, till something else happens to them
+// play before any of their players.
+func (s *Store) afterPlay(ctx context.Context, changes []Change) ([]Change, error) {
+	var out []Change              // oldest first
+	importing := map[int64]bool{} // the imported plays, till something else happens to them
 	here := map[int64]bool{}
+	var end int64 // the first change after the import
 	for _, c := range slices.Backward(changes) {
 		if c.Table == "plays" {
 			here[c.playID] = true
 		} else if c.playID != 0 && !here[c.playID] {
 			continue
 		}
-		play, ok := importing[c.playID]
-		c.imported = c.imported || ok && c.Table == "play_players" && c.Op == "insert" && secondsApart(play.At, c.At) <= 60
+		ok := importing[c.playID]
+		if c.imported && c.ID >= end {
+			var err error
+			if end, err = s.importEnd(ctx, c.ID); err != nil {
+				return nil, err
+			}
+		}
+		c.imported = c.imported || ok && c.Table == "play_players" && c.Op == "insert" && c.ID < end
 		switch {
 		case !c.imported:
 			delete(importing, c.playID)
 			out = append(out, c)
 		case !ok:
-			importing[c.playID] = c
+			importing[c.playID] = true
 			out = append(out, c)
 		default:
 			at := len(out)
@@ -178,7 +189,18 @@ func afterPlay(changes []Change) []Change {
 		}
 	}
 	slices.Reverse(out)
-	return out
+	return out, nil
+}
+
+// importEnd is the first change after an import's plays and players, of
+// which play is one: the import logs those one after another with no
+// pause, and nobody edits a play within a second of it.
+func (s *Store) importEnd(ctx context.Context, play int64) (end int64, err error) {
+	err = s.q(ctx).QueryRowContext(ctx, `SELECT coalesce((SELECT c.id FROM change_log c WHERE c.id > ?1
+		AND (c.table_name NOT IN ('plays', 'play_players') OR c.op <> 'insert'
+			OR unixepoch(c.at) - unixepoch((SELECT b.at FROM change_log b WHERE b.id < c.id ORDER BY b.id DESC LIMIT 1)) > 1)
+		ORDER BY c.id LIMIT 1), ?2)`, play, int64(math.MaxInt64)).Scan(&end)
+	return end, err
 }
 
 // byPlay puts the players' changes a merge of two people made to several
