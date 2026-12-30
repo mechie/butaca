@@ -336,8 +336,33 @@ func TestCollectionDrops(t *testing.T) {
 		}
 	}
 
-	// Cancel, tapped with a drop on its way, waits for it.
+	// One refused, the next saved, and only then no connection: the list is
+	// left as the server has it, without the first and with the second.
+	step(s, "point a row at no work", chromedp.Evaluate[any](`document.querySelector('li[data-id="`+b+`"]').dataset.move += "/none"`))
+	step(s, "keep the page from coming", chromedp.Evaluate[any](`(() => {
+		const send = window.fetch, off = () => Promise.reject(new TypeError("offline"));
+		window.fetch = (url, opts) => opts.method === "POST" ? send(url, opts) : new Promise((_, fail) => {
+			window.cut = () => {
+				window.fetch = (url, opts) => opts.method === "POST" ? send(url, opts) : off();
+				fail(new TypeError("offline"));
+			};
+			window.online = () => { window.fetch = send; };
+		});
+	})()`))
+	drop(b, c)
+	ready("the page asked for", `!!window.cut`)
+	drop(a, c)
+	ready("the second drop saved", `!window.butaca.drops`)
+	step(s, "lose the connection", chromedp.Evaluate[any](`window.cut()`))
+	said("Couldn't reach Butaca. Nothing was lost: try again.")
+	becomes("the order the server has", a, c, b)
+	step(s, "find it again", chromedp.Evaluate[any](`window.online()`))
+	s.wantStatus(http.StatusNotFound)
+
 	s.open(here + "?edit=1")
+	becomes("the same order from the server", a, c, b)
+
+	// Cancel, tapped with a drop on its way, waits for it.
 	for i, leave := range []string{`[data-leave].button`, `[data-hook=save]`} {
 		if i > 0 {
 			s.tapToLoad(`a[href="` + here + `?edit=1"]`)

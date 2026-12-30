@@ -26,7 +26,9 @@
         method: "POST", body: new URLSearchParams(move.body), credentials: "same-origin", keepalive: true, headers: { "Butaca-Go": "1" },
       }).then(function (r) {
         if (!r.ok) throw new Error(r.status);
-        if (!stale) saved = move.order;
+        // As on the server, whichever others fail.
+        saved.splice(saved.indexOf(move.li), 1);
+        saved.splice(move.above ? saved.indexOf(move.above) : saved.length, 0, move.li);
       }).catch(function () {
         stale = true;
       }).then(function () {
@@ -181,7 +183,7 @@
         var body = next && next.dataset.id ? { before: next.dataset.id }
           : more && prev && prev.dataset.id ? { after: prev.dataset.id } : { move: "bottom" };
         ends();
-        var drop = { url: li.dataset.move, body: body, order: rows() };
+        var drop = { url: li.dataset.move, body: body, li: li, above: next && next.dataset.id ? next : null };
         waiting.push(drop);
         unsaved++;
         made++;
