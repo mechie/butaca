@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -31,7 +32,6 @@ func (s *server) importPage(w http.ResponseWriter, r *http.Request) {
 // queues the matching it left pending and goes Home, whose toast says
 // what came in. A file it refuses comes back with why.
 func (s *server) importSave(w http.ResponseWriter, r *http.Request) {
-	ctx, u := r.Context(), userID(r)
 	rep, err := s.importFile(r)
 	var refused *export.Error
 	if errors.As(err, &refused) {
@@ -42,37 +42,40 @@ func (s *server) importSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if s.Matcher != nil {
-		pending, err := s.store.PendingMatches(ctx, u)
-		if err == nil {
-			err = s.Matcher.QueueMatches(ctx, u, pending)
-		}
-		if err != nil {
-			// Imported all the same: Match imported titles in Review queues them.
-			s.Log.Error("queueing an import's matches", "err", err)
-		}
-	}
-	p := reqCtx(ctx).printer
+	p := reqCtx(r.Context()).printer
 	s.setToast(w, toast{Msg: "toast.imported", Title: importCounts(p, rep)})
 	seeOther(w, r, "/")
 }
 
-// importFile imports the export sent in the form's file field.
-func (s *server) importFile(r *http.Request) (export.Report, error) {
+// importFile imports the export sent in the form's file field, and queues
+// the matching it left pending.
+func (s *server) importFile(r *http.Request) (rep export.Report, err error) {
 	if r.MultipartForm == nil || len(r.MultipartForm.File["file"]) == 0 {
-		return export.Report{}, &export.Error{Code: "no_file"}
+		return rep, &export.Error{Code: "no_file"}
 	}
 	fh := r.MultipartForm.File["file"][0]
 	f, err := fh.Open()
 	if err != nil {
-		return export.Report{}, err
+		return rep, err
 	}
-	defer f.Close()
+	defer f.Close() // once imported: Import reads the rows from it
 	data, err := export.Read(f, fh.Size)
 	if err != nil {
-		return export.Report{}, err
+		return rep, err
 	}
-	return export.Import(r.Context(), s.DB, userID(r), data, s.IDs, false)
+	u := userID(r)
+	err = s.shared.Together(r.Context(), func(ctx context.Context) error {
+		var err error
+		if rep, err = export.Import(ctx, s.DB, u, data, s.IDs, false); err != nil || s.Matcher == nil {
+			return err
+		}
+		pending, err := s.store.PendingMatches(ctx, u)
+		if err != nil {
+			return err
+		}
+		return s.Matcher.QueueMatches(ctx, u, pending)
+	})
+	return rep, err
 }
 
 // importRefused shows the page again with why the file was refused (a

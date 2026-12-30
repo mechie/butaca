@@ -75,24 +75,33 @@ type job struct {
 // Handlers returns the job handlers to register with a jobs.Runner.
 func (m *Matcher) Handlers() map[string]jobs.Handler {
 	return map[string]jobs.Handler{Kind: m.run, KindAnime: m.runAnime, KindAnimeWalk: m.runWalk,
-		KindAnimeMoves: m.runMoves}
+		KindAnimeMoves: m.runMoves, KindStuck: m.runStuck}
 }
 
 // QueueAll queues a match job for each of the user's imported custom
 // works not yet matched (anime ones in batches: anime.go), and returns
-// how many are pending.
+// how many are pending. The matches are pending only if their jobs are
+// queued.
 func (m *Matcher) QueueAll(ctx context.Context, userID int64) (int, error) {
-	pending, err := m.Store.QueueImportMatches(ctx, userID)
-	if err != nil {
-		return 0, err
-	}
-	if err := m.QueueMatches(ctx, userID, pending); err != nil {
-		return 0, err
-	}
-	return len(pending), nil
+	n := 0
+	err := m.Shared.Together(ctx, func(ctx context.Context) error {
+		pending, err := m.Store.QueueImportMatches(ctx, userID)
+		if err != nil {
+			return err
+		}
+		n = len(pending)
+		return m.QueueMatches(ctx, userID, pending)
+	})
+	return n, err
 }
 
+// QueueMatches queues the jobs of the user's pending matches, all of them
+// or none.
 func (m *Matcher) QueueMatches(ctx context.Context, userID int64, pending []store.QueuedMatch) error {
+	return m.Shared.Together(ctx, func(ctx context.Context) error { return m.queueMatches(ctx, userID, pending) })
+}
+
+func (m *Matcher) queueMatches(ctx context.Context, userID int64, pending []store.QueuedMatch) error {
 	var anime []int64
 	for _, q := range pending {
 		if q.Anime {
@@ -149,6 +158,9 @@ func (m *Matcher) run(ctx context.Context, payload json.RawMessage) error {
 	}
 	if mt.EntryID == 0 {
 		return m.Store.FailMatch(ctx, j.UserID, mt.ID, "the entry is in the Trash")
+	}
+	if m.userPicked(mt) {
+		return m.walkPick(ctx, j.UserID, mt.ID)
 	}
 	if IsAnime(mt) {
 		return m.matchAnime(ctx, j.UserID, []store.Match{mt})
@@ -351,22 +363,26 @@ func (m *Matcher) Accept(ctx context.Context, userID, matchID int64, sourceID, i
 	if err != nil {
 		return res, err
 	}
-	res, err = m.Store.AcceptMatch(ctx, userID, matchID, store.CatalogFrom(mt.Type, src.ID(), work), by, score)
+	err = m.Shared.Together(ctx, func(ctx context.Context) error {
+		var err error
+		if res, err = m.Store.AcceptMatch(ctx, userID, matchID, store.CatalogFrom(mt.Type, src.ID(), work), by, score); err != nil || m.Refresh == nil {
+			return err
+		}
+		if !res.Merged {
+			if err := m.Refresh.AfterAdd(ctx, src.ID(), mt.Type, res.WorkID); err != nil {
+				return err
+			}
+		}
+		if res.NeedsCover && work.CoverURL != "" && m.Refresh.Covers != nil {
+			return m.Refresh.QueueCover(ctx, res.WorkID, work.CoverURL, src.ID())
+		}
+		return nil
+	})
 	if err != nil {
 		return res, err
 	}
 	m.Log.Info("match accepted", "match", matchID, "source", src.ID(), "by", by, "merged", res.Merged)
 	m.removeCover(res)
-	if !res.Merged && m.Refresh != nil {
-		if err := m.Refresh.AfterAdd(ctx, src.ID(), mt.Type, res.WorkID); err != nil {
-			m.Log.Error("queueing work's follow-up", "work", res.WorkID, "err", err)
-		}
-	}
-	if res.NeedsCover && work.CoverURL != "" && m.Refresh != nil && m.Refresh.Covers != nil {
-		if err := m.Refresh.QueueCover(ctx, res.WorkID, work.CoverURL, src.ID()); err != nil {
-			m.Log.Error("queueing cover", "work", res.WorkID, "err", err)
-		}
-	}
 	return res, nil
 }
 

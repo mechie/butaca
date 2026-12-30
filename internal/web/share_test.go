@@ -8,12 +8,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/wikidata"
+	"github.com/mechie/butaca/internal/store"
 )
 
 // shareSource is the fake TMDB that also finds works by IMDb ID, and
@@ -393,5 +396,73 @@ func TestShareAnimeFromTMDB(t *testing.T) {
 	contains(t, "linked", page, "Already in your library", `href="`+entry+`"`)
 	if *queries != before {
 		t.Errorf("a linked anime asked Wikidata")
+	}
+}
+
+// A title and who recommended it are added together: a recommendation
+// that's refused adds neither.
+func TestRefusedRecommendationAddsNothing(t *testing.T) {
+	t.Parallel()
+	alex, _, d := newCatalogClient(t, &fakeSource{})
+	var many []string
+	for i := range store.MaxPeople + 1 {
+		many = append(many, "Friend "+strconv.Itoa(i))
+	}
+	people := strings.Join(many, ", ")
+	for path, f := range map[string]url.Values{
+		"/add":   form("type", "movie", "title", "Northbound", "shared", "https://example.com/northbound", "people", people, "then", "none"),
+		"/share": form("type", "movie", "source", "tmdb", "id", "101", "people", people),
+	} {
+		w := alex.req(http.MethodPost, path, f)
+		if w.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s: %d", path, w.Code)
+		}
+		// /add shows its form again, with the error by the field.
+		if path == "/add" && !regexp.MustCompile(`<label class="invalid">[^<]*<input name="people"`).MatchString(w.Body.String()) {
+			t.Error("/add doesn't mark the recommender")
+		}
+		var works, jobs int
+		if err := d.QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM works), (SELECT count(*) FROM jobs)`).Scan(&works, &jobs); err != nil {
+			t.Fatal(err)
+		}
+		if works != 0 || jobs != 0 {
+			t.Errorf("%s: refused, but added %d works and %d jobs", path, works, jobs)
+		}
+	}
+}
+
+// Shared again, a title already in the library gets the recommendation
+// and goes on the backlog, both or neither.
+func TestShareAgainToBacklog(t *testing.T) {
+	t.Parallel()
+	alex, _, d := newCatalogClient(t, &fakeSource{})
+	alex.post("/share", form("type", "movie", "source", "tmdb", "id", "101", "then", "start"))
+	saved := func() (n int) {
+		t.Helper()
+		if err := d.QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM recommendations) + (SELECT count(*) FROM people) + (SELECT sum(in_backlog) FROM library_entries)`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	exec := func(query string) {
+		t.Helper()
+		if _, err := d.ExecContext(t.Context(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	again := form("type", "movie", "source", "tmdb", "id", "101", "people", "Sam", "then", "backlog")
+	exec(`CREATE TRIGGER broken BEFORE UPDATE OF in_backlog ON library_entries BEGIN SELECT RAISE(ABORT, 'broken'); END`)
+	if w := alex.req(http.MethodPost, "/share", again); w.Code != http.StatusInternalServerError || saved() != 0 {
+		t.Errorf("no backlog: %d, saved %d", w.Code, saved())
+	}
+	exec(`DROP TRIGGER broken`)
+	for _, want := range []string{"added to the backlog", "already in the backlog"} {
+		w := alex.req(http.MethodPost, "/share", again)
+		if w.Code != http.StatusSeeOther || saved() != 3 {
+			t.Fatalf("shared again: %d, saved %d", w.Code, saved())
+		}
+		if got := toastValues(t, w).Get("s"); got != want {
+			t.Errorf("toast says %q, want %q", got, want)
+		}
 	}
 }

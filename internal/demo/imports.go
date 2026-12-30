@@ -7,6 +7,8 @@ import (
 
 	"github.com/mechie/butaca/internal/antennapod"
 	"github.com/mechie/butaca/internal/fuzzy"
+	"github.com/mechie/butaca/internal/jobs"
+	matching "github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/internal/store/storetest"
 )
@@ -209,7 +211,15 @@ func (sd *seeder) matches() {
 
 	sd.do("failing a match", func() error { return s.FailMatch(ctx, u, match("Ironbark"), "igdb: HTTP 503") })
 	sd.do("keeping a work custom", func() error { return s.KeepCustom(ctx, u, match("Lantern Lake")) })
-	// Left pending: "Sunday Rain", "The Salt Road", "Night Shift Stories".
+	// Left pending, their jobs for when no demo runs any more, under a
+	// key of their own so that asking again matches them at once.
+	q := &jobs.Queue{DB: s.DB}
+	for _, title := range []string{"Sunday Rain", "The Salt Road", "Night Shift Stories"} {
+		sd.do("queueing "+title, func() error {
+			id := match(title)
+			return q.Enqueue(ctx, matching.Kind, fmt.Sprint("later:", id), map[string]any{"user_id": u, "match_id": id}, sd.now.AddDate(100, 0, 0))
+		})
+	}
 }
 
 // animeReview puts an imported anime show in review with its proposal:

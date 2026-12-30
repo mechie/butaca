@@ -116,7 +116,16 @@ func (s *server) refresh(w http.ResponseWriter, r *http.Request, e store.Entry, 
 		seeOther(w, r, s.entryURL(id))
 		return
 	}
-	if err := s.shared.RefreshWork(ctx, e.Work.ID, store.CatalogFrom(e.Work.Type, src.ID(), work)); errors.Is(err, store.ErrIncomplete) {
+	err = s.shared.Together(ctx, func(ctx context.Context) error {
+		if err := s.shared.RefreshWork(ctx, e.Work.ID, store.CatalogFrom(e.Work.Type, src.ID(), work)); err != nil {
+			return err
+		}
+		if src.ID() == "tmdb" && e.Work.Type == "show" && s.Refresh != nil {
+			return s.Refresh.QueueEpisodes(ctx, e.Work.ID)
+		}
+		return nil
+	})
+	if errors.Is(err, store.ErrIncomplete) {
 		s.Log.Warn("refresh: provider sent no title", "provider", src.ID(), "work", e.Work.ID)
 		s.setToast(w, toast{Msg: "toast.refresh_failed", Title: name})
 		seeOther(w, r, s.entryURL(id))
@@ -124,12 +133,6 @@ func (s *server) refresh(w http.ResponseWriter, r *http.Request, e store.Entry, 
 	} else if err != nil {
 		s.fail(w, r, err)
 		return
-	}
-	if src.ID() == "tmdb" && e.Work.Type == "show" && s.Refresh != nil {
-		if err := s.Refresh.QueueEpisodes(ctx, e.Work.ID); err != nil {
-			s.fail(w, r, err)
-			return
-		}
 	}
 	coverChanged := s.replaceCover(ctx, e.Work.ID, e.Work.CoverPath, work)
 	if e, err = s.store.Entry(ctx, u, id); err != nil {

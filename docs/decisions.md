@@ -547,6 +547,16 @@ Imported custom works are matched afterwards (`internal/match`).
   provider's season once the provider sends that number.
 - **The review queue shows no candidate covers**: covers are only
   downloaded for works added.
+- **No match waits without a job.** Match imported titles, and a new
+  type for a title, make a match pending in the transaction that queues
+  its job (jobs join the one their context carries, `db.InTx`), and so
+  does an import on the web. One from the command line or an assistant,
+  and the move of TMDB anime to AniList, queue theirs after, so at startup
+  and daily a job (`match_stuck`) looks for pending matches that none is
+  left for: it queues them, or, when their job gave up, fails them with
+  its reason, for Retry in Review.
+  Rejected: queueing those again too, which would hide that a provider
+  hasn't answered for days, and bring back a job that crashes the app.
 
 ### A wrong match is fixed from the entry (2026-11-28)
 Providers hold duplicates and namesakes. Fix match moves the entry onto

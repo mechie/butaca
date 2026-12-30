@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"slices"
@@ -68,12 +69,14 @@ func (s *server) steamWishlistSave(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, u := r.Context(), userID(r)
 	on := r.PostForm.Get("wishlist") == "1"
-	if err := s.store.SetSteamWishlist(ctx, u, on); err != nil {
+	err := s.shared.Together(ctx, func(ctx context.Context) error {
+		if err := s.store.SetSteamWishlist(ctx, u, on); err != nil || !on {
+			return err
+		}
+		return s.syncSteam(ctx, u)
+	})
+	if err != nil {
 		s.fail(w, r, err)
-		return
-	}
-	if on {
-		s.steamSyncNow(w, r)
 		return
 	}
 	seeOther(w, r, storeURL(store.ServiceSteam))
@@ -95,11 +98,9 @@ func (s *server) wishTrack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	backlog := then == afterBacklog
-	entryID := g.EntryID
-	if entryID == 0 {
-		if entryID, ok = s.addGame(w, r, g.IGDBID, g.CoverURL, store.NewEntry{Title: g.Name, ReleaseDate: g.Release, Backlog: backlog, ExternalIDs: g.ExternalIDs}); !ok {
-			return
-		}
+	entryID, ok := s.addGame(w, r, g.EntryID, g.IGDBID, g.CoverURL, store.NewEntry{Title: g.Name, ReleaseDate: g.Release, Backlog: backlog, ExternalIDs: g.ExternalIDs})
+	if !ok {
+		return
 	}
 	if !backlog {
 		q := url.Values{"service": {g.Service}}

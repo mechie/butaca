@@ -503,5 +503,4 @@ read an export (JSON or the CSV zip, up to 64 MB) back into L's library. Built i
   accepted match merged away; such a match is dropped.
 - **One transaction**; `-dry-run` rolls it back. The CLI takes a
   snapshot first; the web page doesn't (the nightly one is there), and
-  there's no Undo. Pending `matches` are queued after a web import, and
-  wait for Match imported titles in Review after a CLI one.
+  there's no Undo. Pending `matches` are queued after either.

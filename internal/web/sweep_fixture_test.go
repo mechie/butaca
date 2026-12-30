@@ -24,6 +24,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db"
@@ -34,6 +35,7 @@ import (
 	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/steamsync"
 	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/internal/storesync"
@@ -565,13 +567,22 @@ func fullConfig(t testing.TB, d *sql.DB, ids *pid.Codec, coversDir string) Confi
 		t.Fatal(err)
 	}
 	sources := []provider.Source{&fakeSource{}}
+	matcher := &match.Matcher{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Sources: sources, Log: log}
+	coverStore := covers.New(coversDir, "", log)
+	refresher := &refresh.Refresher{Shared: &store.Shared{DB: st.DB}, Queue: q, Sources: sources, Covers: coverStore, Log: log, Now: testNow,
+		// As serve sets it, but for the AniList source it would need.
+		AnimeMoves: func(ctx context.Context, at time.Time) error {
+			return q.Enqueue(ctx, match.KindAnimeMoves, "tmdb", struct{}{}, at)
+		}}
+	matcher.Refresh = refresher
 	stores := &storesync.Syncer{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Log: log, Now: testNow}
 	stores.Accounts, stores.Files = demostores.Connectors()
 	return Config{
 		DB: d, IDs: ids, AllowedLogins: []string{sweepVictim, sweepAttacker}, Log: log, Version: "test", Now: testNow,
 		Sources: sources,
-		Covers:  covers.New(coversDir, "", log),
-		Matcher: &match.Matcher{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Sources: sources, Log: log},
+		Covers:  coverStore,
+		Refresh: refresher,
+		Matcher: matcher,
 		Steam:   &steamsync.Syncer{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Log: log, Now: testNow},
 		Stores:  stores,
 		OAuth:   auth,
@@ -593,6 +604,9 @@ func (a *sweepApp) doIn(lang, method, path, body string) *httptest.ResponseRecor
 	} else {
 		r = httptest.NewRequest(method, "https://butaca.example.ts.net"+path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if strings.HasPrefix(body, "--x\r\n") {
+			r.Header.Set("Content-Type", "multipart/form-data; boundary=x")
+		}
 	}
 	r.Header.Set(loginHeader, sweepAttacker)
 	r.Header.Set("Sec-Fetch-Site", "same-origin")

@@ -18,6 +18,7 @@ import (
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/provider/registry"
+	"github.com/ncruces/go-sqlite3"
 )
 
 // Report says what Import did (or, dry, would do).
@@ -114,7 +115,8 @@ type importer struct {
 type catalogKey struct{ kind, source, value string }
 
 // Import adds an export's rows to an empty library, the user's, in one
-// transaction (rolled back if dry). Every row gets a new ID and the
+// transaction, ctx's if it carries one (rolled back if dry, which is
+// an error in ctx's). Every row gets a new ID and the
 // references between them follow, read from the schema's foreign keys;
 // the server's own live provider works and shared collections are used
 // where the export has the same ones. docs/schema.md, "Import", says
@@ -149,11 +151,29 @@ func addUser(ctx context.Context, tx *sql.Tx, login string) (int64, error) {
 	return res.LastInsertId()
 }
 
+// errDry rolls a dry run back.
+var errDry = errors.New("a dry run needs a transaction of its own")
+
 // importInto imports data into userID's library, or with userID 0, a new
 // user's signed in as login.
 func importInto(ctx context.Context, d *sql.DB, userID int64, login string, data *Data, ids *pid.Codec, dry bool) (Report, error) {
+	var rep Report
+	err := db.InTx(ctx, d, func(ctx context.Context, tx *sql.Tx) error {
+		var err error
+		if rep, err = importRows(ctx, tx, userID, login, data, ids); err == nil && dry {
+			err = errDry
+		}
+		return err
+	})
+	if errors.Is(err, errDry) && !db.Carried(ctx) {
+		err = nil
+	}
+	return rep, err
+}
+
+func importRows(ctx context.Context, tx *sql.Tx, userID int64, login string, data *Data, ids *pid.Codec) (Report, error) {
 	rep := Report{Rows: map[string]int{}}
-	version, err := db.SchemaVersion(ctx, d)
+	version, err := db.SchemaVersion(ctx, tx)
 	if err != nil {
 		return rep, err
 	}
@@ -169,11 +189,6 @@ func importInto(ctx context.Context, d *sql.DB, userID int64, login string, data
 			return rep, fileError(CodeNotExport, "unknown table %s", name)
 		}
 	}
-	tx, err := d.BeginTx(ctx, nil)
-	if err != nil {
-		return rep, err
-	}
-	defer tx.Rollback()
 	if userID == 0 {
 		if userID, err = addUser(ctx, tx, login); err != nil {
 			return rep, err
@@ -207,14 +222,8 @@ func importInto(ctx context.Context, d *sql.DB, userID int64, login string, data
 		db.Time(time.Now()), userID); err != nil {
 		return rep, err
 	}
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM matches WHERE user_id = ? AND status = 'pending'`,
-		userID).Scan(&rep.PendingMatches); err != nil {
-		return rep, err
-	}
-	if dry {
-		return rep, nil
-	}
-	return rep, tx.Commit()
+	err = tx.QueryRowContext(ctx, `SELECT count(*) FROM matches WHERE user_id = ? AND status = 'pending'`, userID).Scan(&rep.PendingMatches)
+	return rep, err
 }
 
 func (im *importer) columns(t string) (map[string]column, bool, error) {
@@ -429,7 +438,7 @@ func (im *importer) table(t string) error {
 		// #nosec G202 -- table and column names from the schema, quoted
 		if _, err := im.tx.ExecContext(im.ctx, `UPDATE `+db.QuoteIdent(t)+` SET `+db.QuoteIdent(s.col)+` = ? WHERE id = ?`,
 			im.idMap[t][s.ref], s.id); err != nil {
-			return im.invalid(t, 0, err)
+			return im.refused(t, 0, err)
 		}
 	}
 	return nil
@@ -491,7 +500,7 @@ func (im *importer) insert(t string, r row, vals map[string]any, hasID bool) (in
 	}
 	res, err := im.tx.ExecContext(im.ctx, q, args...)
 	if err != nil {
-		return 0, im.invalid(t, r.n, err)
+		return 0, im.refused(t, r.n, err)
 	}
 	im.rep.Rows[t]++
 	if !hasID {
@@ -711,7 +720,7 @@ func (im *importer) users(rows []row) error {
 			res, err := im.tx.ExecContext(im.ctx, `UPDATE users SET `+db.QuoteIdent(col)+` = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 				WHERE id = ? AND `+db.QuoteIdent(col)+` IS NULL`, v, im.user)
 			if err != nil {
-				return im.invalid("users", r.n, err)
+				return im.refused("users", r.n, err)
 			}
 			if n, _ := res.RowsAffected(); n > 0 {
 				im.rep.Settings = append(im.rep.Settings, col)
@@ -758,6 +767,15 @@ func (im *importer) viewQuery(q string) string {
 		return q
 	}
 	return v.Encode()
+}
+
+// refused is invalid for a write the schema's constraints refused. Another
+// error, such as a full disk, isn't the row's fault.
+func (im *importer) refused(t string, n int, err error) error {
+	if errors.Is(err, sqlite3.CONSTRAINT) {
+		return im.invalid(t, n, err)
+	}
+	return fmt.Errorf("%s row %d: %w", t, n, err)
 }
 
 func (im *importer) invalid(t string, n int, err error) error {
