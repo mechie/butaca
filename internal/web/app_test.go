@@ -194,7 +194,7 @@ var (
 	tagRE = regexp.MustCompile(`<(/?)([a-z][a-z0-9]*)[^>]*>`)
 	// What takes no blocks, and the blocks.
 	inlineOnly = regexp.MustCompile(`^(span|p|h[1-6]|button|label|summary|legend|strong|em|small|b|i|abbr|time)$`)
-	blocks     = regexp.MustCompile(`^(article|aside|details|dialog|div|dl|fieldset|figure|footer|form|header|hr|main|nav|ol|p|section|table|ul)$`)
+	blocks     = regexp.MustCompile(`^(address|article|aside|blockquote|details|dialog|div|dl|fieldset|figure|footer|form|header|hr|main|nav|ol|p|pre|section|table|ul)$`)
 )
 
 // misnested returns each kind of block found inside an element that takes

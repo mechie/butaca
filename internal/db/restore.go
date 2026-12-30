@@ -132,10 +132,23 @@ func behindLinks(path string) (string, error) {
 	for links := 0; len(names) > 0; {
 		next := filepath.Join(at, names[0])
 		names = names[1:]
+		f, err := os.Lstat(next)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			at = next
+			continue
+		case err != nil:
+			return "", err
+		case f.Mode()&os.ModeSymlink == 0:
+			if !f.IsDir() && len(names) > 0 {
+				return "", fmt.Errorf("%s: %s isn't a folder", path, next)
+			}
+			at = next
+			continue
+		}
 		to, err := os.Readlink(next)
 		if err != nil {
-			at = next // not a link, or not there
-			continue
+			return "", err
 		}
 		if links++; links > 255 { // as many as EvalSymlinks follows
 			return "", fmt.Errorf("%s: too many links", path)
