@@ -102,7 +102,6 @@ func cutBare(s string, re *regexp.Regexp) string {
 		}
 		if from > end {
 			out.WriteString(strings.TrimRight(s[end:from], " "))
-			end = from
 		}
 		end = max(end, to)
 	}
