@@ -106,14 +106,56 @@ func TestSeed(t *testing.T) {
 		t.Errorf("types = %v, want %v", types, want)
 	}
 
-	// Nothing is dated after now.
+	wantNothingLate(t, a, now)
+}
+
+// wantNothingLate checks that nothing the user did is dated after now.
+func wantNothingLate(t *testing.T, s *store.Store, now time.Time) {
+	t.Helper()
 	var late int
-	if err := a.DB.QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM passes WHERE coalesce(finished, started) > '2026-10-31')
-		+ (SELECT count(*) FROM plays WHERE date > '2026-10-31') + (SELECT count(*) FROM activity WHERE date > '2026-10-31')`).Scan(&late); err != nil {
+	if err := s.DB.QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM passes WHERE coalesce(finished, started) > ?1)
+		+ (SELECT count(*) FROM plays WHERE date > ?1) + (SELECT count(*) FROM activity WHERE date > ?1)`, now.Format(time.DateOnly)).Scan(&late); err != nil {
 		t.Fatal(err)
 	}
 	if late != 0 {
 		t.Errorf("%d passes, plays or activity rows are dated after now", late)
+	}
+}
+
+// The library can be seeded on any day: around New Year too, when what
+// was finished lately was finished last year. The dates are still to
+// come, as the demo's connections expire by the real clock.
+func TestSeedDates(t *testing.T) {
+	t.Parallel()
+	next := time.Now().Year() + 1
+	leap := next + (4-next%4)%4
+	for _, c := range []struct {
+		name   string
+		now    time.Time
+		ranked string // how many of each type in the ranking of the year (0) and the one before (-1)
+	}{
+		{"New Year's Eve", time.Date(next-1, 12, 31, 23, 30, 0, 0, time.UTC), "0 book 3, 0 movie 3"},
+		{"New Year's Day", time.Date(next, 1, 1, 0, 30, 0, 0, time.UTC), "-1 book 3, -1 movie 3"},
+		{"end of January", time.Date(next, 1, 31, 12, 0, 0, 0, time.UTC), "-1 book 3, -1 movie 2, 0 movie 1"},
+		{"leap day", time.Date(leap, 2, 29, 12, 0, 0, 0, time.UTC), "-1 book 3, -1 movie 1, 0 movie 2"},
+		{"July", time.Date(next, 7, 1, 12, 0, 0, 0, time.UTC), "0 book 3, 0 movie 3"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s, u := newStore(t)
+			if err := Seed(t.Context(), s, u, c.now, ""); err != nil {
+				t.Fatal(err)
+			}
+			wantNothingLate(t, s, c.now)
+			var ranked string
+			if err := s.DB.QueryRowContext(t.Context(), `SELECT group_concat(line, ', ') FROM (SELECT concat_ws(' ', r.year - ?, w.type, count(*)) AS line
+				FROM year_ranks r JOIN library_entries e ON e.id = r.entry_id JOIN works w ON w.id = e.work_id GROUP BY r.year, w.type ORDER BY r.year, w.type)`, c.now.Year()).Scan(&ranked); err != nil {
+				t.Fatal(err)
+			}
+			if ranked != c.ranked {
+				t.Errorf("ranked %q, want %q", ranked, c.ranked)
+			}
+		})
 	}
 }
 

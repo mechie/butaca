@@ -309,9 +309,17 @@ func (sd *seeder) collect(name, kind string, entries ...int64) int64 {
 	return col
 }
 
-func (sd *seeder) rank(year int, typ string, entries ...int64) {
+// rank adds finished entries, best first, to the ranking of the year each
+// was last finished in: for half of now's year, last year's for some.
+func (sd *seeder) rank(typ string, entries ...int64) {
 	for _, e := range entries {
-		sd.do("ranking", func() error { return sd.s.AddToRanking(sd.ctx, sd.u, year, typ, e) })
+		sd.do("ranking", func() error {
+			var year int
+			if err := sd.s.DB.QueryRowContext(sd.ctx, `SELECT max(finished_year) FROM v_passes WHERE entry_id = ?`, e).Scan(&year); err != nil {
+				return err
+			}
+			return sd.s.AddToRanking(sd.ctx, sd.u, year, typ, e)
+		})
 	}
 }
 
