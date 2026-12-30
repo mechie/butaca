@@ -1,0 +1,34 @@
+name: Days ahead
+
+# Weekly, the tests with the clock on next 1 January and a year from now
+# (make test-on): finds what will break on its own as time passes, such as
+# "this year" soon after New Year or a fixture that expires, before that
+# day fails every pull request.
+on:
+  schedule:
+    - cron: "0 3 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        day: ["1 January next year", "1 year"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # Its builds, against another clock, are no use to other jobs.
+          cache: false
+      - run: make test-on DAY="$DAY"
+        env:
+          DAY: ${{ matrix.day }}

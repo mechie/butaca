@@ -51,7 +51,7 @@ func TestActivityGrows(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := d.Exec(`INSERT INTO oauth_grants (id, user_id, client_id, scope, resource, created_at, expires_at)
-		SELECT 6, id, 'c1', 'library:read library:write', 'https://butaca-mcp.example.ts.net/mcp', '2026-09-01T11:00:00Z', '2027-09-01T11:00:00Z'
+		SELECT 6, id, 'c1', 'library:read library:write', 'https://butaca-mcp.example.ts.net/mcp', '2026-09-01T11:00:00Z', '9999-12-31T23:59:59Z'
 		FROM users WHERE auth_subject = ?`, alex); err != nil {
 		t.Fatal(err)
 	}

@@ -22,6 +22,11 @@ func (e *env) connectWrite(login string) tokens {
 	if tk, w = e.refresh(e.clientID, tk.refresh); w.Code != http.StatusOK || tk.scope != "library:read library:write" {
 		e.t.Fatalf("refresh: %d %s", w.Code, w.Body)
 	}
+	// Whether it may write goes by the real clock, which will be past the
+	// year the connection gets on the tests' clock.
+	if _, err := e.rw.Exec(`UPDATE oauth_grants SET expires_at = '9999-12-31T23:59:59Z' WHERE scope = 'library:read library:write'`); err != nil {
+		e.t.Fatal(err)
+	}
 	return tk
 }
 

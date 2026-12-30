@@ -165,7 +165,11 @@ func TestSnapshotTidiesUp(t *testing.T) {
 	t.Parallel()
 	d, path := migrated(t)
 	dir := filepath.Dir(path)
-	stale, day := time.Now().Add(-staleTmpAge-time.Hour), time.Now().Add(-staleTmpAge+time.Hour)
+	live, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale, day := live.ModTime().Add(-staleTmpAge-time.Hour), live.ModTime().Add(-staleTmpAge+time.Hour)
 	for name, at := range map[string]time.Time{
 		"butaca.db.1.snapshot.tmp": stale, "butaca.db.1.snapshot.tmp-journal": stale,
 		"butaca.db.2.snapshot.tmp": day, "butaca.db.restore-3.tmp": stale, "other.db.4.snapshot.tmp": stale,

@@ -42,7 +42,7 @@ RACE = -race -gcflags='github.com/ncruces/go-sqlite3-wasm/...=-race=false' \
 # new unless this is off, and memory another test had looks like a race.
 RACE_ENV = GOEXPERIMENT=nosizespecializedmalloc
 
-.PHONY: site site-test check lint test vuln secrets e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover jscover fuzz fuzz-targets mutate mutate-targets live dist release
+.PHONY: site site-test check lint test test-on vuln secrets e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover jscover fuzz fuzz-targets mutate mutate-targets live dist release
 
 # The app module: what CI's test job runs.
 check: lint test vuln
@@ -71,26 +71,40 @@ fuzz:
 # the packages MUTATE lists, each run against their tests. One the tests
 # still pass with is a change no test notices: LIVED, with its line. Weekly,
 # .github/workflows/mutation.yml runs each in its own job and only
-# reports; internal/web is left out, as each change reruns its tests.
+# reports. Left out: internal/web, for its size, internal/i18n and the
+# demo's packages, mostly text and data, and, only not added yet, the
+# commands and the metadata providers' clients.
 # Two skip their subpackages' files: covers its jpeg16, a fork of the
-# standard library's decoder, and provider each provider's own client.
+# standard library's decoder, and provider each provider's own client (the
+# game stores' are listed on their own).
+# internal/store is hours of work, so it's split by its files' first letter:
+# <package>:<letters>, which between them go from a to z. The parts skip its
+# subpackage too, a test helper.
 # MUTATE_MEMORY ends a mutant that loops forever before it fills the
 # machine, and MUTATE_WORKERS is how many run at once.
 MUTATE_MEMORY ?= 1G
 MUTATE_WORKERS ?= 2
-MUTATE ?= internal/antennapod internal/covers internal/db internal/export internal/fuzzy internal/jobs internal/match internal/mcp internal/pid internal/provider internal/rank internal/refresh internal/sharelink internal/store internal/titles internal/wrapbg kit/markdown kit/mcp kit/oauth kit/remote
+MUTATE ?= internal/antennapod internal/covers internal/db internal/export internal/fuzzy \
+	internal/health internal/jobs internal/match internal/mcp internal/pid internal/provider \
+	$(addprefix internal/provider/,battlenet epic gog itch steam) \
+	internal/rank internal/refresh internal/sharelink internal/steamsync \
+	$(addprefix internal/store:,a-g h i-o p-r s t-z) \
+	internal/storesync internal/storycard internal/titles internal/wrapbg \
+	kit/markdown kit/mcp kit/oauth kit/remote
 mutate-targets:
-	@for pkg in $(MUTATE); do echo $$pkg; done
+	@for target in $(MUTATE); do echo $$target; done
 
 mutate:
-	@for pkg in $(MUTATE); do \
-		echo "$$pkg"; \
-		case $$pkg in \
+	@for target in $(MUTATE); do \
+		echo "$$target"; \
+		case $$target in \
 		internal/covers) skip='^jpeg16/' ;; \
 		internal/provider) skip='^[a-z0-9]+/' ;; \
+		*:*) skip="^[^$${target#*:}]|/" ;; \
 		*) skip='' ;; \
 		esac; \
-		$(TOOL) gremlins unleash --workers $(MUTATE_WORKERS) --test-memory-limit $(MUTATE_MEMORY) --output-statuses le $${skip:+-E "$$skip"} ./$$pkg || exit 1; \
+		$(TOOL) gremlins unleash --workers $(MUTATE_WORKERS) --test-selection --map-workers $(MUTATE_WORKERS) \
+			--test-memory-limit $(MUTATE_MEMORY) --output-statuses le $${skip:+-E "$$skip"} ./$${target%%:*} || exit 1; \
 	done
 
 # No tracked file over 1 MB: a build output or dump swept in with the
@@ -112,6 +126,14 @@ lint:
 
 test:
 	$(RACE_ENV) $(GOTEST) $(RACE) ./...
+
+# The tests with Go's clock on another DAY, anything GNU date takes: what
+# passes today and won't then. Weekly, .github/workflows/onday.yml runs next
+# 1 January and a year from now. -count=1: Go's test cache doesn't know
+# the day, and would repeat an old pass.
+DAY ?= 1 January next year
+test-on:
+	sh tools/onday.sh '$(DAY)' go test -count=1 ./...
 
 vuln:
 	$(GOVULNCHECK) ./...

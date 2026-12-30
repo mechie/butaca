@@ -82,19 +82,20 @@ func firstCopy(ctx context.Context, d *sql.DB, live string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, e := range entries {
-		if !strings.HasPrefix(e.Name(), name+".") || !strings.Contains(e.Name(), firstCopySuffix) {
-			continue
-		}
-		if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > staleTmpAge {
-			os.Remove(filepath.Join(dir, e.Name()))
-		}
-	}
 	f, err := os.CreateTemp(dir, name+".*"+firstCopySuffix)
 	if err != nil {
 		return "", err
 	}
-	if err = f.Close(); err == nil {
+	now, err := f.Stat() // by the files' own clock, which isn't always this one's
+	if err = errors.Join(err, f.Close()); err == nil {
+		for _, e := range entries {
+			if !strings.HasPrefix(e.Name(), name+".") || !strings.Contains(e.Name(), firstCopySuffix) {
+				continue
+			}
+			if info, err := e.Info(); err == nil && now.ModTime().Sub(info.ModTime()) > staleTmpAge {
+				os.Remove(filepath.Join(dir, e.Name()))
+			}
+		}
 		_, err = d.ExecContext(ctx, `VACUUM INTO ?`, f.Name())
 	}
 	if err != nil {
