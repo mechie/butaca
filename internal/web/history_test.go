@@ -138,6 +138,10 @@ func TestDescribeChange(t *testing.T) {
 	if l.Text != "Changed the play of 2 Oct 2026" || strings.Join(l.Details, "|") != "Players: Me, Alex → Me, Alex, Sam|Won: Sam|My score: removed" {
 		t.Errorf("a play's edit: %q %q", l.Text, l.Details)
 	}
+	l = describeChange(p, store.Change{Table: "plays", Op: "update", Label: "2026-10-02", Fields: []store.FieldChange{{Field: "date", Before: "2026-10-01", After: "2026-10-02"}}})
+	if l.Text != "Changed a play" || strings.Join(l.Details, "|") != "Date: 1 Oct 2026 → 2 Oct 2026" {
+		t.Errorf("a play's date changed: %q %q", l.Text, l.Details)
+	}
 	if l := describeChange(p, store.Change{Table: "plays", Op: "update"}); l.Text != "Changed a play" {
 		t.Errorf("an undated play's edit: %q", l.Text)
 	}

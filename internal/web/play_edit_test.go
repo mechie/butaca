@@ -25,6 +25,9 @@ func TestEditPlay(t *testing.T) {
 	page := c.get(edit)
 	contains(t, "edit form", page, "Edit play", `action="`+edit+`"`, `name="date" value="2026-10-02"`, `name="my_score" value="41"`, `rows="3">Close.</textarea>`,
 		strings.TrimSuffix(edit, "/edit")+`/delete`)
+	if strings.Contains(page, "(optional)") || !strings.Contains(c.get(e), "(optional)") {
+		t.Error("the fields to log a play say which are optional, a logged one's don't")
+	}
 	// Who played comes first, ticked, though others played more.
 	ids := map[string]string{}
 	var order []string

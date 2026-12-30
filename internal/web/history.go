@@ -182,7 +182,7 @@ func describeChange(p *i18n.Printer, c store.Change) historyLine {
 		who = field(c, "free_text").After + field(c, "free_text").Before
 	}
 	args := []any{who}
-	if c.Table == "plays" && c.Op == "update" && c.Label != "" {
+	if c.Table == "plays" && c.Op == "update" && c.Label != "" && field(c, "date") == (store.FieldChange{}) { // else its Date line says which
 		id, args = "history.plays.update_of", []any{fieldValue(p, fieldDate, c.Label)}
 	}
 	for _, f := range c.Fields {

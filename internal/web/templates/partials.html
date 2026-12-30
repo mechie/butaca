@@ -184,9 +184,9 @@ back to its list over its name. dict: URL, Label, Name. */}}
       </fieldset>
       {{/* A note being edited may have lines. */}}
       <div class="{{if $f.Has "was"}}play-notes{{else}}pair{{end}}">
-        <label{{if eq $field "my_score"}} class="invalid"{{end}}><span>{{t "plays.my_score"}} <span class="muted">{{t "form.optional"}}</span></span>
+        <label{{if eq $field "my_score"}} class="invalid"{{end}}><span>{{t "plays.my_score"}}{{if not ($f.Has "was")}} <span class="muted">{{t "form.optional"}}</span>{{end}}</span>
           <input name="my_score" value="{{$f.Get "my_score"}}" inputmode="numeric" pattern="-?[0-9]+" title="{{t "error.my_score"}}" autocomplete="off"></label>
-        <label><span>{{t "form.notes"}} <span class="muted">{{t "form.optional"}}</span></span>
+        <label><span>{{t "form.notes"}}{{if not ($f.Has "was")}} <span class="muted">{{t "form.optional"}}</span>{{end}}</span>
           {{if $f.Has "was"}}<textarea name="notes" maxlength="{{maxNotes}}" rows="3">{{$f.Get "notes"}}</textarea>
           {{- else}}<input name="notes" value="{{$f.Get "notes"}}" maxlength="{{maxNotes}}" autocomplete="off">{{end}}</label>
       </div>
