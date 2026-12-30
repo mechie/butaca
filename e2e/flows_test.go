@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strconv"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/input"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 )
 
@@ -633,6 +636,41 @@ func TestTimeZoneFollowsDevice(t *testing.T) {
 	after = time.Now()
 	if finished != day(before.In(devLoc)) && finished != day(after.In(devLoc)) {
 		t.Errorf("log sheet finished default %q, want today in %s (%q)", finished, device, day(after.In(devLoc)))
+	}
+}
+
+// A page opened by a link on another site is drawn for the device too: in
+// its zone, and Wrapped to its screen. The cookies an older version left,
+// which browsers hold back there, are replaced by any page opened first.
+func TestLinkFromAnotherSite(t *testing.T) {
+	const server, device = "Pacific/Pago_Pago", "Pacific/Kiritimati"
+	s := start(t, zones(server, device))
+	s.addByHand("movie", "Amber Coast", "done", "")
+	s.setDate("main", "finished", "2025", "3", "4")
+	s.tapToLoad(saveForm)
+	step(s, "leave the cookies as before", chromedp.Evaluate[bool](`document.cookie.split("; ").forEach(function (c) {
+		if (/^(tz|screen)=/.test(c)) document.cookie = c + "; Path=/; SameSite=Strict";
+	}), true`))
+	s.open("/")
+
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprintf(w, `<!doctype html><title>Elsewhere</title><a href="%s/stats/2025/wrapped">Wrapped</a>`, s.base)
+	}))
+	t.Cleanup(other.Close)
+	// localhost isn't 127.0.0.1's site.
+	step(s, "open another site", chromedp.Navigate(strings.Replace(other.URL, "127.0.0.1", "localhost", 1)))
+	step(s, "follow its link", chromedp.WaitEvent(page.LoadEventFired, nil, chromedp.Tap(chromedp.CSS("a"), chromedp.NodeVisible)))
+	s.settle()
+	s.checkPage()
+	if p := s.path(); p != "/stats/2025/wrapped" {
+		t.Fatalf("the link led to %s", p)
+	}
+	if tz := s.attr("html", "data-tz"); tz != device {
+		t.Errorf("drawn in %q, want %q", tz, device)
+	}
+	if s.count(`.wrapped.fill`) != 1 {
+		t.Error("Wrapped isn't laid out to the screen")
 	}
 }
 

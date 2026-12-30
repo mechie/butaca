@@ -283,13 +283,13 @@
     <span class="title">{{.Name}}</span>
     <span class="meta">{{template "service_logos" .Services}}</span>
   </span>
-  <span class="trail">
+  <div class="trail">
     <form method="post" action="{{template "game_path" .}}/track">
       {{template "games_keep" $d}}
       <button class="small" name="then" value="backlog">{{t "steam.track_backlog"}}</button>
     </form>
     {{template "inbox_menu" dict "Title" .Name "Game" . "Compact" true "Data" $d}}
-  </span>
+  </div>
 </li>
 {{end}}{{end}}
 

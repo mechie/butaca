@@ -193,7 +193,9 @@ dict: Name, Label, Form, Page */}}
 
 {{/* A form's own key, in each form that would save something more if it
 were sent twice, or whose first answer says what the second can't know:
-one sent again saves once (once.go). */}}
+one sent again saves once (once.go). HTML checkers object to a hidden
+field's autocomplete, but without it Firefox fills a reloaded page's with
+the last one's, here and in "was": a key used already, and a new save lost. */}}
 {{define "once"}}<input type="hidden" name="once" value="{{newKey}}" autocomplete="off">{{end}}
 
 {{define "date_fields"}}
@@ -597,7 +599,7 @@ Winner, Score. */}}
 {{/* grant_row: a connection or token in Settings, with its revoke
    button (Delete once it ended), and its activity when it may write. */}}
 {{define "grant_row"}}{{with .G}}<li class="setting-row"><span>{{.Name}} <span class="meta grant-meta">{{template "grant_meta" $}}</span></span>
-  <span class="grant-actions">{{if .Write}}<a class="button small" href="/settings/connections/{{pid .ID}}">{{t "assist.activity"}}</a>{{end}}{{if .Ended}}<a class="button small danger" href="/settings/connections/{{pid .ID}}/delete">{{t "oauth.delete"}}</a>{{else}}<form method="post" action="/settings/connections/{{pid .ID}}/revoke"><button class="small danger" data-hook="revoke">{{t "oauth.revoke"}}</button></form>{{end}}</span></li>{{end}}{{end}}
+  <div class="grant-actions">{{if .Write}}<a class="button small" href="/settings/connections/{{pid .ID}}">{{t "assist.activity"}}</a>{{end}}{{if .Ended}}<a class="button small danger" href="/settings/connections/{{pid .ID}}/delete">{{t "oauth.delete"}}</a>{{else}}<form method="post" action="/settings/connections/{{pid .ID}}/revoke"><button class="small danger" data-hook="revoke">{{t "oauth.revoke"}}</button></form>{{end}}</div></li>{{end}}{{end}}
 
 {{/* How scores spread over 1–10, in one neutral colour; each column
 leads to the titles with that score, its label read as its texts are:

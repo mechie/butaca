@@ -119,7 +119,7 @@ backups, a nearly full disk and a runner that stopped passing
 
 ## Data and storage
 
-### Snapshots (2026-10-23, 2026-12-28)
+### Snapshots (2026-10-23, 2026-12-29)
 - **`.sqlite3` files from `VACUUM INTO` on a host bind mount**; the live
   database stays in a named volume (why: `research/infra.md`).
 - **On a wall-clock timer rather than the jobs table**: a check once a
@@ -134,6 +134,11 @@ backups, a nearly full disk and a runner that stopped passing
   from the backup the same night, under their terms. The snapshots are
   asked, rather than a copy's age: how long one is kept depends on which
   days have others.
+- **No empty library where a restore was cut off**: a restore renames the
+  database twice, and one killed in between leaves it only in its
+  `replaced-*` folder. `serve` and `migrate` then stop and say where it is
+  (`db.MovedAside`). They don't move it back: which of the two libraries
+  is wanted is the operator's to say.
 
 ### Snapshots leave out the sign-ins at stores (2026-12-28)
 Epic's token does what its launcher can, itch.io's never expires, and

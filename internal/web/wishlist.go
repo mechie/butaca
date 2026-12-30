@@ -98,7 +98,10 @@ func (s *server) wishTrack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	backlog := then == afterBacklog
-	entryID, ok := s.addGame(w, r, g.EntryID, g.IGDBID, g.CoverURL, store.NewEntry{Title: g.Name, ReleaseDate: g.Release, Backlog: backlog, ExternalIDs: g.ExternalIDs})
+	entryID, ok := s.addGame(w, r, g.EntryID, func(ctx context.Context) (int64, error) {
+		g, err := s.store.Wish(ctx, u, id, app)
+		return g.EntryID, err
+	}, g.IGDBID, g.CoverURL, store.NewEntry{Title: g.Name, ReleaseDate: g.Release, Backlog: backlog, ExternalIDs: g.ExternalIDs})
 	if !ok {
 		return
 	}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -149,6 +150,59 @@ func TestImportFaults(t *testing.T) {
 	}
 }
 
+// A game tapped twice at once in the inbox is added once, though both taps
+// found it untracked: the second is answered between the first's look and
+// its save.
+func TestGameTappedTwiceAtOnce(t *testing.T) {
+	t.Parallel()
+	f := loadSweepFixture(t)
+	for _, r := range sweepRoutes {
+		if !strings.HasPrefix(r.pattern, "POST /inbox/games/") && !strings.HasPrefix(r.pattern, "POST /inbox/steam/") &&
+			!strings.HasPrefix(r.pattern, "POST /inbox/wishlist/") || !strings.HasSuffix(r.pattern, "/track") {
+			continue
+		}
+		for _, then := range []string{"start", "backlog"} {
+			t.Run(r.pattern+" "+then, func(t *testing.T) {
+				t.Parallel()
+				d, w, changes := f.faulty(t, 0)
+				defer d.Close()
+				defer changes.Close()
+				a := &sweepApp{d: d, h: New(fullConfig(t, d, f.ids, f.coversDir))}
+				count := func() (entries, backlog int) {
+					if err := d.QueryRowContext(t.Context(), `SELECT count(*), sum(in_backlog) FROM library_entries WHERE user_id = ? AND deleted_at IS NULL`,
+						f.users[sweepAttacker]).Scan(&entries, &backlog); err != nil {
+						t.Fatal(err)
+					}
+					return entries, backlog
+				}
+				method, path, body := fill(t, r.pattern, r.form, f.values(t, d, r, sweepAttacker))
+				body = regexp.MustCompile(`then=\w+`).ReplaceAllString(body, "then="+then)
+				entries, backlog := count()
+				var second *httptest.ResponseRecorder
+				w.begun, w.begin = 0, func(n int) {
+					if n == 2 { // after the one that reads who's signed in
+						second = a.do(method, path, body)
+					}
+				}
+				first := a.do(method, path, body)
+				if second == nil {
+					t.Fatal("the first tap was saved without a transaction")
+				}
+				if first.Code != http.StatusSeeOther || second.Code != http.StatusSeeOther || first.Header().Get("Location") != second.Header().Get("Location") {
+					t.Errorf("answered %d %s, and %d %s", first.Code, first.Header().Get("Location"), second.Code, second.Header().Get("Location"))
+				}
+				want := 0
+				if then == "backlog" {
+					want = 1
+				}
+				if e, b := count(); e != entries+1 || b != backlog+want {
+					t.Errorf("%d entries added, %d to the backlog; want 1, %d", e-entries, b-backlog, want)
+				}
+			})
+		}
+	}
+}
+
 // savesNothing are the routes whose form in sweepRoutes saves nothing, and
 // where failing what they save is tested.
 var savesNothing = map[string]string{
@@ -241,6 +295,10 @@ type writes struct {
 	fail int
 	made []string
 	jobs []string // the kinds of those queued
+	// begin, if set, is called before each transaction with how many that
+	// makes.
+	begin func(n int)
+	begun int
 }
 
 var errFullDisk = errors.New("database or disk is full")
@@ -359,6 +417,13 @@ func (c *faultyConn) CheckNamedValue(v *driver.NamedValue) error {
 }
 
 func (c *faultyConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
+	c.w.mu.Lock()
+	c.w.begun++
+	begin, n := c.w.begin, c.w.begun
+	c.w.mu.Unlock()
+	if begin != nil {
+		begin(n)
+	}
 	tx, err := c.Conn.(driver.ConnBeginTx).BeginTx(ctx, opts)
 	if err != nil {
 		return nil, err

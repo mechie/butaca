@@ -75,6 +75,9 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return err
 	}
+	if err := db.MovedAside(cfg.dbPath()); err != nil {
+		return err
+	}
 	// Only for a new library: missing later, it may be on a disk that isn't
 	// mounted, which backups made elsewhere would hide. Without it the app is
 	// still worth running; the health check reports it.

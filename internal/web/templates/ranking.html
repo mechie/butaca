@@ -8,7 +8,7 @@
   <li class="row" data-id="{{pid $r.EntryID}}" data-move="{{$url}}/{{pid $r.EntryID}}/move">
     <span class="rank" data-hook="rank">{{t "rank.number" $r.N}}</span>
     {{template "row_lead" $r.Row}}
-    <span class="trail">
+    <div class="trail">
       {{with $r.Row.Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{num .}}</span>{{end}}
       <details class="row-menu" data-hook="row-menu">
         <summary aria-label="{{t "backlog.actions" $r.Row.Title}}">{{icon "more"}}</summary>
@@ -25,7 +25,7 @@
           </form>
         </div>
       </details>
-    </span>
+    </div>
   </li>
   {{else}}
   <li class="muted">{{t "rank.empty"}}</li>
@@ -37,12 +37,12 @@
   {{range .}}
   <li class="row">
     {{template "row_lead" .}}
-    <span class="trail">
+    <div class="trail">
       {{with .Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{num .}}</span>{{end}}
       <form method="post" action="{{$url}}/{{pid .EntryID}}/add">
         <button class="icon-button" aria-label="{{t "rank.add_title" .Title}}">{{icon "plus"}}</button>
       </form>
-    </span>
+    </div>
   </li>
   {{end}}
 </ul>
