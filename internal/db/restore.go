@@ -116,47 +116,48 @@ func MovedAside(dbPath string) error {
 // behindLinks is the file that path leads to through any links, there or
 // not: SQLite keeps a database's companions beside that file, not beside a
 // link to it. A folder on the way that isn't there is taken for one still
-// to be made, as serve may make it for the backups.
+// to be made, as serve may make it for the backups, but nothing leads up
+// from it.
 func behindLinks(path string) (string, error) {
 	real, err := filepath.EvalSymlinks(path)
+	if errors.Is(err, os.ErrNotExist) && !filepath.IsAbs(path) {
+		if path, err = filepath.Abs(path); err != nil {
+			return "", err
+		}
+		real, err = filepath.EvalSymlinks(path)
+	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return real, err
 	}
-	if path, err = filepath.Abs(path); err != nil {
-		return "", err
-	}
 	// A name at a time, as the system does: ".." is the parent of where a
-	// link led, not of the link.
+	// link led, not of the link. It ends, as EvalSymlinks did: links that go
+	// round are another error.
 	const sep = string(filepath.Separator)
-	at, names := sep, strings.Split(path, sep)
-	for links := 0; len(names) > 0; {
-		next := filepath.Join(at, names[0])
-		names = names[1:]
-		f, err := os.Lstat(next)
-		switch {
-		case errors.Is(err, os.ErrNotExist):
-			at = next
-			continue
-		case err != nil:
-			return "", err
-		case f.Mode()&os.ModeSymlink == 0:
-			if !f.IsDir() && len(names) > 0 {
-				return "", fmt.Errorf("%s: %s isn't a folder", path, next)
-			}
-			at = next
+	at, names, missing := sep, strings.Split(path, sep), false
+	for len(names) > 0 {
+		if missing && names[0] == ".." {
+			return "", fmt.Errorf("%s: a link leads up from %s, which isn't there", path, at)
+		}
+		at, names = filepath.Join(at, names[0]), names[1:]
+		f, err := os.Lstat(at)
+		if errors.Is(err, os.ErrNotExist) {
+			missing = true
 			continue
 		}
-		to, err := os.Readlink(next)
 		if err != nil {
 			return "", err
 		}
-		if links++; links > 255 { // as many as EvalSymlinks follows
-			return "", fmt.Errorf("%s: too many links", path)
+		if f.Mode()&os.ModeSymlink == 0 {
+			continue
 		}
-		if filepath.IsAbs(to) {
-			at = sep
+		to, err := os.Readlink(at)
+		if err != nil {
+			return "", err
 		}
 		names = append(strings.Split(to, sep), names...)
+		if at = filepath.Dir(at); filepath.IsAbs(to) {
+			at = sep
+		}
 	}
 	return at, nil
 }

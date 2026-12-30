@@ -587,44 +587,69 @@ func TestMovedAside(t *testing.T) {
 	moved("restored", path, "")
 	moved("restored, through links", link, "")
 
-	// What can't be looked at isn't missing.
+	// What can't be looked at isn't missing, nor is there a way up from a
+	// folder that isn't there.
 	for from, to := range map[string]string{
 		"loop.db": "loop.db", "one.db": "two.db", "two.db": "one.db",
 		"far.db":  filepath.Join(links, "unmounted", "butaca.db"),
-		"past.db": "unmounted/../here.db",
-		// Only this one's folder is found missing before it's found to go round.
-		"round.db": "unmounted/../round.db",
-		// Nor do these lead to here.db: there's no folder in a file.
-		"within.db": "unmounted/../file/folder/../../here.db", "above.db": "unmounted/../file/../here.db",
+		"past.db": "unmounted/../here.db", "round.db": "unmounted/../round.db", "within.db": "unmounted/../file/folder/../../here.db",
 	} {
 		if err := os.Symlink(to, filepath.Join(links, from)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(links, "file"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"loop.db", "one.db", "round.db", "within.db", "above.db"} {
+	for _, name := range []string{"loop.db", "one.db", "past.db", "round.db", "within.db"} {
 		if err := MovedAside(filepath.Join(links, name)); err == nil {
 			t.Errorf("%s: a link that leads nowhere passes for a missing database", name)
 		}
 	}
 	moved("a new library in a folder not made yet", filepath.Join(links, "far.db"), "")
-	if err := errors.Join(os.WriteFile(filepath.Join(links, "here.db"), nil, 0o600), os.Mkdir(filepath.Join(links, "replaced-1"), 0o700),
-		os.WriteFile(filepath.Join(links, "replaced-1", "here.db"), nil, 0o600)); err != nil {
-		t.Fatal(err)
-	}
-	moved("a library past a folder not made yet", filepath.Join(links, "past.db"), "")
-	if err := errors.Join(os.Remove(filepath.Join(links, "here.db")), os.Symlink(filepath.Join(up, "butaca.db"), filepath.Join(links, "here.db"))); err != nil {
-		t.Fatal(err)
-	}
-	moved("past a folder not made yet, through another link", filepath.Join(links, "past.db"), filepath.Join(up, "replaced-1"))
 	if err := errors.Join(os.Symlink("folder/../none/butaca.db", filepath.Join(links, "beside.db")),
 		os.MkdirAll(filepath.Join(links, "none", "replaced-1"), 0o700),
 		os.WriteFile(filepath.Join(links, "none", "replaced-1", "butaca.db"), nil, 0o600)); err != nil {
 		t.Fatal(err)
 	}
 	moved("another library, where the link's text alone leads", filepath.Join(links, "beside.db"), "")
+
+	// A relative path from a folder reached through a link: "../butaca.db" is
+	// up/butaca.db to the system, which isn't there, and a link to itself by
+	// the path's text.
+	round := t.TempDir()
+	if err := errors.Join(os.Symlink(filepath.Join(up, "a"), filepath.Join(round, "folder")),
+		os.Symlink("butaca.db", filepath.Join(round, "butaca.db"))); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(filepath.Join(round, "folder"))
+	if err := MovedAside("../butaca.db"); err == nil {
+		t.Error("a relative path to a link that goes round passes for a missing database")
+	}
+	if err := os.WriteFile(filepath.Join(up, "butaca.db"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	moved("there, by a relative path", "../butaca.db", "")
+}
+
+// A link past a folder that isn't there leads nowhere, whatever its text
+// says: the database beside it is another one.
+func TestRestorePastAMissingFolder(t *testing.T) {
+	live, path := migrated(t)
+	snap, err := Snapshot(t.Context(), live, t.TempDir(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	live.Close()
+	dir := filepath.Dir(path)
+	link := filepath.Join(dir, "link.db")
+	if err := os.Symlink("missing/../butaca.db", link); err != nil {
+		t.Fatal(err)
+	}
+	before := list(t, dir)
+	if _, err := Restore(t.Context(), snap, link, false, time.Now()); err == nil {
+		t.Error("restored over a database the link doesn't lead to")
+	}
+	if after := list(t, dir); !slices.Equal(after, before) {
+		t.Errorf("the folder held %v, now %v", before, after)
+	}
 }
 
 // Run again after one cut off, a restore puts the database where the link
