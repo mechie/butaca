@@ -33,8 +33,9 @@ func feedAddress(h string) *regexp.Regexp {
 	host := regexp.QuoteMeta(h)
 	// address is the host and what follows it. A query or fragment is what
 	// a URL can hold up to a letter or digit, or it's punctuation: "Who
-	// Owns Example.com?". Bare, that can be brackets too, but for a ")"
-	// that ends one, as in "(Who Owns Example.com?)A Story".
+	// Owns Example.com?". Bare, that can be brackets too, but a closing
+	// one only when they're empty or a value follows, as in "?[]=1": others
+	// end the title's, as in "(Who Owns Example.com?)A Story".
 	address := func(brackets string) string {
 		return host + `\.?(?::\d*)?(?:/|[?#](?:[!#-'*-/:;=?@\\^_|~\x60]` + brackets + `)*[\pL\pN_])`
 	}
@@ -54,7 +55,7 @@ func feedAddress(h string) *regexp.Regexp {
 	// title can end in one, and what follows can be a token.
 	return regexp.MustCompile(`(?i)` +
 		bracketed(`(?:(?:`+inBrackets+`[^\p{Lu}\p{Ll}\pN()\[\]{}<>])?`+address("")+`|`+inBrackets+login+`(?:www\.)?`+host+`)`) +
-		`|((?:^|\s)(?:(?:\S*[^\p{Lu}\p{Ll}\pN\s])?` + address(`|[(\[\]{}<>]|\(\)|\)+[=&%]`) + `|` + bareLogin + `(?:www\.)?` + host + `)\S*)`)
+		`|((?:^|\s)(?:(?:\S*[^\p{Lu}\p{Ll}\pN\s])?` + address(`|[(\[{<]|\(\)|\[\]|\{\}|<>|[)\]}>]+[=&%]`) + `|` + bareLogin + `(?:www\.)?` + host + `)\S*)`)
 }
 
 // ScrubTitle takes out of a title bound for a provider the email addresses
