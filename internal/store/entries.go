@@ -378,6 +378,7 @@ func changeWorkType(ctx context.Context, tx *sql.Tx, userID, entryID, workID int
 func checkTypeHolds(ctx context.Context, tx *sql.Tx, entryID, workID int64, from, to string) error {
 	exists := func(query string, args ...any) (bool, error) {
 		var found bool
+		// #nosec G202 -- the queries below hold constants only
 		err := tx.QueryRowContext(ctx, `SELECT EXISTS (`+query+`)`, args...).Scan(&found)
 		return found, err
 	}

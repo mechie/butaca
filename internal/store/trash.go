@@ -95,6 +95,7 @@ func (s *Store) Restore(ctx context.Context, userID int64, kind string, id int64
 		// Reuse the listing query to check the row is the user's and in
 		// the Trash.
 		var n int
+		// #nosec G202 -- the query is one of trashKinds'
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM (`+trashList(ctx, kind)+`) WHERE id = ?2`, userID, id).Scan(&n); err != nil {
 			return err
 		}

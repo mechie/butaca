@@ -191,6 +191,7 @@ func (s *Store) trackWork(ctx context.Context, userID, workID int64, backlog boo
 	var entryID int64
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var ok bool
+		// #nosec G202 -- where is a constant of the callers'
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM collection_works cw JOIN collections c ON c.id = cw.collection_id
 			JOIN works w ON w.id = cw.work_id AND w.deleted_at IS NULL AND w.is_custom = 0
 			WHERE cw.work_id = ?2 AND `+where+` AND `+visibleCollection+`)`, append([]any{userID, workID}, args...)...).Scan(&ok); err != nil {
