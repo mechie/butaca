@@ -71,6 +71,21 @@ func sweepSeries(ctx context.Context, st *store.Store, userID int64, n int) erro
 	return err
 }
 
+// sweepCollection gives a user a collection of three custom works, room
+// to move one twice.
+func sweepCollection(ctx context.Context, st *store.Store, userID int64) error {
+	for _, title := range []string{"Sweep Shelf A", "Sweep Shelf B", "Sweep Shelf C"} {
+		id, err := st.AddEntry(ctx, userID, store.NewEntry{Type: "book", Title: title})
+		if err != nil {
+			return err
+		}
+		if err := st.CollectEntry(ctx, userID, id, "Sweep Shelf", "custom"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // sweepDir holds the fixture's files for the whole run; TestMain
 // removes it.
 var sweepDir string
@@ -133,6 +148,9 @@ func newSweepFixture(ctx context.Context, dir string) (*sweepFixture, error) {
 		}
 		// The demo's series are shared by both; one only this user reads.
 		if err := sweepSeries(ctx, st, u.ID, i); err != nil {
+			return nil, err
+		}
+		if err := sweepCollection(ctx, st, u.ID); err != nil {
 			return nil, err
 		}
 		// A remote MCP connection, for Settings.

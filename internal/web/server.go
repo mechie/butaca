@@ -105,6 +105,7 @@ type server struct {
 	// each start.
 	thumbKey []byte
 	searches searchRuns
+	sent     onceForms   // forms that saved something new
 	shown    shownTokens // tokens just made, until their page shows them
 	grants   *oauth.Grants
 	uploads  *semaphore.Weighted // see takeUpload

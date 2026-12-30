@@ -69,6 +69,7 @@
 <details id="by-hand"{{if or $d.Manual (and $d.Problem (ne $d.Problem "add.no_results")) (and $type (not $d.Sources))}} open{{end}}>
   <summary class="by-hand-bar"><span>{{if $d.Sources}}{{t "add.by_hand_instead"}}{{else}}{{t "add.by_hand"}}{{end}}</span>{{icon "down"}}</summary>
   <form method="post" action="/add" class="stack" data-task>
+    {{template "once"}}
     {{/* With JavaScript the type is the one picked at the top of the
        page (app.js keeps them together, and hides this while one is). */}}
     <div data-type-hand{{if eq .Field "type"}} data-invalid{{end}}>
@@ -84,7 +85,7 @@
     {{with $shared}}<input type="hidden" name="shared" value="{{.}}">{{end}}
     <label{{if eq .Field "seasons"}} class="invalid"{{end}} data-types="show"{{if and $type (ne $type "show")}} hidden{{end}}><span>{{t "add.seasons"}} <span class="muted">{{t "form.optional"}}</span></span>
       <input name="seasons" type="number" min="0" max="100" value="{{.Form.Get "seasons"}}" inputmode="numeric" placeholder="{{t "add.seasons_placeholder"}}"></label>
-    {{if $shared}}{{template "recommender_fields" dict "Form" .Form}}{{end}}
+    {{if $shared}}{{template "recommender_fields" dict "Form" .Form "Invalid" (eq .Field "recommender")}}{{end}}
     <div class="stack">
       {{if $shared}}<button class="primary" name="then" value="backlog">{{t "add.then_backlog"}}</button>{{end}}
       <button{{if not $shared}} class="primary"{{end}} name="then" value="start">{{t "add.then_start"}}</button>

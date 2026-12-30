@@ -6,6 +6,7 @@
 {{$d := .Data}}{{$f := .Form}}{{$here := printf "/entries/%s" (pid $d.Entry.ID)}}
 <form method="post" action="{{$here}}/{{$d.Kind}}" class="{{if eq $d.Kind "plays"}}play-form {{end}}stack" data-task="page"
   {{- if eq $d.Kind "recommendations"}} data-needs="people free_text" data-needs-msg="{{t "error.recommender"}}"{{end}}>
+  {{if inList $d.Kind (list "plays" "activity")}}{{template "once"}}{{end}}
   {{if eq $d.Kind "plays"}}{{template "play_fields" .}}
   {{else if eq $d.Kind "recommendations"}}
   <label{{if eq .Field "recommender"}} class="invalid"{{end}}>{{t "recommendations.people"}}

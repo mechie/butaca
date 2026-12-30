@@ -1,5 +1,6 @@
 {{define "content"}}
 <form method="post" action="/settings/tokens" class="stack" data-task="page" aria-labelledby="new-title">
+  {{template "once"}}
   <div class="sheet-head"><h1 id="new-title">{{t "oauth.new_token"}}</h1></div>
   <label{{if eq .Field "name"}} class="invalid"{{end}}>{{t "oauth.token_name"}}
     <input name="name" value="{{.Form.Get "name"}}" required maxlength="80" pattern=".*\S.*" title="{{t "error.required"}}" autocomplete="off" autofocus></label>

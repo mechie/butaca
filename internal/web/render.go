@@ -312,6 +312,8 @@ func (s *server) withUser(next http.Handler) http.Handler {
 			if r.MultipartForm != nil {
 				defer r.MultipartForm.RemoveAll()
 			}
+			s.once(w, r.WithContext(ctx), next)
+			return
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

@@ -14,6 +14,7 @@
         <summary aria-label="{{t "backlog.actions" $r.Row.Title}}">{{icon "more"}}</summary>
         <div class="pop">
           <form method="post" action="{{$url}}/{{pid $r.EntryID}}/move">
+            {{template "once"}}
             <button name="move" value="top"{{if eq $i 0}} disabled{{end}}>{{t "backlog.top"}}</button>
             <button name="move" value="up"{{if eq $i 0}} disabled{{end}}>{{t "backlog.up"}}</button>
             <button name="move" value="down">{{t "backlog.down"}}</button>

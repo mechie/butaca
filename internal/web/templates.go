@@ -1,6 +1,7 @@
 package web
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -61,6 +62,7 @@ var sharedFuncs = template.FuncMap{
 	"list":     func(v ...string) []string { return v },
 	"add":      func(a, b int) int { return a + b },
 	"sub":      func(a, b int) int { return a - b },
+	"newKey":   rand.Text,
 	"hue":      func(id int64) int64 { return id % 8 },
 	"shade":    shade,
 	"initial": func(name string) string {
