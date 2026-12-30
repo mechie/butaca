@@ -105,7 +105,9 @@ Large libraries are seeded in `internal/web/large_test.go`: the demo's
 first user gets thousands of entries more. `TestPagesStayIndexed` runs
 every page as the other user and fails on a statement that reads
 another user's rows, showing its plan; `knownScans` lists the few
-allowed, with why. `go test ./internal/web -run '^$' -bench LargeLibrary`
+allowed, with why. `TestConnectionPageStaysFast` runs an assistant's
+page as the large library's owner: it mustn't read all that changed
+since each action. `go test ./internal/web -run '^$' -bench LargeLibrary`
 times each page as the large library's owner, with the statements, the
 rows read without an index and SQLite's steps per request, which compare
 across machines; `-v` names each page's slowest statements.
