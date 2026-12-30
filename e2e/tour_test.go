@@ -696,7 +696,7 @@ var tourScript = `(root => {
 // spillsIn lists text inside root that sticks out of the sides of the box
 // it sits in (the nearest element with a border, background or shadow),
 // as a word too long for a chip. Text an overflow rule clips or scrolls
-// is meant to.
+// is meant to. A select whose text can run under its arrow is listed too.
 var spillsIn = `(root => {
 	const visible = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"; };
 	const name = el => (el.getAttribute("aria-label") || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 40);
@@ -717,6 +717,12 @@ var spillsIn = `(root => {
 			for (const r of range.getClientRects()) if (r.width > 0) over = Math.max(over, left - r.left, r.right - right);
 		}
 		if (over > 0.5) spills.push(el.tagName.toLowerCase() + ' "' + name(el) + '" by ' + Math.ceil(over) + "px");
+	}
+	// A select's text runs up to its padding, and app.css draws the arrow
+	// in it: 10px, as far from the edge as the text is.
+	for (const el of root.querySelectorAll("select")) {
+		const cs = getComputedStyle(el);
+		if (visible(el) && parseFloat(cs.paddingRight) < parseFloat(cs.paddingLeft) + 10) spills.push("select[name=" + el.name + "] under its arrow");
 	}
 	return spills;
 })`
