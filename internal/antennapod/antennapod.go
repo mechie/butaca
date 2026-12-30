@@ -41,6 +41,9 @@ type Feed struct {
 	// TitleScrubbed: the title held an email or web address, now removed. It
 	// can be a private feed's, so the match goes to review.
 	TitleScrubbed bool `json:"title_scrubbed,omitempty"`
+	// TitleHadURL: a web address was removed, not only an email. It told
+	// the podcast from others titled alike, so what's left doesn't.
+	TitleHadURL bool `json:"title_had_url,omitempty"`
 	// TitleFromHost: the feed had no title (or only an address), so
 	// the feed URL's host stands in. Other feeds on that host get the same
 	// one, so it is no way to tell podcasts apart.
@@ -323,7 +326,10 @@ func Assemble(feeds []Feed, loc *time.Location) Plan {
 		}
 	}
 	for _, f := range feeds {
-		f.Title, f.TitleScrubbed = provider.ScrubTitle(f.Title, f.URL)
+		title := f.Title
+		f.Title, f.TitleScrubbed = provider.ScrubTitle(title, f.URL)
+		lessEmail, _ := provider.ScrubEmail(title)
+		f.TitleHadURL = f.Title != lessEmail
 		switch {
 		case !f.Web():
 			p.NotWeb = append(p.NotWeb, f)

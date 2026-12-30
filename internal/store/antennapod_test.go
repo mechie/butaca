@@ -435,6 +435,35 @@ func TestImportAntennaPodHostTitles(t *testing.T) {
 	}
 }
 
+// Two feeds whose titles differ only in their own addresses, taken out,
+// are two podcasts, and so is one titled by hand like what's left. An
+// email taken out leaves the title it had been added to.
+func TestImportAntennaPodAddressTitles(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	for _, title := range []string{"Private podcast", "Harbor Talk"} {
+		must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "podcast", Title: title}))
+	}
+	listens := []time.Time{time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC)}
+	plan := antennapod.Assemble([]antennapod.Feed{
+		{URL: "https://feeds.example.com/show-a", Title: "Private podcast https://feeds.example.com/show-a", Listens: listens},
+		{URL: "https://feeds.example.com/show-b", Title: "Private podcast feeds.example.com/show-b", Listens: listens},
+		{URL: "https://feeds.example.com/talk", Title: "Harbor Talk (private feed for alex@example.com)", Listens: listens},
+	}, time.UTC)
+	rep := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, plan, false))
+	var found []string
+	for _, p := range rep.Podcasts {
+		found = append(found, p.Title+": "+p.Found+", "+p.Pass)
+	}
+	slices.Sort(found)
+	want := []string{"Harbor Talk: title, new", "Private podcast: new, new", "Private podcast: new, new"}
+	if !slices.Equal(found, want) || rep.NewEntries != 2 {
+		t.Errorf("%q, want %q; %+v", found, want, rep)
+	}
+}
+
 // A feed found by its URL under another spelling of it (http, "www.")
 // adds no second row for a year the earlier import already counted.
 func TestImportAntennaPodMovedFeed(t *testing.T) {

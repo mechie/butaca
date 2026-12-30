@@ -297,7 +297,7 @@ func (im *apImport) find(p antennapod.Podcast, ref string) (entryID int64, how s
 	if id, ok := im.byFeed[normFeedURL(p.URL)]; ok {
 		return id, "feed URL"
 	}
-	if id, ok := im.byTitle[normTitle(p.Title)]; ok && !p.TitleFromHost {
+	if id, ok := im.byTitle[normTitle(p.Title)]; ok && !p.TitleFromHost && !p.TitleHadURL {
 		return id, "title"
 	}
 	return 0, ""
