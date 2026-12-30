@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -40,9 +41,22 @@ func dsn(path, params string) string {
 	return u.String()
 }
 
+// modeOf has the -wal and journals beside the database at path, which hold
+// what was last written, be for the same accounts as it is: the driver
+// makes them for everyone (as it does the -shm, which holds no data).
+func modeOf(path string) string {
+	return "&modeof=" + strings.ReplaceAll(url.QueryEscape(path), "+", "%20")
+}
+
 // Open opens the database read-write, creating it if needed.
 func Open(ctx context.Context, path string) (*sql.DB, error) {
-	db, err := driver.Open(dsn(path, rwParams))
+	// SQLite would let every account on the host read a new one (0644), as
+	// snapshots don't. An empty file is a new database to it, and any
+	// trouble making one is for it to report.
+	if f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE, 0o600); err == nil {
+		f.Close()
+	}
+	db, err := driver.Open(dsn(path, rwParams+modeOf(path)))
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +81,7 @@ func Optimize(ctx context.Context, db *sql.DB) error {
 // still allows, and which can create files or read other databases) and is
 // limited by an authorizer to reading.
 func OpenReadOnly(ctx context.Context, path string) (*sql.DB, error) {
-	db, err := driver.Open(dsn(path, roParams), hardenReadOnly)
+	db, err := driver.Open(dsn(path, roParams+modeOf(path)), hardenReadOnly)
 	if err != nil {
 		return nil, err
 	}

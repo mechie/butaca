@@ -7,7 +7,7 @@
     {{with .Code}}<p class="label">{{t "error.code" .}}</p>{{end}}
     <h1>{{t .Text}}</h1>
   </div>
-  <a class="button primary" href="{{.URL}}">{{t .Action}}</a>
+  <a class="button primary" href="{{.URL}}"{{if not .URL}} data-retry{{end}}>{{t .Action}}</a>
 </div>
 {{end}}
 {{end}}

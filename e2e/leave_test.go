@@ -5,8 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 )
 
@@ -287,6 +291,73 @@ func TestOfflinePageFollowsSettings(t *testing.T) {
 		page, err := chromedp.Run(ctx, chromedp.Evaluate[string](`caches.match("/offline").then(r => r.text())`, chromedp.EvalAwaitPromise))
 		return err == nil && strings.Contains(page, `<html lang="ca" data-theme="dark"`)
 	})
+}
+
+// A page that can't be reached gives way to the one kept for that, whose
+// Try again asks for the page that was wanted.
+func TestOfflineTryAgain(t *testing.T) {
+	s := start(t)
+	s.open("/library")
+	s.eventually("the service worker", func(ctx context.Context) bool {
+		on, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`!!navigator.serviceWorker.controller`))
+		return err == nil && on
+	})
+	var offline atomic.Bool
+	s.hold(func(*http.Request) bool {
+		if offline.Load() {
+			panic(http.ErrAbortHandler) // hangs up
+		}
+		return false
+	})
+	// The page has its script though the browser's own cache let it go.
+	step(s, "empty the browser's cache", chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+		_, err := cdp.Call(ctx, tg, network.ClearBrowserCache, cdp.Empty{})
+		return err
+	}))
+	offline.Store(true)
+	s.open("/people/new?back=%2Fpeople#kept")
+	s.wantContains("h1", "can't be reached")
+	offline.Store(false)
+	s.takeProblems() // what couldn't be loaded
+	s.tapToLoad(`[data-hook=error-page] a`)
+	if p := s.path(); p != "/people/new?back=%2Fpeople" || s.count(`input[name=name]`) != 1 {
+		t.Errorf("Try again leads to %s", p)
+	}
+	if h := step(s, "the address's fragment", chromedp.Evaluate[string](`location.hash`)); h != "#kept" {
+		t.Errorf("Try again leaves the fragment %q", h)
+	}
+}
+
+// A toast stays while the keyboard is on its Undo, whatever the pointer
+// does, and while the pointer is on it.
+func TestToastStays(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Glass Orchard", "start", "")
+	s.tapToLoad(saveForm)
+	s.tap(topDone)
+	s.tapToLoad(`[role=dialog] button[name=score][value="8"]`)
+	do := func(what, js string) {
+		step(s, what, chromedp.Evaluate[bool](`((t) => { `+js+`; return true; })(document.querySelector("[data-toast]"))`))
+	}
+	stays := func(when string) {
+		t.Helper()
+		time.Sleep(500 * time.Millisecond) // its 4.5 seconds are 45 ms by now
+		if s.count("[data-toast]:not(.gone)") != 1 {
+			t.Fatalf("the toast went %s", when)
+		}
+	}
+	// Its time from the page's load is still 4.5 seconds: the focus coming
+	// and going starts it again, for the pointer to stop.
+	do("the pointer on it", `const real = window.setTimeout; window.setTimeout = (f, ms) => real(f, ms / 100);
+		const undo = t.querySelector("button"); undo.focus(); undo.blur(); t.dispatchEvent(new PointerEvent("pointerenter"))`)
+	stays("under the pointer")
+	do("the keyboard on its Undo", `t.querySelector("button").focus()`)
+	do("the pointer off it", `t.dispatchEvent(new PointerEvent("pointerleave"))`)
+	stays("with the keyboard on its Undo")
+	do("the pointer passing", `t.dispatchEvent(new PointerEvent("pointerenter")); t.dispatchEvent(new PointerEvent("pointerleave"))`)
+	stays("as the pointer passed")
+	do("the keyboard elsewhere", `t.querySelector("button").blur()`)
+	s.eventually("the toast to go", func(context.Context) bool { return s.count("[data-toast]") == 0 })
 }
 
 // A cover that's downloaded fades in; one the browser kept doesn't.

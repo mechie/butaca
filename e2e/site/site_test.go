@@ -5,12 +5,14 @@
 package site
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -51,8 +53,10 @@ func pages(newSchema *atomic.Bool) http.Handler {
 func browser(t *testing.T) context.Context {
 	t.Helper()
 	chrome := os.Getenv("BUTACA_E2E_CHROME")
-	if cache, err := os.UserCacheDir(); chrome == "" && err == nil {
-		chrome = filepath.Join(cache, "butaca-e2e", "chrome")
+	if chrome == "" {
+		if out, err := exec.Command("sh", "../getchrome.sh", "path").Output(); err == nil {
+			chrome = strings.TrimSpace(string(out))
+		}
 	}
 	if _, err := os.Stat(chrome); err != nil {
 		if chrome, err = exec.LookPath("chromium"); err != nil {
@@ -302,22 +306,40 @@ func TestLanding(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "demo", "butaca.wasm")); err != nil {
 		t.Skip("no site: make site")
 	}
-	var newSchema, broken, noLibrary, slow, clicked, release atomic.Bool
-	var delay atomic.Int64
+	var newSchema, broken, noLibrary, slow, clicked, release, forgets, before, newer atomic.Bool
+	var delay, checks atomic.Int64
 	delay.Store(int64(50 * time.Millisecond))
 	site := pages(&newSchema)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/demo/") && !clicked.Load() {
 			t.Errorf("%s before the button was pressed", r.URL.Path)
 		}
-		if r.URL.Path == "/sw.js" && release.Load() {
-			b, err := os.ReadFile(filepath.Join(dir, "sw.js"))
+		if r.URL.Path == "/sw.js" || r.URL.Path == "/demo/meta.json" && newer.Load() {
+			b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(r.URL.Path)))
 			if err != nil {
 				t.Error(err)
 				return
 			}
+			if newer.Load() {
+				b = regexp.MustCompile(`(APP = "|"app":")`).ReplaceAll(b, []byte("${1}1"))
+			}
+			if r.URL.Path == "/demo/meta.json" {
+				w.Header().Set("Content-Type", "application/json")
+				w.Write(b)
+				return
+			}
+			defer checks.Add(1)
+			if before.Load() {
+				b = bytes.Replace(b, []byte(`addEventListener("message"`), []byte(`addEventListener("unheard"`), 1)
+			}
+			if release.Load() {
+				b = append(b, "\n// the next release\n"...)
+			}
+			if forgets.Load() {
+				b = bytes.Replace(append(b, "// and one more\n"...), []byte("load().then(() => self.skipWaiting())"), []byte("load()"), 1)
+			}
 			w.Header().Set("Content-Type", "text/javascript")
-			w.Write(append(b, "\n// the next release\n"...))
+			w.Write(b)
 			return
 		}
 		if r.URL.Path == "/demo/demo.db" && noLibrary.Load() {
@@ -350,6 +372,8 @@ func TestLanding(t *testing.T) {
 	t.Cleanup(srv.Close)
 	ctx := browser(t)
 
+	// The first release takes no messages, as those before "claim".
+	before.Store(true)
 	broken.Store(true)
 	run(t, ctx, "deep link", chromedp.Navigate(srv.URL+"//evil.example/x"))
 	run(t, ctx, "pick a mark", chromedp.Click(chromedp.CSS(`a[href="#note3"]`)))
@@ -375,6 +399,41 @@ func TestLanding(t *testing.T) {
 	noLibrary.Store(false)
 	run(t, ctx, "open it once more", chromedp.Click(chromedp.CSS("[data-open]")))
 	waitFor(t, ctx, "the deep link on this site", `location.origin === "`+srv.URL+`" && location.pathname === "/evil.example/x" && `+drawn)
+
+	// A hard reload leaves the page without its worker, and the demo still
+	// opens: with a new release out while the last one's worker doesn't
+	// answer the page, with this release's worker, and with a newer one out
+	// while this one's has stopped.
+	for _, c := range []struct {
+		name   string
+		change func()
+	}{
+		{"a worker that takes no messages", func() { before.Store(false) }},
+		{"this release's worker", func() {}},
+		{"a worker of the release before", func() { newer.Store(true); stopWorkers(t, ctx) }},
+	} {
+		// The browser checks for a new worker once the page has loaded: the
+		// next release comes after that, for the page to find.
+		n := checks.Load()
+		run(t, ctx, "the landing page", chromedp.Navigate(srv.URL+"/ca.html"))
+		for range 100 {
+			if checks.Load() > n {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if checks.Load() == n {
+			t.Fatal("the browser didn't check for a new worker")
+		}
+		c.change()
+		run(t, ctx, "a hard reload", chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+			_, err := cdp.Call(ctx, tg, page.Reload, page.ReloadParams{IgnoreCache: new(true)})
+			return err
+		}))
+		waitFor(t, ctx, "a page without "+c.name, `document.readyState === "complete" && !!document.querySelector("[data-open]") && !navigator.serviceWorker.controller`)
+		run(t, ctx, "open the demo", chromedp.Click(chromedp.CSS("[data-open]")))
+		waitFor(t, ctx, "the app's home, after "+c.name, `location.pathname === "/" && `+appPage)
+	}
 
 	// A deep link the browser would read as another site's (it drops the
 	// tab) opens the app's home instead.
@@ -420,6 +479,17 @@ func TestLanding(t *testing.T) {
 	if !eval[bool](t, ctx, hasTag) {
 		t.Error("the tag saved while the next release downloaded is gone")
 	}
+
+	// A release that Chrome forgets to put in charge takes over once a page
+	// asks for anything.
+	forgets.Store(true)
+	eval[bool](t, ctx, `(navigator.serviceWorker.getRegistration().then((r) => r.update()), true)`)
+	waitFor(t, ctx, "a release that waits", `navigator.serviceWorker.getRegistration().then((r) => !!(window.next = r.waiting))`)
+	if state := eval[string](t, ctx, `next.state`); state != "installed" {
+		t.Errorf("the release that waits is %s already", state)
+	}
+	eval[int](t, ctx, `fetch("/healthz").then((r) => r.status)`)
+	waitFor(t, ctx, "the release that waited in charge", `next.state === "activated"`)
 
 	// Only an <img> gets the worker's picture; a page asking goes to the
 	// app, which refuses an unsigned URL.

@@ -97,6 +97,31 @@ func mustExec(t *testing.T, db *sql.DB, q string, args ...any) {
 	}
 }
 
+// A new database is for its owner alone, and so is its -wal; one that's
+// there keeps the mode it has.
+func TestOpenMode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "new.db")
+	for _, mode := range []os.FileMode{0o600, 0o640} {
+		d, err := Open(t.Context(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustExec(t, d, `CREATE TABLE IF NOT EXISTS t(x)`)
+		mustExec(t, d, `INSERT INTO t VALUES (1)`)
+		for _, p := range []string{path, path + "-wal"} {
+			if fi, err := os.Stat(p); err != nil {
+				t.Error(err)
+			} else if fi.Mode().Perm() != mode {
+				t.Errorf("%s: %v, want %v", filepath.Base(p), fi.Mode(), mode)
+			}
+		}
+		d.Close()
+		if err := os.Chmod(path, 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestOpenPragmas(t *testing.T) {
 	db, _ := openTest(t)
 	if got := scalar[string](t, db, "PRAGMA journal_mode"); got != "wal" {
@@ -255,6 +280,16 @@ func TestQuery(t *testing.T) {
 	if _, err := Query(t.Context(), ro, `VACUUM INTO '`+filepath.Join(t.TempDir(), "x.db")+`'`); err == nil {
 		t.Error("VACUUM INTO accepted")
 	}
+	// Nor does it leave a transaction open for the connection's next user.
+	ro.SetMaxOpenConns(1)
+	for _, q := range []string{`BEGIN`, `BEGIN DEFERRED`, `SAVEPOINT s`} {
+		if res, err := Query(t.Context(), ro, q); res != nil || !errors.Is(err, ErrNotReadOnly) {
+			t.Errorf("%s: %v, %v", q, res, err)
+		}
+		if _, err := ro.ExecContext(t.Context(), `ROLLBACK`); err == nil {
+			t.Errorf("%s left its transaction open", q)
+		}
+	}
 
 	for _, tc := range []struct {
 		limit, rows int
@@ -269,7 +304,7 @@ func TestQuery(t *testing.T) {
 
 func TestCellText(t *testing.T) {
 	for v, want := range map[any]string{
-		nil: "NULL", int64(-3): "-3", 1.5: "1.5", "a\tb\nc\\": `a\tb\nc\\`, "x": "x",
+		nil: "NULL", int64(-3): "-3", 1.5: "1.5", "a\tb\nc\\": `a\tb\nc\\`, "a\fb\vc\rd": `a\fb\vc\rd`, "x": "x",
 	} {
 		if got := CellText(v); got != want {
 			t.Errorf("CellText(%#v) = %q, want %q", v, got, want)

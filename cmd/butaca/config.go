@@ -183,8 +183,10 @@ func loadConfig(getenv func(string) string) (config, error) {
 		if !filepath.IsAbs(path) {
 			return c, fmt.Errorf("BUTACA_ADDR: socket path %q must be absolute", path)
 		}
-	} else if _, _, err := net.SplitHostPort(c.Addr); err != nil {
+	} else if _, port, err := net.SplitHostPort(c.Addr); err != nil {
 		return c, fmt.Errorf("BUTACA_ADDR: %w", err)
+	} else if p, err := net.LookupPort("tcp", port); err == nil && p == 0 { // also "", or "00"
+		return c, fmt.Errorf("BUTACA_ADDR %s: it needs a port, or the health check couldn't tell which it got", c.Addr)
 	}
 	if c.DemoStores, err = strconv.ParseBool(get("BUTACA_DEMO_STORES", "false")); err != nil {
 		return c, fmt.Errorf("BUTACA_DEMO_STORES: want 1 or 0")

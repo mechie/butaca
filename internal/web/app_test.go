@@ -646,14 +646,18 @@ func TestPWA(t *testing.T) {
 		contains(t, "manifest, theme "+tt.theme, c.get("/manifest.webmanifest"), `"theme_color":"`+tt.colour+`"`)
 		contains(t, "page, theme "+tt.theme, c.get("/"), `<meta name="theme-color" content="`+tt.colour+`"`)
 	}
-	contains(t, "service worker", c.get("/sw.js"), `const CACHE = "butaca-" + "`+assetVersion+`"`, `"/static/favicon.svg"`)
-	contains(t, "offline page", c.get("/offline"), "Offline", `class="art"`, `<a class="button primary" href="/">Try again</a>`)
+	contains(t, "service worker", c.get("/sw.js"), `const CACHE = "butaca-`+assetVersion+`-test"`, `"/static/favicon.svg"`)
+	contains(t, "offline page", c.get("/offline"), "Offline", `class="art"`, `<a class="button primary" href="" data-retry>Try again</a>`)
 	contains(t, "icon links", c.get("/"), `<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">`, `<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">`)
 	for _, icon := range []string{"/static/icon-192.png", "/static/icon-512.png", "/static/icon-maskable-512.png", "/static/icon-mono-512.png",
 		"/static/apple-touch-icon.png", "/static/favicon.svg", "/static/app.js"} {
 		if w := c.req(http.MethodGet, icon, nil); w.Code != http.StatusOK {
 			t.Errorf("%s: %d", icon, w.Code)
 		}
+	}
+	// A missing one may come with an update: its 404 isn't kept.
+	if w := c.req(http.MethodGet, "/static/none.png", nil); w.Code != http.StatusNotFound || w.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("a missing file: %d, %v", w.Code, w.Header())
 	}
 }
 

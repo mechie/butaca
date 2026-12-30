@@ -175,7 +175,7 @@ type errorPage struct {
 	Code   int    // the status to show; 0 for none
 	Title  string // message IDs
 	Text   string
-	URL    string
+	URL    string // "" is the page's own address
 	Action string
 }
 

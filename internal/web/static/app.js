@@ -15,6 +15,8 @@
 //   data-leave         Cancel link: back to where the form was opened      form pages
 //                      (set here on the heading's back link of one)
 //   data-gone="/path"  POST form deleting that page: Back skips it too     confirm
+//   data-retry         link to the page's own address: loads it again,     offline
+//                      with its #fragment, which an empty href drops
 //   data-native        POST form the browser sends itself (leaves the app) consent
 //                      and Back draws its page again
 //   data-sheet         link whose page's form opens as a sheet here        home, entry, lists
@@ -24,6 +26,9 @@
 //   data-swap="id…"    GET search form that redraws only those regions     rematch, review_item
 //   data-live="id…"    search field: as it's typed (and on Enter) its      list_search, library
 //                      form redraws only those regions
+//   data-say           in a region a search redraws: read out by screen    library, people,
+//                      readers, as what's found takes the old one's place collections
+//   data-say="text"    on the region itself: that is read out instead     inbox
 //   data-grow="n"      a long list's Show more, after its n rows: the next grow
 //                      rows join the list (in the element with an id
 //                      around it) well before it's reached; a heading
@@ -176,9 +181,10 @@
   // longer while a finger or the focus is on it (its Undo), or for good if
   // it says so.
   var float = function (t) {
-    var timer;
+    var timer, over = false, focused = false;
     var later = function () {
       clearTimeout(timer);
+      if (over || focused) return;
       timer = setTimeout(function () {
         t.classList.add("gone");
         setTimeout(function () { t.remove(); }, 300);
@@ -186,10 +192,10 @@
     };
     t.classList.add("float");
     if (t.dataset.toast === "stays") return;
-    t.addEventListener("pointerenter", function () { clearTimeout(timer); });
-    t.addEventListener("focusin", function () { clearTimeout(timer); });
-    t.addEventListener("pointerleave", later);
-    t.addEventListener("focusout", later);
+    t.addEventListener("pointerenter", function () { over = true; later(); });
+    t.addEventListener("pointerleave", function () { over = false; later(); });
+    t.addEventListener("focusin", function () { focused = true; later(); });
+    t.addEventListener("focusout", function () { focused = false; later(); });
     later();
   };
   each(document.querySelectorAll("[data-toast]"), float);
@@ -251,7 +257,7 @@
     busy(ev.submitter, true);
     if (form.dataset.swap && form.method === "get" && window.fetch) {
       ev.preventDefault();
-      swap(form, ev.submitter, form.dataset.swap.split(" "));
+      swap(form, ev.submitter, form.dataset.swap.split(" "), true);
       return;
     }
     root.classList.add("loading");
@@ -389,8 +395,8 @@
   });
   // A list's search runs as it's typed, redrawing the list under it.
   if (window.fetch) {
-    var search = function (i) {
-      swap(i.form, null, i.dataset.live.split(" "));
+    var search = function (i, entered) {
+      swap(i.form, null, i.dataset.live.split(" "), entered);
     };
     document.addEventListener("input", function (ev) {
       var i = ev.target;
@@ -403,7 +409,7 @@
       if (ev.key !== "Enter" || ev.isComposing || !i.dataset || !i.dataset.live || !i.form) return;
       ev.preventDefault();
       clearTimeout(i.typing);
-      search(i);
+      search(i, true);
     });
   }
   // A long list loads its next rows while two screens away from its end,
@@ -579,6 +585,12 @@
       sheet(a);
     });
   }
+  document.addEventListener("click", function (ev) {
+    var a = ev.target.closest && ev.target.closest("a[data-retry]");
+    if (!a || ev.defaultPrevented || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+    ev.preventDefault();
+    location.reload();
+  });
   // Poster tiles: the first tap on a cover reveals its title and done
   // button, the second opens it; a tap anywhere else hides it again.
   document.addEventListener("click", function (ev) {
@@ -1079,10 +1091,38 @@
     });
   }
 
+  // A redrawn region is new elements, which a screen reader doesn't read
+  // out by itself: what a search found (data-say) goes through one that
+  // stays. As it's typed, a count that stays the same isn't read again; a
+  // search sent on purpose (entered) always is, which takes emptying the
+  // element first.
+  var said, sayAgain;
+  if (document.querySelector("[data-live]")) {
+    said = el("p", { "class": "sr", "aria-live": "polite" });
+    document.body.append(said);
+  }
+  function announce(ids, entered) {
+    var found = [];
+    ids.forEach(function (id) {
+      var r = document.getElementById(id);
+      if (r.dataset.say) found.push(r.dataset.say);
+      else each(document.querySelectorAll("#" + id + "[data-say], #" + id + " [data-say]"), function (s) { found.push(s.textContent); });
+    });
+    found = found.join(". ");
+    if (!said) return;
+    clearTimeout(sayAgain);
+    if (said.textContent !== found) {
+      said.textContent = found;
+    } else if (entered) {
+      said.textContent = "";
+      sayAgain = setTimeout(function () { said.textContent = found; }, 100);
+    }
+  }
+
   // swap runs a search form's query and redraws its regions (ids); the
   // address follows, so a reload shows the same. Should anything fail, the
   // form loads the page as it would without JavaScript.
-  function swap(form, button, ids) {
+  function swap(form, button, ids, entered) {
     var url = new URL(form.action);
     url.search = new URLSearchParams(button ? new FormData(form, button) : new FormData(form)).toString();
     ids.forEach(function (id) {
@@ -1093,6 +1133,7 @@
     fetchPage(url.href).then(function (doc) {
       if (mine !== form.asked) return;
       if (!redraw(doc, ids, false)) throw new Error("no region");
+      announce(ids, entered);
       history.replaceState(null, "", url.href);
       remember();
       poll();

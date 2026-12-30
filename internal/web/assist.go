@@ -340,7 +340,7 @@ func (t *toolset) people(ctx context.Context, names []string) ([]string, error) 
 	var unknown []string
 	for _, n := range names {
 		if !slices.ContainsFunc(all, func(p store.PersonSummary) bool {
-			return asciiFold(p.Name) == asciiFold(n) || slices.ContainsFunc(p.Aliases, func(a string) bool { return asciiFold(a) == asciiFold(n) })
+			return store.SameName(p.Name, n) || slices.ContainsFunc(p.Aliases, func(a string) bool { return store.SameName(a, n) })
 		}) {
 			unknown = append(unknown, n)
 		}
@@ -354,17 +354,6 @@ func (t *toolset) people(ctx context.Context, names []string) ([]string, error) 
 	}
 	return nil, fmt.Errorf("not people in the library: %s. Known: %s. The user adds people in Butaca",
 		strings.Join(unknown, ", "), strings.Join(known, ", "))
-}
-
-// asciiFold lowers ASCII letters only, as SQLite's NOCASE compares the
-// names a pass's people are resolved by.
-func asciiFold(s string) string {
-	return strings.Map(func(r rune) rune {
-		if 'A' <= r && r <= 'Z' {
-			return r + 'a' - 'A'
-		}
-		return r
-	}, s)
 }
 
 // date reads a date argument; "" is today.

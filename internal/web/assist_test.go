@@ -212,6 +212,38 @@ func TestAssistantTools(t *testing.T) {
 	}
 }
 
+// An assistant names people as they're found when logging by hand, and
+// makes none.
+func TestAssistantPeople(t *testing.T) {
+	t.Parallel()
+	rig := newAssistantRig(t)
+	ctx := t.Context()
+	film, err := rig.st.AddEntry(ctx, rig.u.ID, store.NewEntry{Type: "movie", Title: "Paper Moons"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	person, err := rig.st.AddPerson(ctx, rig.u.ID, "Àngel")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.st.UpdatePerson(ctx, rig.u.ID, person, "Àngel", "", []string{"Família"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"àngel", "FAMÍLIA"} {
+		if out, err := rig.call("finish_pass", `{"title":"Paper Moons","date":"2025","with":["`+name+`","Kim"]}`); err == nil || !strings.Contains(err.Error(), "not people in the library: Kim. Known: Àngel.") {
+			t.Errorf("with %s and a stranger: %q, %v", name, out, err)
+		}
+	}
+	rig.ok("start_pass", `{"title":"Paper Moons","date":"2025","with":["àngel"]}`, "Started Paper Moons")
+	passes, err := rig.st.Passes(ctx, rig.u.ID, film)
+	if err != nil || len(passes) != 1 || len(passes[0].Companions) != 1 || passes[0].Companions[0].ID != person {
+		t.Errorf("passes %+v, %v", passes, err)
+	}
+	if all, err := rig.st.People(ctx, rig.u.ID); err != nil || len(all) != 1 {
+		t.Errorf("people %+v, %v", all, err)
+	}
+}
+
 // An assistant can say the user won't score a pass, and take it back.
 func TestAssistantNoScore(t *testing.T) {
 	t.Parallel()

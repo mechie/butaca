@@ -1,10 +1,12 @@
 #!/bin/sh
 # Fetches the pinned Chrome for Testing headless shell (linux64) into
-# ${XDG_CACHE_HOME:-~/.cache}/butaca-e2e, where the e2e tests look for it.
-# Local runs and CI both use it, so they test the same browser. Shared
-# libraries the system lacks are fetched with `apt-get download` (no root
-# needed) and unpacked next to it. Nothing is installed system-wide and
-# nothing goes in the repo.
+# ${XDG_CACHE_HOME:-~/.cache}/butaca-e2e. The e2e tests ask where it is
+# with `getchrome.sh path`, so that each checkout uses the version it pins,
+# in CI as locally. Shared libraries the system lacks are fetched with
+# `apt-get download` (no root needed) and unpacked next to it. Nothing is
+# installed system-wide and nothing goes in the repo. Older versions stay,
+# as another checkout may be using one: delete its shell-<version> folder
+# when none is.
 #
 # To bump: pick a version from
 # https://googlechromelabs.github.io/chrome-for-testing/known-good-versions-with-downloads.json
@@ -16,8 +18,16 @@ version=159.0.8154.59
 sha256=175781202ddace36fc99c5f7ea3d610bb43a6e0bebe318ac61fd4480b0d3f693
 
 dir="${XDG_CACHE_HOME:-$HOME/.cache}/butaca-e2e"
+launcher="$dir/shell-$version/chrome"
+if [ "${1-}" = path ]; then
+	printf '%s\n' "$launcher" # echo may read a backslash in it
+	exit
+fi
 mkdir -p "$dir"
 cd "$dir"
+# One at a time: every checkout shares this folder.
+exec 9>lock
+flock 9
 
 bin="$dir/shell-$version/chrome-headless-shell-linux64/chrome-headless-shell"
 if [ ! -x "$bin" ]; then
@@ -28,13 +38,14 @@ if [ ! -x "$bin" ]; then
 		rm shell.zip
 		exit 1
 	fi
-	rm -rf shell-*
+	rm -rf unzipped "shell-$version"
 	if command -v unzip >/dev/null; then
-		unzip -q shell.zip -d "shell-$version"
+		unzip -q shell.zip -d unzipped
 	else
-		python3 -I -m zipfile -e shell.zip "shell-$version"
-		chmod +x "$bin"
+		python3 -I -m zipfile -e shell.zip unzipped
+		chmod +x "unzipped/${bin#"$dir/shell-$version/"}"
 	fi
+	mv unzipped "shell-$version" # last: one cut short is fetched again
 	rm shell.zip
 fi
 
@@ -76,17 +87,20 @@ if [ -n "$missing" ]; then
 	fi
 fi
 
+# quoted is a path as the launcher has it, whatever is in it.
+quoted() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }
 if [ -d "$libs" ]; then
-	cat >chrome <<EOF
+	cat >"$launcher.new" <<EOF
 #!/bin/sh
-LD_LIBRARY_PATH="$libs\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}" exec "$bin" "\$@"
+LD_LIBRARY_PATH=$(quoted "$libs")"\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}" exec $(quoted "$bin") "\$@"
 EOF
 else
-	cat >chrome <<EOF
+	cat >"$launcher.new" <<EOF
 #!/bin/sh
-exec "$bin" "\$@"
+exec $(quoted "$bin") "\$@"
 EOF
 fi
-chmod +x chrome
-"$dir/chrome" --version
-echo "ready: $dir/chrome (the e2e tests find it there; or set BUTACA_E2E_CHROME)"
+chmod +x "$launcher.new"
+"$launcher.new" --version # before it takes the place of one that works
+mv "$launcher.new" "$launcher"
+echo "ready: $launcher (the e2e tests find it there; or set BUTACA_E2E_CHROME)"

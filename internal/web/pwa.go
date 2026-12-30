@@ -58,7 +58,8 @@ func (s *server) manifest(w http.ResponseWriter, r *http.Request) {
 // serviceWorker keeps the app shell for starting offline and shows the
 // offline page when a navigation fails. Pages themselves are never cached:
 // they hold personal data and must be fresh. The cache name carries the
-// static files' hash, so changing them replaces the shell, fetched past the
+// static files' hash, and the app's version for the offline page's texts,
+// so changing them replaces the shell, fetched past the
 // browser's own cache, which may hold an older version's icons. Settings,
 // drawn again once saved, has the offline page kept anew: its language or
 // theme may have changed.
@@ -66,8 +67,9 @@ func (s *server) serviceWorker(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Write([]byte(`"use strict";
-const CACHE = "butaca-" + ` + strconv.Quote(assetVersion) + `;
-const SHELL = ["/static/app.css?v=" + ` + strconv.Quote(assetVersion) + `, "/static/icon-192.png", "/static/favicon.svg", "/offline"];
+const CACHE = ` + strconv.Quote("butaca-"+assetVersion+"-"+s.Version) + `;
+const V = ` + strconv.Quote("?v="+assetVersion) + `;
+const SHELL = ["/static/app.css" + V, "/static/app.js" + V, "/static/icon-192.png", "/static/favicon.svg", "/offline"];
 const fresh = (url) => new Request(url, { cache: "reload" });
 let refreshed = Promise.resolve();
 
@@ -103,11 +105,13 @@ self.addEventListener("fetch", (e) => {
 
 // offline is the page the service worker caches and shows to whoever
 // uses the browser later, so it carries nobody's library: no counts.
+// It stands in for the page that was asked for, at that page's address, so
+// an empty one tries that again.
 func (s *server) offline(w http.ResponseWriter, r *http.Request) {
 	rc := *reqCtx(r.Context())
 	rc.identity, rc.user = Identity{}, store.User{Theme: rc.user.Theme}
 	r = r.WithContext(context.WithValue(r.Context(), reqKey{}, &rc))
-	e := errorPage{Art: "offline", Title: "offline.title", Text: "offline.body", URL: "/", Action: "action.retry"}
+	e := errorPage{Art: "offline", Title: "offline.title", Text: "offline.body", URL: "", Action: "action.retry"}
 	if err := s.writeError(w, r, http.StatusOK, e); err != nil {
 		s.serverError(w, r, err)
 	}

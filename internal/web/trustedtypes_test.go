@@ -2,6 +2,7 @@ package web
 
 import (
 	"io/fs"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
@@ -256,5 +257,19 @@ func TestCSPFormAction(t *testing.T) {
 	want := strings.Replace(contentSecurityPolicy, "form-action 'self';", "form-action 'self' https://example.com;", 1)
 	if got != want || got == contentSecurityPolicy {
 		t.Errorf("cspFormAction: %q", got)
+	}
+	for origin, action := range map[string]string{
+		"":                       "'self'",
+		"https://example.com":    "'self' https://example.com",
+		"http://127.0.0.1:8123":  "'self' http://127.0.0.1:8123",
+		"http://[::1]:8123":      "'self' http:", // no policy can name it
+		"com.example.assistant:": "'self' com.example.assistant:",
+	} {
+		w := httptest.NewRecorder()
+		w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
+		consentCSP(w, origin)
+		if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "form-action "+action+";") {
+			t.Errorf("a client at %q: %s", origin, csp)
+		}
 	}
 }

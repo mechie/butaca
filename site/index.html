@@ -125,20 +125,38 @@
     });
   }
 
-  // Installing the worker downloads and starts the app, once the button
-  // asks for it; the button waits, then goes to the page asked for once the
-  // app answers. A worker whose install failed turns redundant, which would
-  // be waited on forever; one whose app didn't start still activates.
-  const install = () => navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then((reg) => new Promise((resolve, reject) => {
-    const w = reg.installing ?? reg.waiting ?? reg.active;
-    if (w.state === "activated") return resolve();
-    w.addEventListener("statechange", () => {
+  // activated waits for a worker to take over. One whose install failed
+  // turns redundant, which would be waited on forever; one whose app didn't
+  // start still activates.
+  const activated = (w) => new Promise((resolve, reject) => {
+    const look = () => {
       if (w.state === "activated") resolve();
       else if (w.state === "redundant") reject(new Error("the demo didn't start"));
-    });
-  })).then(() => fetch("/healthz", { cache: "no-store" })).then((res) => {
-    if (!res.ok) throw new Error("the demo didn't start");
+    };
+    w.addEventListener("statechange", look);
+    look();
   });
+  // Installing the worker downloads and starts the app, once the button
+  // asks for it; the button waits, then goes to the page asked for once the
+  // app answers. A hard reload leaves the page without its worker, and
+  // /healthz to the site, and doesn't look for a newer release: that's
+  // done here, then the worker is asked to take the page back.
+  const install = async () => {
+    const reg = await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
+    if (!navigator.serviceWorker.controller && !reg.installing) await reg.update().catch(() => {});
+    reg.waiting?.postMessage("take over");
+    const w = reg.installing ?? reg.waiting ?? reg.active;
+    await activated(w);
+    if (!navigator.serviceWorker.controller) {
+      await new Promise((resolve, reject) => {
+        navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true });
+        setTimeout(reject, 10_000, new Error("the demo didn't start"));
+        w.postMessage("claim");
+      });
+    }
+    const res = await fetch("/healthz", { cache: "no-store" });
+    if (!res.ok) throw new Error("the demo didn't start");
+  };
   // While it waits, the button fills as the worker tells how much of the
   // app has downloaded, then says it's starting.
   let downloaded = 0;

@@ -298,9 +298,12 @@ and the Dockerfile sets it from its `VERSION` build argument
    released line, or the next minor or major) and a branch whose CI
    isn't green. After showing the plan and asking, it points the compose
    files' `image: ghcr.io/<owner>/butaca:<version>` at the new version
-   in a PR, waits for that PR's required checks, merges it and
-   pushes the `v<version>` tag on the merge. Interrupted, it picks up
-   where it stopped when run again. `DRY_RUN=1` only shows the plan.
+   in a PR, waits for that PR's required checks, merges it, waits until
+   the merge itself has passed its tests and image runs, and pushes the
+   `v<version>` tag on it. Interrupted, it picks up where it stopped when
+   run again. If the merge fails, fix the branch and run it again: it
+   tags the branch as repaired.
+   `DRY_RUN=1` only shows the plan.
    A new minor or major, or the next patch of the newest line, is cut
    from `main`. A patch of an older line is cut from `release/<x.y>`:
    the first run creates that branch from the line's last tag and stops,
@@ -309,10 +312,11 @@ and the Dockerfile sets it from its `VERSION` build argument
    and older) has older workflows: its first PR brings `ci.yml`'s
    `release/**` trigger and the newest-tag checks in `ci.yml` and
    `site.yml` from `main` (the script says so). Once `release/<x.y>` exists, the line's patches
-   come from it; `FROM=<branch>` picks another.
-3. CI runs the tests, the e2e tests and the image smoke run on the tag; the
-   `publish` job then pushes a `linux/amd64,linux/arm64` image to
-   `ghcr.io/<owner>/butaca` as `<version>` and `<major>.<minor>`, built
+   come from it; `FROM=<branch>` picks another of these.
+3. CI runs the tests, the e2e tests and the image smoke run on the tag
+   (only `vX.Y.Z`); the `publish` job then pushes a
+   `linux/amd64,linux/arm64` image to `ghcr.io/<owner>/butaca` as
+   `<version>` and, for its line's newest patch, `<major>.<minor>`, built
    with `VERSION=<version>`, with its SBOM and an attestation of where
    it was built. The `release` job then creates the GitHub release with
    generated notes and the `make dist` binaries, attested too, with the

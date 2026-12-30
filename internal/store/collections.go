@@ -313,6 +313,28 @@ func (s *Store) CollectEntry(ctx context.Context, userID, entryID int64, name, k
 	})
 }
 
+// CollectionNamed is the collection CollectEntry adds to by this name.
+func (s *Store) CollectionNamed(ctx context.Context, userID int64, name string) (Collection, error) {
+	id, err := namedCollection(ctx, s.q(ctx), userID, strings.Join(strings.Fields(name), " "))
+	if err != nil {
+		return Collection{}, notFound(err)
+	}
+	c, _, err := s.Collection(ctx, userID, id)
+	return c, err
+}
+
+// namedCollection finds the user's collection with this name, the very
+// name before one with other capitals (SameName).
+func namedCollection(ctx context.Context, q querier, userID int64, name string) (int64, error) {
+	var id int64
+	err := q.QueryRowContext(ctx, `SELECT id FROM collections WHERE user_id = ? AND name = ? COLLATE NOCASE AND deleted_at IS NULL
+		ORDER BY name = ? DESC, id LIMIT 1`, userID, name, name).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return first(sameNamed(ctx, q, userID, name, `SELECT id, name FROM collections WHERE user_id = ? AND deleted_at IS NULL ORDER BY id`))
+	}
+	return id, err
+}
+
 func collectionByName(ctx context.Context, tx *sql.Tx, userID int64, name, kind string) (int64, error) {
 	name = strings.Join(strings.Fields(name), " ")
 	if name == "" {
@@ -321,9 +343,7 @@ func collectionByName(ctx context.Context, tx *sql.Tx, userID int64, name, kind 
 	if !slices.Contains(CollectionKinds, kind) {
 		return 0, invalid("kind", "error.collection_kind")
 	}
-	var id int64
-	err := tx.QueryRowContext(ctx, `SELECT id FROM collections WHERE user_id = ? AND name = ? COLLATE NOCASE AND deleted_at IS NULL
-		ORDER BY id LIMIT 1`, userID, name).Scan(&id)
+	id, err := namedCollection(ctx, tx, userID, name)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return id, err
 	}

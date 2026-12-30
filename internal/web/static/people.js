@@ -20,8 +20,16 @@
     var list = document.getElementById(input.getAttribute("list"));
     if (!list || input.dataset.chips) return;
     input.dataset.chips = "1";
+    // As the server compares names (store.SameName): capital by capital, so
+    // that ς is σ, but ß isn't ss, nor ı an i (ﬅ and ﬆ share a capital).
+    var one = function (was, s) { return Array.from(s).length === 1 ? s : was; };
     var low = function (s) {
-      return s.trim().replace(/\s+/g, " ").toLowerCase();
+      return Array.from(s.trim().replace(/\s+/g, " ").normalize("NFD"), function (c) {
+        if (c === "ı") return c;
+        if (c === "ﬆ") return "ﬅ";
+        c = one(c, c.toUpperCase());
+        return one(c, c.toLowerCase());
+      }).join("").normalize();
     };
     var people = [], aliases = [];
     each(list.options, function (o) {
@@ -33,8 +41,12 @@
     var aliasFor = function (s) {
       return aliases.filter(function (a) { return low(a.label) === low(s); })[0];
     };
+    // The very name comes before one with other capitals, which two people
+    // saved apart can differ by.
     var personFor = function (s) {
-      return people.filter(function (p) { return low(p) === low(s); })[0];
+      var alike = people.filter(function (p) { return low(p) === low(s); });
+      s = s.trim().replace(/\s+/g, " ");
+      return alike.indexOf(s) < 0 ? alike[0] : s;
     };
     // A name as the server reads it: an alias first, then a person, else
     // someone new.
@@ -54,7 +66,7 @@
     };
     var chosen = [];
     var has = function (name) {
-      return chosen.some(function (c) { return low(c.name) === low(name); });
+      return chosen.some(function (c) { return c.name === name; });
     };
     input.removeAttribute("list");
     input.setAttribute("role", "combobox");
@@ -146,7 +158,7 @@
     };
     var add = function (o) {
       o.names.forEach(function (name) {
-        var c = chosen.filter(function (c) { return low(c.name) === low(name); })[0];
+        var c = chosen.filter(function (c) { return c.name === name || c.isNew && low(c.name) === low(name); })[0];
         if (c) {
           c.again = true;
         } else {
@@ -178,7 +190,7 @@
       });
       var rank = function (o) {
         var u = usual.indexOf(o.label);
-        return (low(o.label) === q ? -1000 : 0) + (u < 0 ? usual.length : u);
+        return (o.label === text ? -2000 : low(o.label) === q ? -1000 : 0) + (u < 0 ? usual.length : u);
       };
       out = out.map(function (o, i) { return [rank(o), i, o]; }).sort(function (a, b) {
         return a[0] - b[0] || a[1] - b[1];

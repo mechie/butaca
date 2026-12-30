@@ -159,12 +159,23 @@ func TestCollectAndTagSay(t *testing.T) {
 	b := c.post("/add", form("type", "book", "title", "Far Station", "then", "none"))
 	for _, step := range []struct{ entry, name, msg, title string }{
 		{a, " Orbit  books", "toast.collection_new", "Orbit books"},
+		{b, "À la nit", "toast.collection_new", "À la nit"},
 		{b, "orbit BOOKS", "toast.collected", "Orbit books"},
+		{b, "à la NIT", "toast.collected_already", "À la nit"},
 		{b, "Orbit books", "toast.collected_already", "Orbit books"},
 	} {
 		w := c.req(http.MethodPost, step.entry+"/collections", form("name", step.name))
 		if v := toastValues(t, w); v.Get("m") != step.msg || v.Get("t") != step.title {
 			t.Errorf("collect %q: toast %v, want %s", step.name, v, step.msg)
+		}
+	}
+	// Two saved apart whose names differ in such capitals only: it says
+	// the one it adds to.
+	apart := c.post("/collections", form("name", "By the sea", "kind", "custom"))
+	c.post(apart+"/edit", form("name", "à la nit", "kind", "custom"))
+	for _, msg := range []string{"toast.collected", "toast.collected_already"} {
+		if v := toastValues(t, c.req(http.MethodPost, b+"/collections", form("name", "à la nit"))); v.Get("m") != msg || v.Get("t") != "à la nit" {
+			t.Errorf("collecting to the one saved apart: toast %v, want %s", v, msg)
 		}
 	}
 	c.post(a+"/tags", form("tag", "Cosy"))

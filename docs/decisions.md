@@ -24,8 +24,9 @@ Passkeys or passwords would come in only if Serve were replaced.
 - **A locked-down container**, each on its own network (they talk only
   through socket volumes), so the internet-facing MCP sidecar reaches
   neither the app nor its sidecar. The sidecars are locked down too, but
-  as root (`research/infra.md`, "Deployment shape"). Snapshots are 0600:
-  SQLite's 0644 let any host account read every library.
+  as root (`research/infra.md`, "Deployment shape"). Snapshots and new
+  databases are 0600 (one that's there keeps its mode): SQLite's 0644
+  let any host account read every library.
 - **Other people reach Butaca through node sharing**, without joining
   the tailnet.
 
@@ -253,6 +254,9 @@ An alias such as "parents" or a group's initials means several people,
 and the same letter can mean different people in different groups, so
 aliases are whole tokens: `person_aliases`, one alias to many people,
 rather than `people.aliases JSON`.
+A name, a tag's and a collection's too, is one whatever its capitals, in
+any alphabet (`store.SameName`: SQLite's `NOCASE` knows only A to Z), but
+its accents tell it apart.
 
 ### Plays and live events (2026-10-24)
 - A co-op play is won or lost by the table, so it counts toward the win

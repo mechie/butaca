@@ -39,7 +39,7 @@ func TestPeople(t *testing.T) {
 	s.wantText("h1", "Morgan")
 	s.wantText(`section:has(h2) `+row(harbor)+` [data-hook=title]`, "Harbor Lights")
 	s.tapToLoad(`a[href="` + twins[0] + `?edit=1"]`)
-	s.typeIn(`input[name=aliases]`, "the twins")
+	s.typeIn(`input[name=aliases]`, "the twins, Άρης ﬆ")
 	s.tapToLoad(`form[action="` + twins[0] + `/edit"] [data-hook=save]`)
 	s.wantContains("[data-hook=meta]", "Also the twins")
 	s.open(twins[1] + "?edit=1")
@@ -81,6 +81,16 @@ func TestPeople(t *testing.T) {
 	}
 	s.tapToLoad(saveForm)
 	s.wantText(with, "With Morgan Riley")
+
+	// In other capitals, as the server reads it: a Greek word ends in
+	// another σ.
+	s.addByHand("movie", "Paper Moons", "done", "")
+	s.typeIn(field, "ΆΡΗσ ﬅ\r")
+	if n, m := s.count(chips), s.count(fresh); n != 1 || m != 0 {
+		t.Errorf("%d chips (%d new) for an alias in other capitals, want one known", n, m)
+	}
+	s.tapToLoad(saveForm)
+	s.wantText(with, "With Morgan")
 
 	// Typed without picking, "and" separates two people.
 	first := s.logDone("movie", "Amber Coast", 0, "Alex and Jordan")
@@ -146,6 +156,17 @@ func TestPeople(t *testing.T) {
 	s.open("/library?recommender=" + strings.TrimPrefix(sam, "/people/"))
 	if s.count(row(book)) != 1 || s.count(row(first)) != 0 {
 		t.Error("the library's recommender filter doesn't pick Sam's book alone")
+	}
+
+	// Of two saved apart as Sam and sam, the one typed comes first.
+	s.open("/people")
+	s.tap(`header a[href="/people/new"]`)
+	s.typeIn(`form[action="/people"] input[name=name]`, "sam")
+	s.tapToLoad(`form[action="/people"] button`)
+	s.addByHand("movie", "Glass Harbor", "done", "")
+	s.typeIn(field, "sam")
+	if got := s.attr(usual, "data-value"); got != "sam" {
+		t.Errorf("sam offers %q first", got)
 	}
 }
 
