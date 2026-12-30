@@ -157,6 +157,17 @@ func TestPeople(t *testing.T) {
 	if s.count(row(book)) != 1 || s.count(row(first)) != 0 {
 		t.Error("the library's recommender filter doesn't pick Sam's book alone")
 	}
+
+	// Of two saved apart as Sam and sam, the one typed comes first.
+	s.open("/people")
+	s.tap(`header a[href="/people/new"]`)
+	s.typeIn(`form[action="/people"] input[name=name]`, "sam")
+	s.tapToLoad(`form[action="/people"] button`)
+	s.addByHand("movie", "Glass Harbor", "done", "")
+	s.typeIn(field, "sam")
+	if got := s.attr(usual, "data-value"); got != "sam" {
+		t.Errorf("sam offers %q first", got)
+	}
 }
 
 // A person's back link goes to the list the person was opened from, and

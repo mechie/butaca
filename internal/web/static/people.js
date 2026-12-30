@@ -190,7 +190,7 @@
       });
       var rank = function (o) {
         var u = usual.indexOf(o.label);
-        return (low(o.label) === q ? -1000 : 0) + (u < 0 ? usual.length : u);
+        return (o.label === text ? -2000 : low(o.label) === q ? -1000 : 0) + (u < 0 ? usual.length : u);
       };
       out = out.map(function (o, i) { return [rank(o), i, o]; }).sort(function (a, b) {
         return a[0] - b[0] || a[1] - b[1];
