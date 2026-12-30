@@ -126,6 +126,61 @@ func TestQuickRatingInReach(t *testing.T) {
 	}
 }
 
+// On a window too short for the scores to be pinned, they never cover the
+// title being rated, and beside it they need no scrolling; nor does the
+// toast cover either.
+func TestQuickRatingShortWindow(t *testing.T) {
+	for name, size := range map[string]struct {
+		w, h   int64
+		beside bool
+	}{
+		"sideways":       {740, 360, true},
+		"small sideways": {640, 320, true},
+		"half a screen":  {390, 420, false},
+		"desktop":        {1100, 380, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := start(t, seeded, withViewport(size.w, size.h))
+			// Each corner and the middle can be tapped: on screen, under nothing.
+			covered := func(sel string) []float64 {
+				return s.numbers(`[...document.querySelectorAll("` + sel + `")].map(e => {
+					const r = e.getBoundingClientRect();
+					return [[1, 1], [r.width - 1, 1], [1, r.height - 1], [r.width - 1, r.height - 1], [r.width / 2, r.height / 2]].filter(([x, y]) => {
+						const on = document.elementFromPoint(r.left + x, r.top + y);
+						return !on || !e.parentElement.contains(on);
+					}).length;
+				})`)
+			}
+			check := func(when string) {
+				t.Helper()
+				for sel, needed := range map[string]bool{
+					".rate-card h2, .rate-card .meta": true,
+					".score-buttons button":           size.beside,
+				} {
+					got := covered(sel)
+					if len(got) == 0 {
+						t.Fatalf("%s: no %s", when, sel)
+					}
+					if needed && slices.Max(got) > 0 {
+						t.Errorf("%s: %s covered or off the screen (%v)", when, sel, got)
+					}
+				}
+			}
+			s.open("/rate")
+			check("as it opens")
+			s.shot("rate-" + strings.ReplaceAll(name, " ", "-"))
+			if !size.beside {
+				s.tapToLoad(`button[name=skip]`)
+				check("after skipping")
+				return
+			}
+			s.tapToLoad(`button[name=score][value="8"]`)
+			s.wantContains("[data-toast]", "8")
+			check("with the toast up")
+		})
+	}
+}
+
 // Something the user won't score: said in quick rating, it isn't asked
 // for again, and its form takes it back.
 func TestNoScore(t *testing.T) {

@@ -1591,6 +1591,24 @@ select.select-chip { --inset: 14px; min-height: var(--tap); height: var(--tap); 
   body:has(.rate-pick) > main > .rate-pick { margin-top: auto; }
   body:has(.rate-pick) > main > .toast.float { bottom: min(var(--bar) + 200px, 100dvh - 70px); }
 }
+/* A window too short to pin the scores without covering the title: they go
+   beside the card, as on a phone held sideways, or after it where it's
+   narrow too. The toast stays over the filters. */
+@media (max-height: 29rem) {
+  body:has(.rate-pick) > main > .rate-pick { position: static; margin-top: 0; }
+}
+@media (max-height: 29rem) and (min-width: 35rem) {
+  body:has(.rate-pick) > main {
+    display: grid; grid-template: repeat(4, auto) 1fr / repeat(2, minmax(0, 1fr)); column-gap: var(--s-4);
+  }
+  body:has(.rate-pick) > main > .rate-pick { position: sticky; top: 0; grid-area: 1 / 2 / -1; align-self: start; padding-top: 4px; }
+  .rate-filters select.select-chip { --inset: 8px; }
+  .rate-card { grid-template-columns: 56px minmax(0, 1fr); }
+  .rate-card .rate-cover { width: 56px; }
+}
+@media (max-height: 29rem) and (min-width: 35rem) and (max-width: 59.99rem) {
+  body:has(.rate-pick) > main > .toast.float { top: var(--s-1); bottom: auto; left: max(var(--s-4), 50% - 19rem); right: calc(50% + var(--s-2)); }
+}
 /* A confirmation, as the toast would show it (a notice without JS). */
 .toast { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-2) var(--s-3) var(--s-4); overflow-wrap: anywhere; border-radius: 12px; background: var(--fg); color: var(--bg); box-shadow: var(--shadow-2); font-weight: 600; animation: rise 0.18s ease-out; }
 .toast a, .toast form { flex: none; margin-left: auto; color: inherit; font-weight: 800; }
