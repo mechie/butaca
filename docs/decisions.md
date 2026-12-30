@@ -634,8 +634,8 @@ listened (`docs/research/antennapod.md` has the format).
   title and compares feed URLs locally; the cost is that a renamed or
   generic podcast goes to review. A URL in a title is taken out of what's
   searched too, and so is the feed's own address without its "https://".
-- **Emails in titles aren't sent or stored**: some private feeds put the
-  subscriber's address there.
+- **Emails and addresses in titles aren't sent or stored**: some private
+  feeds put the subscriber's email or the feed's address there.
 
 ### Steam import (2026-10-28)
 - **The key is server config, the Steam ID the user's**: an env ID
