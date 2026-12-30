@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/covers"
+	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/jobs"
@@ -71,11 +72,16 @@ type fakeAccount struct {
 	secrets   []string
 	limit     time.Duration // how long it was given
 	meanwhile func()        // while the store lists the games
+	endless   bool          // it lists them until it's stopped
+	signing   func()        // while the store signs in
 }
 
 func (f *fakeAccount) Service() string { return f.service }
 
 func (f *fakeAccount) Connect(_ context.Context, input string) (Credentials, error) {
+	if f.signing != nil {
+		f.signing()
+	}
 	switch input {
 	case "bad":
 		return Credentials{}, fmt.Errorf("reading it: %w", ErrInput)
@@ -95,6 +101,10 @@ func (f *fakeAccount) Games(ctx context.Context, secret string, renewed func(str
 	f.secrets = append(f.secrets, secret)
 	if f.meanwhile != nil {
 		f.meanwhile()
+	}
+	if f.endless {
+		<-ctx.Done()
+		return nil, ctx.Err()
 	}
 	if f.renews != "" {
 		if err := renewed(f.renews); err != nil {
@@ -177,6 +187,7 @@ type world struct {
 	log    *bytes.Buffer
 	u      int64
 	clock  time.Time
+	left   chan bool // what disconnecting says once it's done
 }
 
 func setup(t *testing.T) *world {
@@ -192,6 +203,37 @@ func setup(t *testing.T) *world {
 	w.runner = &jobs.Runner{Queue: q, Handlers: w.Handlers(), Log: log}
 	w.u = w.user("alex@example.com")
 	return w
+}
+
+func (w *world) disconnect(userID int64, service string) {
+	w.t.Helper()
+	ended, err := w.Disconnect(w.t.Context(), userID, service)
+	w.ok(err)
+	if !ended {
+		w.t.Errorf("%s: the sign-in goes on", service)
+	}
+}
+
+// disconnecting is disconnect during a sync, which it waits for: it goes on
+// once the account is gone.
+func (w *world) disconnecting(userID int64, service string) {
+	w.t.Helper()
+	w.left = make(chan bool, 1)
+	go func() {
+		ended, err := w.Disconnect(w.t.Context(), userID, service)
+		if err != nil {
+			w.t.Error(err)
+		}
+		w.left <- ended
+	}()
+	for {
+		_, err := w.Store.StoreSecret(w.t.Context(), userID, service)
+		if errors.Is(err, store.ErrNotFound) {
+			return
+		}
+		w.ok(err)
+		time.Sleep(time.Millisecond)
+	}
 }
 
 func (w *world) user(login string) int64 {
@@ -421,7 +463,7 @@ func TestConnect(t *testing.T) {
 	if w.secret() != "two" || w.status("gog").State != Syncing {
 		t.Errorf("connected late: %q, %+v", w.secret(), w.status("gog"))
 	}
-	w.ok(w.Disconnect(ctx, w.u, "gog"))
+	w.disconnect(w.u, "gog")
 	if st := w.status("gog"); st.State != None || st.Name != "" || w.secret() != "" {
 		t.Errorf("disconnected %+v", st)
 	}
@@ -489,6 +531,256 @@ func TestFailures(t *testing.T) {
 	w.state("read again", OK)
 }
 
+// fakeEnder is a fakeAccount whose sign-ins can be ended.
+type fakeEnder struct {
+	fakeAccount
+	ended  []string
+	left   time.Duration // how long it was given
+	endErr error
+	loose  string // the secret that ending fails for; "": none
+	ending func() // while the store ends it
+}
+
+func (f *fakeEnder) End(ctx context.Context, secret string) error {
+	if at, ok := ctx.Deadline(); ok {
+		f.left = time.Until(at)
+	}
+	f.ended = append(f.ended, secret)
+	if f.ending != nil {
+		f.ending()
+	}
+	if f.loose != "" && secret == f.loose {
+		return errors.New("still works")
+	}
+	return errors.Join(ctx.Err(), f.endErr)
+}
+
+func TestDisconnectEnds(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	epic := &fakeEnder{fakeAccount: fakeAccount{service: "epic"}}
+	w.Accounts = append(w.Accounts, epic)
+	ctx := t.Context()
+	w.disconnect(w.u, "epic")
+	if len(epic.ended) != 0 {
+		t.Errorf("ended %q, with none connected", epic.ended)
+	}
+
+	w.ok(w.Store.ConnectStore(ctx, w.u, "epic", "alex", "one"))
+	gone, leave := context.WithCancel(ctx)
+	epic.endErr = errors.New("no route")
+	if ended, err := w.Disconnect(gone, w.u, "epic"); ended || err != nil {
+		t.Errorf("a store that doesn't answer: %v, %v", ended, err)
+	}
+	if st := w.status("epic"); st.State != None {
+		t.Errorf("still there: %+v", st)
+	}
+	if !strings.Contains(w.log.String(), "no route") || strings.Contains(w.log.String(), "one") {
+		t.Errorf("logged %s", w.log)
+	}
+	if !slices.Equal(epic.ended, []string{"one"}) || epic.left <= 0 || epic.left > endLimit {
+		t.Errorf("ended %q in %v", epic.ended, epic.left)
+	}
+
+	// The database refuses: the account stays, and so does its sign-in.
+	epic.ended, epic.endErr = nil, nil
+	w.ok(w.Store.ConnectStore(ctx, w.u, "epic", "alex", "two"))
+	leave()
+	if _, err := w.Disconnect(gone, w.u, "epic"); err == nil || len(epic.ended) != 0 {
+		t.Errorf("not disconnected: %v, ended %q", err, epic.ended)
+	}
+	w.disconnect(w.u, "epic")
+	if !slices.Equal(epic.ended, []string{"two"}) {
+		t.Errorf("ended %q", epic.ended)
+	}
+
+	// Disconnected while it's read: what the store replaced the secret
+	// with is ended too, and one that isn't is told, whichever it is.
+	for loose, want := range map[string]bool{"": true, "three": false, "four": false} {
+		epic.ended, epic.renews, epic.loose = nil, "four", loose
+		epic.meanwhile = func() { w.disconnecting(w.u, "epic") }
+		w.ok(w.Connect(ctx, w.u, "epic", "alex:three"))
+		w.run()
+		if ended := <-w.left; ended != want {
+			t.Errorf("with %q still working, ended: %v", loose, ended)
+		}
+		if !slices.Equal(epic.ended, []string{"four", "three"}) || w.status("epic").State != None {
+			t.Errorf("ended %q, %+v", epic.ended, w.status("epic"))
+		}
+	}
+
+	// The sync has nothing more to do: it's stopped.
+	epic.ended, epic.renews, epic.loose, epic.endless = nil, "", "", true
+	w.ok(w.Connect(ctx, w.u, "epic", "alex:three"))
+	w.run()
+	if ended := <-w.left; !ended || !slices.Equal(epic.ended, []string{"three"}) {
+		t.Errorf("stopped: %v, ended %q", ended, epic.ended)
+	}
+
+	// One that's kept isn't.
+	epic.ended, epic.meanwhile, epic.endless = nil, nil, false
+	w.ok(w.Connect(ctx, w.u, "epic", "alex:three"))
+	w.run()
+	if len(epic.ended) != 0 || w.status("epic").State != OK {
+		t.Errorf("ended %q, %+v", epic.ended, w.status("epic"))
+	}
+}
+
+// A sync that doesn't stop in time may be left with a sign-in.
+func TestStopReadingGivesUp(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	stopped := false
+	done := w.read(w.u, "epic", func() { stopped = true })
+	soon, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if w.stopReading(soon, w.u, "epic") || !stopped {
+		t.Errorf("took it for over; stopped: %v", stopped)
+	}
+	if !w.stopReading(soon, w.u, "gog") || !w.stopReading(soon, w.u+1, "epic") {
+		t.Error("waited for another account's")
+	}
+	done()
+	if !w.stopReading(soon, w.u, "epic") {
+		t.Error("waited for one that's over")
+	}
+}
+
+// A sync can end between the account's deletion and the look for syncs:
+// what it left at the store is told all the same, for that account alone.
+func TestDisconnectAfterSyncEnds(t *testing.T) {
+	t.Parallel()
+	for loose, want := range map[string]bool{"": true, "new": false} {
+		w := setup(t)
+		epic := &fakeEnder{fakeAccount: fakeAccount{service: "epic", renews: "new"}, loose: loose}
+		w.Accounts = append(w.Accounts, epic)
+		var secret string
+		epic.meanwhile = func() {
+			var err error
+			secret, err = w.forget(t.Context(), w.u, "epic")
+			w.ok(err)
+		}
+		w.ok(w.Connect(t.Context(), w.u, "epic", "alex:one"))
+		w.run()
+		if !slices.Equal(epic.ended, []string{"new"}) || len(w.reading) != 0 {
+			t.Fatalf("the sync ended %q, and %d go on", epic.ended, len(w.reading))
+		}
+		if ended := w.endAll(t.Context(), w.u, "epic", secret); ended != want || !slices.Equal(epic.ended, []string{"new", "one"}) {
+			t.Errorf("with %q still working, ended: %v, %q", loose, ended, epic.ended)
+		}
+		if !w.stopReading(t.Context(), w.u, "gog") || !w.stopReading(t.Context(), w.u+1, "epic") {
+			t.Error("told for another account")
+		}
+		epic.meanwhile, epic.renews = nil, ""
+		w.ok(w.Connect(t.Context(), w.u, "epic", "alex:two"))
+		w.disconnect(w.u, "epic")
+	}
+}
+
+// The last disconnect's note is cleared while the account is still there:
+// what a sync leaves from then on is kept for endAll.
+func TestForgetClearsFirst(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	w.Accounts = append(w.Accounts, &fakeEnder{fakeAccount: fakeAccount{service: "epic"}})
+	w.ok(w.Connect(t.Context(), w.u, "epic", "alex:one"))
+	w.setLoose(w.u, "epic", true)
+	tx, err := w.Store.DB.BeginTx(t.Context(), nil) // no one else writes meanwhile
+	w.ok(err)
+	gone := make(chan error, 1)
+	go func() {
+		_, err := w.forget(t.Context(), w.u, "epic")
+		gone <- err
+	}()
+	cleared := func() bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return !w.loose[key(w.u, "epic")]
+	}
+	for end := time.Now().Add(2 * time.Second); !cleared(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Error("not cleared before the account goes")
+			break
+		}
+	}
+	w.ok(tx.Rollback())
+	w.ok(<-gone)
+}
+
+// A store may give the same secret again, so an account connected while the
+// last one's is being ended would be left with one that no longer works:
+// each waits for the other. Other users and stores don't.
+func TestConnectAndDisconnectTakeTurns(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	ctx := t.Context()
+	epic := &fakeEnder{fakeAccount: fakeAccount{service: "epic"}}
+	w.Accounts = append(w.Accounts, epic)
+	other := w.user("robin@example.com")
+	soon := func() context.Context {
+		c, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+		t.Cleanup(cancel)
+		return c
+	}
+	w.ok(w.Connect(ctx, w.u, "epic", "alex:one"))
+
+	epic.ending = func() {
+		if err := w.Connect(soon(), w.u, "epic", "alex:one"); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("connected while disconnecting: %v", err)
+		}
+		w.ok(w.Connect(ctx, other, "epic", "robin:two"))
+		w.ok(w.Connect(ctx, w.u, "gog", "alex:three"))
+	}
+	w.disconnect(w.u, "epic")
+	if len(epic.ended) != 1 || w.status("epic").State != None {
+		t.Errorf("ended %q, %+v", epic.ended, w.status("epic"))
+	}
+
+	epic.ending = nil
+	w.ok(w.Connect(ctx, w.u, "epic", "alex:one"))
+	epic.signing = func() {
+		if _, err := w.Disconnect(soon(), w.u, "epic"); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("disconnected while connecting: %v", err)
+		}
+	}
+	w.ok(w.Connect(ctx, w.u, "epic", "alex:four"))
+	if secret, err := w.Store.StoreSecret(ctx, w.u, "epic"); secret != "four" || err != nil || len(epic.ended) != 1 {
+		t.Errorf("secret %q, %v, ended %q", secret, err, epic.ended)
+	}
+}
+
+// An account a restored backup signed out isn't read, and connects again.
+func TestRestoredAccount(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	ctx := t.Context()
+	epic := &fakeEnder{fakeAccount: fakeAccount{service: "epic", games: []Game{{ID: "1", Name: "Fog Lamp"}}}}
+	w.Accounts = append(w.Accounts, epic)
+	w.ok(w.Connect(ctx, w.u, "epic", "alex:one"))
+	w.run()
+	restore := func() {
+		_, err := w.Queue.DB.ExecContext(ctx, `UPDATE store_accounts SET secret = ?, signed_out_at = '2026-11-03T09:00:00Z'`, db.NoSignIn)
+		w.ok(err)
+	}
+	restore()
+	epic.secrets = nil
+	w.ok(w.SyncNow(ctx, w.u, "epic"))
+	w.run()
+	if st := w.status("epic"); len(epic.secrets) != 0 || st.State != SignedOut || st.Games != 1 || st.Name != "alex" {
+		t.Errorf("asked with %q, %+v", epic.secrets, st)
+	}
+	w.ok(w.Connect(ctx, w.u, "epic", "alex:two"))
+	w.run()
+	if st := w.status("epic"); !slices.Equal(epic.secrets, []string{"two"}) || st.State != OK || st.Games != 1 {
+		t.Errorf("asked with %q, %+v", epic.secrets, st)
+	}
+	restore()
+	// Its sign-in may go on, but Butaca no longer has it to end it with.
+	if ended, err := w.Disconnect(ctx, w.u, "epic"); ended || err != nil || len(epic.ended) != 0 || w.status("epic").State != None {
+		t.Errorf("ended: %v, %v, with %q; %+v", ended, err, epic.ended, w.status("epic"))
+	}
+}
+
 // What the user does while the store answers wins over the answer.
 func TestSyncMeanwhile(t *testing.T) {
 	t.Parallel()
@@ -500,9 +792,9 @@ func TestSyncMeanwhile(t *testing.T) {
 		secret string
 		state  State
 	}{
-		{"disconnected", func(w *world) error { return w.Disconnect(t.Context(), w.u, "gog") }, "", nil, "", None},
-		{"disconnected, then renewed", func(w *world) error { return w.Disconnect(t.Context(), w.u, "gog") }, "new", nil, "", None},
-		{"disconnected, then signed out", func(w *world) error { return w.Disconnect(t.Context(), w.u, "gog") }, "", ErrSignedOut, "", None},
+		{"disconnected", func(w *world) error { w.disconnecting(w.u, "gog"); return nil }, "", nil, "", None},
+		{"disconnected, then renewed", func(w *world) error { w.disconnecting(w.u, "gog"); return nil }, "new", nil, "", None},
+		{"disconnected, then signed out", func(w *world) error { w.disconnecting(w.u, "gog"); return nil }, "", ErrSignedOut, "", None},
 		{"another account", func(w *world) error { return w.Store.ConnectStore(t.Context(), w.u, "gog", "sam", "sams") }, "", nil, "sams", OK},
 		{"another account, then renewed", func(w *world) error { return w.Store.ConnectStore(t.Context(), w.u, "gog", "sam", "sams") }, "new", nil, "sams", OK},
 		{"another account, then signed out", func(w *world) error { return w.Store.ConnectStore(t.Context(), w.u, "gog", "sam", "sams") }, "", ErrSignedOut, "sams", OK},
@@ -514,6 +806,9 @@ func TestSyncMeanwhile(t *testing.T) {
 			w.gog.meanwhile = func() { w.ok(c.do(w)) }
 			w.ok(w.Connect(t.Context(), w.u, "gog", "alex:one"))
 			w.run()
+			if w.left != nil && !<-w.left {
+				t.Error("the sign-in goes on")
+			}
 			if st := w.status("gog"); w.secret() != c.secret || st.State != c.state || st.Games != 0 || !st.Synced.IsZero() {
 				t.Errorf("secret %q, status %+v", w.secret(), st)
 			}
@@ -592,7 +887,7 @@ func TestImport(t *testing.T) {
 		t.Errorf("games %+v, %v", g, err)
 	}
 	w.ok(w.Schedule(ctx))
-	w.ok(w.Disconnect(ctx, w.u, "battlenet"))
+	w.disconnect(w.u, "battlenet")
 	if st := w.status("battlenet"); st.State != None || st.Games != 0 {
 		t.Errorf("removed %+v", st)
 	}
@@ -773,7 +1068,7 @@ func TestUsers(t *testing.T) {
 	if !slices.Equal(w.gog.secrets, []string{"one", "two"}) {
 		t.Errorf("read with %q", w.gog.secrets)
 	}
-	w.ok(w.Disconnect(ctx, other, "gog"))
+	w.disconnect(other, "gog")
 	w.state("the other left", OK)
 }
 

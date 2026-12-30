@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -34,6 +35,7 @@ const (
 type fakeEpic struct {
 	t        *testing.T
 	refusal  string // the grant's, with HTTP 400
+	ended    string // refusal once a session was ended
 	fail     map[string]int
 	answer   map[string]string
 	wishes   func(start int) string // the wishlist's page from there
@@ -48,7 +50,10 @@ const (
 	playtimePath = "/library/api/public/playtime/account/" + account + "/all"
 )
 
-const wishesPath = "/graphql"
+const (
+	wishesPath = "/graphql"
+	endPath    = "/account/api/oauth/sessions/kill/" + access
+)
 
 func offersPath(ns string) string { return "/catalog/api/shared/namespace/" + ns + "/offers" }
 
@@ -84,6 +89,11 @@ func (f *fakeEpic) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if status := f.fail[r.URL.Path]; status != 0 {
 		w.WriteHeader(status)
+		return
+	}
+	if r.URL.Path == endPath && r.Method == http.MethodDelete {
+		f.refusal = f.ended
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	if r.URL.Path == wishesPath && f.wishes != nil {
@@ -867,4 +877,88 @@ func TestCover(t *testing.T) {
 			t.Errorf("%s: %q", in, got)
 		}
 	}
+}
+
+func TestEnd(t *testing.T) {
+	asked := func(f *fakeEpic) (out string) {
+		for _, r := range f.requests {
+			out += r.Method + " " + r.URL.Path + "\n"
+		}
+		return out
+	}
+	const once = "POST " + tokenPath + "\nDELETE " + endPath + "\n"
+
+	f, a := fake(t)
+	f.ended = refreshRefused
+	if err := a.End(t.Context(), refresh); err != nil {
+		t.Fatal(err)
+	}
+	if got := asked(f); got != once+"POST "+tokenPath+"\n" {
+		t.Errorf("asked for\n%s", got)
+	}
+	for _, form := range f.forms {
+		if form.Get("grant_type") != "refresh_token" || form.Get("refresh_token") != refresh {
+			t.Errorf("asked with %v", form)
+		}
+	}
+
+	// The saved token outlives its session: what it gave last is ended too.
+	f, a = fake(t)
+	if err := a.End(t.Context(), refresh); !errors.Is(err, errStillTaken) {
+		t.Errorf("a token that still works: %v", err)
+	}
+	if got := asked(f); got != once+once {
+		t.Errorf("asked for\n%s", got)
+	}
+
+	// Over already: nothing to end.
+	f, a = fake(t)
+	f.refusal = refreshRefused
+	if err := a.End(t.Context(), refresh); err != nil || len(f.requests) != 1 {
+		t.Errorf("a token Epic no longer takes: %v, after %d requests", err, len(f.requests))
+	}
+	// Refused for anything else, it may still be good.
+	f.refusal = actionRequired
+	if err := a.End(t.Context(), refresh); err == nil {
+		t.Error("terms to accept first, taken for the end")
+	}
+	for _, status := range []int{http.StatusUnauthorized, http.StatusNotFound, http.StatusBadGateway} {
+		f, a := fake(t)
+		f.fail[endPath], f.ended = status, refreshRefused
+		if err := a.End(t.Context(), refresh); err == nil || strings.Contains(err.Error(), access) {
+			t.Errorf("HTTP %d: %v", status, err)
+		}
+	}
+}
+
+// Ending one user's sign-in while another's is refused mixes up neither
+// (the race detector looks too).
+func TestEndDuringASync(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.ParseForm()
+		if r.Method == http.MethodPost && r.PostForm.Get("refresh_token") != refresh {
+			w.Header().Set("X-Epic-Error-Name", refreshRefused)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		fmt.Fprintf(w, `{"access_token":%q,"refresh_token":"r","account_id":"a"}`, access)
+	}))
+	defer srv.Close()
+	client := provider.NewClient("epic-account", "Butaca/test", provider.Limits{MaxInFlight: 2}, nil, slog.New(slog.DiscardHandler))
+	a := New(client, client)
+	a.AccountBase = srv.URL
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() {
+			if err := a.End(t.Context(), refresh); !errors.Is(err, errStillTaken) {
+				t.Errorf("ending: %v", err)
+			}
+		})
+		wg.Go(func() {
+			if _, err := a.Games(t.Context(), "another's", ignore); !errors.Is(err, storesync.ErrSignedOut) {
+				t.Errorf("refused: %v", err)
+			}
+		})
+	}
+	wg.Wait()
 }

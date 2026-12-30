@@ -21,6 +21,7 @@ mis = "mis"       # mis-tap
 PN = "PN"         # PNGs
 Rin = "Rin"       # a name
 alikes = "alikes" # look-alikes
+signins = "signins" # internal/db/signins.go
 Vist = "Vist"     # Catalan in tests
 
 [default.extend-identifiers]

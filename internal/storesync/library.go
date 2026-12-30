@@ -98,6 +98,14 @@ type SignIn interface {
 	SignedIn(ctx context.Context, code, verifier string) (Credentials, error)
 }
 
+// Ender is an Account that can be told a sign-in is over.
+type Ender interface {
+	Account
+	// End makes the store stop taking secret. One it no longer takes is no
+	// error; one that may still work is.
+	End(ctx context.Context, secret string) error
+}
+
 // File is a store whose library the user brings, as text pasted or a file.
 // What it brings adds to what was brought before, or updates it: a file may
 // be one page of several, so a game missing from it says nothing.

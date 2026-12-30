@@ -92,7 +92,8 @@ func TestStoreWishes(t *testing.T) {
 	w.want("2026-12-10", "")
 	w.connect("gog")
 	w.wishAt("gog", wishDay.Add(5*time.Hour), list[:2]...)
-	w.ok(w.s.DisconnectStore(w.ctx, w.u, "gog"))
+	_, err := w.s.DisconnectStore(w.ctx, w.u, "gog")
+	w.ok(err)
 	w.want("2026-12-10", "")
 	if a, err := w.s.StoreAccounts(w.ctx, w.u); err != nil || len(a) != 0 {
 		t.Errorf("accounts %v, %v", a, err)

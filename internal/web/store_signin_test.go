@@ -166,7 +166,7 @@ func TestStoreSignedOutSignIn(t *testing.T) {
 	itch.account.err = storesync.ErrSignedOut
 	c.post(path+"/sync", nil)
 	runJobs(t, r)
-	for locale, gone := range map[string]string{"en": "itch.io signed you out", "ca": "itch.io ha tancat la sessió"} {
+	for locale, gone := range map[string]string{"en": "You&#39;re signed out of itch.io", "ca": "No tens la sessió iniciada a itch.io"} {
 		c.post("/settings", form("locale", locale))
 		contains(t, locale, c.get(path), `role="alert">`+gone+"<", connect)
 		contains(t, locale, c.get("/inbox"), gone)

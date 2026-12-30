@@ -30,9 +30,15 @@ type toast struct {
 // wishRef names a wishlist game by its row or, on Steam, its app.
 type wishRef struct{ ID, AppID int64 }
 
+// Stays says that it asks for something to be done elsewhere, so app.js
+// leaves it until the next page.
+func (t toast) Stays() bool { return slices.Contains(toastsThatStay, t.Msg) }
+
+var toastsThatStay = []string{"toast.store_not_ended", "toast.store_not_revoked"}
+
 const toastCookie = "toast"
 
-var toastMessages = []string{"toast.owned", "toast.store_filled", "toast.stores_filled", "toast.started_owned", "toast.started_owned_physical", "toast.logged_owned", "toast.logged_owned_physical", "toast.done", "toast.moved", "toast.played", "toast.split", "toast.rematched", "toast.backlogged", "toast.added", "toast.skipped", "toast.series_skipped", "toast.unfollowed", "toast.refreshed", "toast.refresh_same", "toast.refresh_failed", "toast.refresh_gone", "toast.merged_person", "toast.merged_entry", "toast.recommended_already", "toast.collection_new", "toast.collected", "toast.collected_already", "toast.already_have", "toast.removed", "toast.untagged", "toast.still", "toast.still_counted", "toast.followed", "toast.imported", "toast.health_dismissed", "toast.health_restored", "toast.play_added", "toast.play_new", "toast.play_skipped", "toast.hours_filled", "toast.steam_dates", "toast.play_split", "toast.steam_changed", "toast.wish_skipped", "toast.store_disconnected"}
+var toastMessages = []string{"toast.owned", "toast.store_filled", "toast.stores_filled", "toast.started_owned", "toast.started_owned_physical", "toast.logged_owned", "toast.logged_owned_physical", "toast.done", "toast.moved", "toast.played", "toast.split", "toast.rematched", "toast.backlogged", "toast.added", "toast.skipped", "toast.series_skipped", "toast.unfollowed", "toast.refreshed", "toast.refresh_same", "toast.refresh_failed", "toast.refresh_gone", "toast.merged_person", "toast.merged_entry", "toast.recommended_already", "toast.collection_new", "toast.collected", "toast.collected_already", "toast.already_have", "toast.removed", "toast.untagged", "toast.still", "toast.still_counted", "toast.followed", "toast.imported", "toast.health_dismissed", "toast.health_restored", "toast.play_added", "toast.play_new", "toast.play_skipped", "toast.hours_filled", "toast.steam_dates", "toast.play_split", "toast.steam_changed", "toast.wish_skipped", "toast.store_disconnected", "toast.store_not_ended", "toast.store_not_revoked"}
 
 func (s *server) setToast(w http.ResponseWriter, t toast) {
 	v := url.Values{"m": {t.Msg}, "t": {t.Title}}

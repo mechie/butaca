@@ -410,6 +410,10 @@ one account's answers a day later.
   project site's `/landing/connect/`. `profile:me` reads `/profile` and
   `profile:owned` `owned-keys`, and bundles too (seen). Tokens
   don't expire. Signing in again gives the same one.
+- `POST https://api.itch.io/oauth/revoke` (a form of `token` and
+  `client_id`) ends one, and answers 200 whether or not it existed
+  (documented). Users can revoke it themselves in their
+  [API keys settings](https://itch.io/user/settings/api-keys).
 - Not used: the API keys users make in their settings, which are
   unscoped: they can do anything the account can.
 - `GET https://api.itch.io/profile/owned-keys?page=1&per_page=500` (500 is
@@ -585,7 +589,7 @@ isn't one. They name no rule against other clients
 (<https://legal.epicgames.com/epicgames/tos>, read 2026-12-26), but Epic can
 suspend an account or shut the client out at any time. The saved token can
 do what the launcher can, not only read the library, and is stored as it is
-in the database and so in its backups.
+in the database, though not in its backups.
 
 - **Sign-in**: `/id/login?redirectUrl=…/id/api/redirect?clientId=…` ends on
   a page of JSON with an `authorizationCode` (source). It was refused after
@@ -594,6 +598,12 @@ in the database and so in its backups.
 - **Tokens**: access 36 h, refresh a year (seen). Each sync takes a new
   refresh token, and the old one goes on working (seen). Signing in
   here shouldn't sign the launcher out (guessed).
+- **Signing out**: `DELETE …/account/api/oauth/sessions/kill/<access token>`
+  (source) ends that token's session. The refresh token has to be traded
+  for an access token first. Whether that refresh token stops working too,
+  or those that earlier syncs replaced, is untested: Butaca tries the first
+  again afterwards. Signing out of all devices on Epic's site should end
+  them all (guessed).
 - **Refusals** are HTTP 400 named in `X-Epic-Error-Name`:
   `…authorization_code_not_found`, `…invalid_refresh_token` (seen; the body
   repeats the token, so it's never read), `…corrective_action_required`

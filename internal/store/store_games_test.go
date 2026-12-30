@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/fuzzy"
 )
@@ -133,7 +134,12 @@ func TestStoreSync(t *testing.T) {
 	check(t, s.SaveStoreGames(ctx, u, "gog", "three", all[:1], storeAt))
 	is("its games", keep, "gog s")
 
-	check(t, s.DisconnectStore(ctx, u, "gog"))
+	if got := must[string](t)(s.DisconnectStore(ctx, u, "gog")); got != "three" {
+		t.Errorf("the secret it had: %q", got)
+	}
+	if got := must[string](t)(s.DisconnectStore(ctx, u, "gog")); got != "" {
+		t.Errorf("disconnected twice: %q", got)
+	}
 	is("disconnected", keep, "")
 	if _, err := s.StoreSecret(ctx, u, "gog"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("secret after disconnecting: %v", err)
@@ -194,8 +200,28 @@ func TestStoreImport(t *testing.T) {
 	if due := must[[]UserStore](t)(shared(s).StoresToSync(ctx, storeAt.AddDate(1, 0, 0))); len(due) != 0 {
 		t.Errorf("a file to sync: %+v", due)
 	}
-	check(t, s.DisconnectStore(ctx, u, "battlenet"))
+	if got := must[string](t)(s.DisconnectStore(ctx, u, "battlenet")); got != "" {
+		t.Errorf("a file's secret: %q", got)
+	}
 	is("removed", "")
+}
+
+// A backup leaves the secret out: there's none to sync with.
+func TestStoreSecretLeftOut(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	check(t, s.ConnectStore(ctx, u, "epic", "alex", db.NoSignIn))
+	if secret, err := s.StoreSecret(ctx, u, "epic"); secret != "" || !errors.Is(err, ErrNotFound) {
+		t.Errorf("secret %q, %v", secret, err)
+	}
+	if got := must[string](t)(s.DisconnectStore(ctx, u, "epic")); got != db.NoSignIn {
+		t.Errorf("disconnected with %q", got)
+	}
+	if l := must[[]StoreAccount](t)(s.StoreAccounts(ctx, u)); len(l) != 0 {
+		t.Errorf("accounts %+v", l)
+	}
 }
 
 func TestStoreAccounts(t *testing.T) {
@@ -218,7 +244,7 @@ func TestStoreAccounts(t *testing.T) {
 	if want := []string{"gog", "epic", "battlenet"}; !slices.Equal(order, want) {
 		t.Errorf("stores in the order %q, want %q", order, want)
 	}
-	check(t, s.DisconnectStore(ctx, other, "epic"))
+	must[string](t)(s.DisconnectStore(ctx, other, "epic"))
 	due := func(want ...UserStore) {
 		t.Helper()
 		if got := must[[]UserStore](t)(shared(s).StoresToSync(ctx, storeAt)); !slices.Equal(got, want) {
@@ -513,7 +539,7 @@ func TestUntrackedGames(t *testing.T) {
 	if g := must[SteamGame](t)(s.SteamGame(ctx, u, 3)); !g.Ignored {
 		t.Error("the Steam copy isn't ignored")
 	}
-	check(t, s.DisconnectStore(ctx, u, "gog"))
+	must[string](t)(s.DisconnectStore(ctx, u, "gog"))
 	check(t, s.SaveSteamGames(ctx, u, steam[:2], storeAt.Add(time.Hour)))
 	check(t, s.SaveStoreGames(ctx, u, "itch", "i", []StoreOwned{{ID: "i7", Name: "Dune Post"}}, storeAt.Add(time.Hour)))
 	is("a copy that came later", "itch", "Dune Post itch 0 ignored")

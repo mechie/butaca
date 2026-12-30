@@ -8,6 +8,7 @@ import (
 	"image/draw"
 	"image/jpeg"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -137,6 +138,19 @@ func TestRestoreDrill(t *testing.T) {
 		if !bytes.Equal(b, before.covers[name]) {
 			t.Errorf("cover %s differs", name)
 		}
+	}
+
+	// The stores with a secret are signed out, their games still there.
+	accounts, err := (&store.Store{DB: d}).StoreAccounts(ctx, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signedOut := map[string]bool{}
+	for _, a := range accounts {
+		signedOut[a.Service] = a.SignedOut
+	}
+	if want := map[string]bool{"gog": false, "epic": true, "itch": true, "battlenet": false}; !maps.Equal(signedOut, want) {
+		t.Errorf("signed out after restoring: %v, want %v", signedOut, want)
 	}
 
 	// And the app serves it: an entry's old URL still opens.

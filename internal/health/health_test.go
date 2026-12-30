@@ -367,8 +367,8 @@ func TestDisk(t *testing.T) {
 	}
 }
 
-// The database's size raises the bar: twice it must be free.
-func TestDiskWantsTwiceTheDatabase(t *testing.T) {
+// The database's size raises the bar: three times it must be free.
+func TestDiskWantsRoomForCopies(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	free, err := freeBytes(dir)
@@ -378,7 +378,7 @@ func TestDiskWantsTwiceTheDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A sparse file as large as what's free: twice it can't be.
+	// A sparse file as large as what's free: three times it can't be.
 	dbPath := filepath.Join(dir, "butaca.db")
 	f, err := os.Create(dbPath)
 	if err != nil {
@@ -417,9 +417,9 @@ func TestDiskBoundaries(t *testing.T) {
 	}{
 		{minFree: 5000, free: 5000, ok: true},
 		{minFree: 5000, free: 4999},
-		{minFree: 100, free: 2000, ok: true}, // twice the database
-		{minFree: 100, free: 1999},
-		{minFree: 2000, free: 2000, ok: true},
+		{minFree: 100, free: 3000, ok: true}, // three times the database
+		{minFree: 100, free: 2999},
+		{minFree: 3000, free: 3000, ok: true},
 	} {
 		free = c.free
 		if err := run(Disk(dbPath, c.minFree, dir), t0); (err == nil) != c.ok {

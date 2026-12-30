@@ -2,8 +2,13 @@ package e2e
 
 import (
 	"context"
+	"encoding/base64"
+	"net/url"
 	"testing"
+	"time"
 
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 )
 
@@ -91,5 +96,34 @@ func TestStoreBacklog(t *testing.T) {
 	s.tapToLoad("main a.chip.removable")
 	if s.count("main a.chip.removable") != 0 {
 		t.Error("the store's filter stays")
+	}
+}
+
+// A toast that asks for something to be done elsewhere is there until the
+// next page; others go by themselves. The demo's stores have no sign-in to
+// end, so the toast is left here as the app leaves it.
+func TestToastThatStays(t *testing.T) {
+	s := start(t, seeded)
+	leave := func(msg string) {
+		t.Helper()
+		v := base64.RawURLEncoding.EncodeToString([]byte(url.Values{"m": {msg}, "t": {"Epic Games"}}.Encode()))
+		step(s, "leave a toast", func(ctx context.Context, tg *chromedp.Target) (cdp.Empty, error) {
+			return cdp.Call(ctx, tg, network.SetCookie, network.SetCookieParams{Name: "toast", Value: v, URL: s.base, Path: "/"})
+		})
+		s.open("/settings")
+	}
+	const shown = `[data-hook=toast].float`
+	leave("toast.store_disconnected")
+	s.eventually("the toast floats", func(context.Context) bool { return s.count(shown) == 1 })
+	started := time.Now()
+	s.eventually("the toast goes", func(context.Context) bool { return s.count(shown) == 0 })
+	gone := time.Since(started)
+
+	leave("toast.store_not_ended")
+	time.Sleep(gone + time.Second)
+	s.wantContains(shown, "Sign out everywhere")
+	s.open("/settings")
+	if s.count(shown) != 0 {
+		t.Error("it's on the next page too")
 	}
 }

@@ -3,8 +3,11 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"slices"
 	"time"
+
+	"github.com/mechie/butaca/internal/db"
 )
 
 // StoreAccount is a user's account at a store other than Steam, or the
@@ -46,10 +49,11 @@ func (s *Store) StoreAccount(ctx context.Context, userID int64, service string) 
 }
 
 // StoreSecret is what a connected account signs in with, for the sync
-// alone. ErrNotFound: none is connected.
+// alone. ErrNotFound: none is connected, or a restored backup left it out.
 func (s *Store) StoreSecret(ctx context.Context, userID int64, service string) (string, error) {
 	var secret string
-	err := s.q(ctx).QueryRowContext(ctx, `SELECT secret FROM store_accounts WHERE user_id = ? AND service = ? AND connected`, userID, service).Scan(&secret)
+	err := s.q(ctx).QueryRowContext(ctx, `SELECT secret FROM store_accounts WHERE user_id = ? AND service = ? AND connected AND secret <> ?`,
+		userID, service, db.NoSignIn).Scan(&secret)
 	return secret, notFound(err)
 }
 
@@ -80,14 +84,21 @@ func (s *Store) ConnectStore(ctx context.Context, userID int64, service, name, s
 // DisconnectStore forgets the user's account at a store and how to sign
 // in to it, or that they brought its games: they stop counting as owned
 // there. Which were ignored is remembered, for when they're listed again.
-func (s *Store) DisconnectStore(ctx context.Context, userID int64, service string) error {
-	return s.tx(ctx, func(tx *sql.Tx) error {
+// It returns the secret, which may still work at the store: db.NoSignIn if
+// a restored backup left it out, "" if there was none.
+func (s *Store) DisconnectStore(ctx context.Context, userID int64, service string) (secret string, err error) {
+	err = s.tx(ctx, func(tx *sql.Tx) error {
 		if err := forgetStoreGames(ctx, tx, userID, service); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM store_accounts WHERE user_id = ? AND service = ?`, userID, service)
+		err := tx.QueryRowContext(ctx, `DELETE FROM store_accounts WHERE user_id = ? AND service = ? RETURNING coalesce(secret, '')`,
+			userID, service).Scan(&secret)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
 		return err
 	})
+	return secret, err
 }
 
 // forgetStoreGames takes away what a store listed, play and wishlist

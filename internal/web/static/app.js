@@ -57,7 +57,7 @@
 //   data-people="role" text field shown as chips (people_list's datalist   people fields
 //                      carries aliases, usual people and texts)
 //   data-image-field   cover or photo field framed before upload           image_field
-//   data-toast         a toast to float                                    layout, rate
+//   data-toast         a toast to float; "stays": until the next page      layout, rate
 //   data-copy="id"     hidden button shown here: copies that field's       copy_field
 //                      value, then says data-copied for a moment
 //   data-story         Wrapped's page, played as a story (wrapped.js)      wrapped
@@ -173,7 +173,8 @@
   };
   window.butaca = { root: root, paths: paths, el: el, svg: svg, icon: icon, each: each, busy: busy, still: still, fetchPage: fetchPage, redraw: redraw, enhancers: enhancers };
   // What the last tap did floats above the tab bar for a few seconds,
-  // longer while a finger or the focus is on it (its Undo).
+  // longer while a finger or the focus is on it (its Undo), or for good if
+  // it says so.
   var float = function (t) {
     var timer;
     var later = function () {
@@ -184,6 +185,7 @@
       }, 4500);
     };
     t.classList.add("float");
+    if (t.dataset.toast === "stays") return;
     t.addEventListener("pointerenter", function () { clearTimeout(timer); });
     t.addEventListener("focusin", function () { clearTimeout(timer); });
     t.addEventListener("pointerleave", later);

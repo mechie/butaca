@@ -305,6 +305,9 @@ func TestLiveEpicRefusals(t *testing.T) {
 	if _, err := api.Games(t.Context(), "made-up", func(string) error { return nil }); !errors.Is(err, storesync.ErrSignedOut) {
 		t.Errorf("a made-up refresh token: %v", err)
 	}
+	if err := api.End(t.Context(), "made-up"); err != nil {
+		t.Errorf("ending with a made-up refresh token: %v", err)
+	}
 }
 
 // TestLiveIGDBStores finds other stores' games by their IDs and titles, as
@@ -358,6 +361,9 @@ func TestLiveItch(t *testing.T) {
 	}
 	if _, err := a.SignedIn(t.Context(), "nocode", strings.Repeat("v", 43)); !errors.Is(err, storesync.ErrInput) {
 		t.Errorf("an invented sign-in: %v", err)
+	}
+	if err := a.End(t.Context(), strings.Repeat("notoken", 6)); err != nil {
+		t.Errorf("ending an invented token: %v", err)
 	}
 }
 

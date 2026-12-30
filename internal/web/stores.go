@@ -31,6 +31,7 @@ type storeForm struct {
 	Hint      string      // under the field; "": none
 	Invalid   string      // storesync.ErrInput; "": the store doesn't take that
 	SignedOut string      // storesync.ErrSignedOut; "": the store signed the user out
+	NotEnded  string      // the toast when disconnecting didn't end the sign-in there; "": to sign out everywhere
 	Privacy   string      // where the store's games are made public; "": nowhere
 	Area      bool        // whole pages are pasted
 	Unwished  string      // the wishlist wasn't read; "": no reason known
@@ -396,13 +397,17 @@ func (s *server) storeDisconnect(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	if err := s.Stores.Disconnect(r.Context(), userID(r), service); err != nil {
+	ended, err := s.Stores.Disconnect(r.Context(), userID(r), service)
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	msg := "toast.store_disconnected"
-	if s.Stores.CanImport(service) {
+	switch {
+	case s.Stores.CanImport(service):
 		msg = "toast.removed"
+	case !ended:
+		msg = cmp.Or(storeForms[service].NotEnded, "toast.store_not_ended")
 	}
 	s.setToast(w, toast{Msg: msg, Title: serviceName(reqCtx(r.Context()).printer, service)})
 	seeOther(w, r, "/settings#stores")

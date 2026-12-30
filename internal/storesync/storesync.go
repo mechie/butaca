@@ -9,9 +9,11 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/mechie/butaca/internal/covers"
+	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/provider/igdb"
 	"github.com/mechie/butaca/internal/store"
@@ -81,6 +83,98 @@ type Syncer struct {
 	Covers   *covers.Store // nil: no covers
 	Log      *slog.Logger
 	Now      func() time.Time
+
+	mu       sync.Mutex
+	changing map[string]chan struct{} // by key, held while an account is connected or disconnected
+	reading  map[string]*reading      // by key, the accounts being read
+	loose    map[string]bool          // by key: a sync's new secret for an account gone meanwhile may still work; cleared by the next disconnect
+}
+
+// reading is an account being read.
+type reading struct {
+	stop context.CancelFunc
+	done chan struct{} // closed when it ends
+}
+
+// read notes that the user's account at a store is being read until done,
+// for a disconnect to stop it.
+func (s *Syncer) read(userID int64, service string, stop context.CancelFunc) (done func()) {
+	k := key(userID, service)
+	r := &reading{stop: stop, done: make(chan struct{})}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reading == nil {
+		s.reading = map[string]*reading{}
+	}
+	s.reading[k] = r
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.reading, k)
+		close(r.done)
+	}
+}
+
+// stopReading stops a sync of the user's account at a store, just
+// disconnected, and waits for it. It says whether that leaves nothing
+// signed in: the store may have been replacing the secret, in one that has
+// ended since the account went too.
+func (s *Syncer) stopReading(ctx context.Context, userID int64, service string) bool {
+	k := key(userID, service)
+	s.mu.Lock()
+	r := s.reading[k]
+	s.mu.Unlock()
+	if r != nil {
+		r.stop()
+		select {
+		case <-r.done:
+		case <-ctx.Done():
+			return false
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.loose[k]
+}
+
+// setLoose notes whether a sync's new secret for the user's account at a
+// store, gone meanwhile, may still work.
+func (s *Syncer) setLoose(userID int64, service string, loose bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.loose == nil {
+		s.loose = map[string]bool{}
+	}
+	s.loose[key(userID, service)] = loose
+}
+
+// hold keeps the user's account at a store from being connected and
+// disconnected at once, until release: itch.io gives the same token again,
+// so a new sign-in could be saved with one that's about to be revoked.
+func (s *Syncer) hold(ctx context.Context, userID int64, service string) (release func(), err error) {
+	k := key(userID, service)
+	s.mu.Lock()
+	if s.changing == nil {
+		s.changing = map[string]chan struct{}{}
+	}
+	held, ok := s.changing[k]
+	if !ok {
+		held = make(chan struct{}, 1)
+		s.changing[k] = held
+	}
+	s.mu.Unlock()
+	release = func() { <-held }
+	select {
+	case held <- struct{}{}: // free: ctx only limits the wait
+		return release, nil
+	default:
+	}
+	select {
+	case held <- struct{}{}:
+		return release, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func (s *Syncer) now() time.Time {
@@ -198,8 +292,7 @@ func (s *Syncer) Connect(ctx context.Context, userID int64, service, input strin
 	if a == nil {
 		return ErrService
 	}
-	c, err := a.Connect(ctx, input)
-	return s.connect(ctx, userID, service, c, err)
+	return s.connect(ctx, userID, service, func() (Credentials, error) { return a.Connect(ctx, input) })
 }
 
 // SignIn is the store's sign-in on its own site; nil: it has none.
@@ -214,12 +307,17 @@ func (s *Syncer) SignedIn(ctx context.Context, userID int64, service, code, veri
 	if a == nil {
 		return ErrService
 	}
-	c, err := a.SignedIn(ctx, code, verifier)
-	return s.connect(ctx, userID, service, c, err)
+	return s.connect(ctx, userID, service, func() (Credentials, error) { return a.SignedIn(ctx, code, verifier) })
 }
 
-// connect saves what connecting to a store gave.
-func (s *Syncer) connect(ctx context.Context, userID int64, service string, c Credentials, err error) error {
+// connect saves what signing in to a store gives.
+func (s *Syncer) connect(ctx context.Context, userID int64, service string, signIn func() (Credentials, error)) error {
+	release, err := s.hold(ctx, userID, service)
+	if err != nil {
+		return err
+	}
+	defer release()
+	c, err := signIn()
 	if err != nil {
 		return plain(err, ErrInput)
 	}
@@ -242,11 +340,64 @@ func (s *Syncer) SyncNow(ctx context.Context, userID int64, service string) erro
 	return s.Queue.EnqueueNow(ctx, Kind, key(userID, service), job{userID, service})
 }
 
+// endLimit is how long a store has to end a sign-in, after any sync's end:
+// Epic takes some four requests, two seconds apart.
+const endLimit = 25 * time.Second
+
 // Disconnect forgets the user's account at a store, or the games they
-// brought from it: none counts as owned there any more. One being read
-// meanwhile isn't saved.
-func (s *Syncer) Disconnect(ctx context.Context, userID int64, service string) error {
+// brought from it: none counts as owned there any more. A sync of it is
+// stopped, and saves nothing. The sign-in is then ended at the store, if it has
+// a way: ended is false if that didn't work, or not for the one a sync was
+// just replacing it with. Those replaced before aren't looked at.
+func (s *Syncer) Disconnect(ctx context.Context, userID int64, service string) (ended bool, err error) {
+	release, err := s.hold(ctx, userID, service)
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	secret, err := s.forget(ctx, userID, service)
+	if err != nil {
+		return false, err
+	}
+	// Seen through even if the user leaves: there's no trying again later.
+	limited, cancel := context.WithTimeout(context.WithoutCancel(ctx), endLimit)
+	defer cancel()
+	return s.endAll(limited, userID, service, secret), nil
+}
+
+// forget deletes the user's account at a store, and returns its secret. A
+// sync of it may go on, and end, before endAll.
+func (s *Syncer) forget(ctx context.Context, userID int64, service string) (secret string, err error) {
+	s.setLoose(userID, service, false) // before the account goes: from then on a sync may leave one
 	return s.Store.DisconnectStore(ctx, userID, service)
+}
+
+// endAll ends what an account just forgotten may have left at the store:
+// the sync of it, the secret that one was given, and its own.
+func (s *Syncer) endAll(ctx context.Context, userID int64, service, secret string) bool {
+	ended := s.stopReading(ctx, userID, service)
+	if secret != "" && !s.end(ctx, userID, service, secret) {
+		ended = false
+	}
+	return ended
+}
+
+// end tells the store that secret, which isn't kept, is over. It says
+// whether that worked, or the store has no way to be told. It can't for one
+// a restored backup left out, which the store may still take.
+func (s *Syncer) end(ctx context.Context, userID int64, service, secret string) bool {
+	a, ok := s.account(service).(Ender)
+	if !ok {
+		return true
+	}
+	if secret == db.NoSignIn {
+		return false
+	}
+	if err := a.End(ctx, secret); err != nil {
+		s.Log.Warn("ending the sign-in at a store", "service", service, "user", userID, "err", err)
+		return false
+	}
+	return true
 }
 
 // Import adds the games of a file the user brought, and says how many it
@@ -371,6 +522,11 @@ func (s *Syncer) sync(ctx context.Context, payload json.RawMessage) error {
 	if a == nil {
 		return jobs.Permanent(ErrService)
 	}
+	limited, cancel := context.WithTimeout(ctx, syncLimit)
+	defer cancel()
+	// Before the secret is asked for: whoever deletes it then finds the sync.
+	done := s.read(j.UserID, j.Service, cancel)
+	defer done()
 	secret, err := s.Store.StoreSecret(ctx, j.UserID, j.Service)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil
@@ -378,14 +534,20 @@ func (s *Syncer) sync(ctx context.Context, payload json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	limited, cancel := context.WithTimeout(ctx, syncLimit)
-	defer cancel()
 	renew := func(renewed string) error {
 		if renewed == "" {
 			return errors.New("renewed with no secret")
 		}
-		// Kept even as the server stops: the store has dropped the old one.
+		// Kept even as the server stops: the store may have dropped the old one.
 		err := s.Store.RenewStoreSecret(context.WithoutCancel(ctx), j.UserID, j.Service, secret, renewed)
+		if errors.Is(err, store.ErrNotFound) {
+			// Disconnected meanwhile, or signed in again: no one else has it.
+			ending, cancel := context.WithTimeout(context.WithoutCancel(ctx), endLimit)
+			defer cancel()
+			if !s.end(ending, j.UserID, j.Service, renewed) {
+				s.setLoose(j.UserID, j.Service, true)
+			}
+		}
 		if err == nil {
 			secret = renewed
 		}
@@ -431,7 +593,7 @@ func (s *Syncer) syncWishes(ctx context.Context, a Account, j job, secret func()
 		return len(list), s.Store.SaveStoreWishes(ctx, j.UserID, j.Service, secret(), list, s.now())
 	}()
 	switch {
-	case errors.Is(err, store.ErrNotFound): // the user changed it meanwhile
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, context.Canceled): // the user changed it meanwhile
 	case err != nil:
 		s.Log.Warn("store sync: wishlist not read", "service", j.Service, "user", j.UserID, "err", err)
 	default:
