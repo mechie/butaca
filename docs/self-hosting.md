@@ -125,7 +125,7 @@ It needs a second sidecar with Tailscale Funnel configured.
 Point the compose file's `image:` at the new version
 and run `docker compose up -d butaca`.
 If the new version changes the schema,
-Butaca takes a snapshot before migrating, `butaca-<time>-before-update sqlite3`.
+Butaca takes a snapshot before migrating, `butaca-<time>-before-update.sqlite3`.
 To roll back, go back to the previous image tag.
 If a migration ran, [restore](#restoring) that snapshot:
 a binary refuses to open a database migrated by a newer version.
