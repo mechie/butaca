@@ -2,17 +2,19 @@
 
 {{define "content"}}
 {{$e := .Data.Entry}}{{$d := .Data}}{{$here := printf "/entries/%s" (pid $e.ID)}}
-<p class="muted">{{if $e.Work.IsCustom}}{{t "rematch.about_custom"}}{{else}}{{t "rematch.about"}}{{end}}{{with $d.Source}} <a class="link-chip" href="{{.URL}}" target="_blank" rel="noreferrer">{{t "entry.on_source" (t (printf "provider.%s" .Provider))}}</a>{{end}}</p>
+{{if $e.Work.IsCustom}}<p class="muted">{{t "rematch.about_custom"}}</p>{{end}}
+{{with $d.Source}}<p><a class="link-chip" href="{{.URL}}" target="_blank" rel="noreferrer">{{t "entry.on_source" (t (printf "provider.%s" .Provider))}}</a></p>{{end}}
 
 {{with $d.Problem}}<p class="error" role="alert">{{t .}}</p>{{end}}
 
 {{if $d.Sources}}
 <section id="search">
-  <form method="get" action="{{$here}}/match#search" class="stack" data-swap="search-status search-results">
+  <form method="get" action="{{$here}}/match#search" class="stack add-search" data-swap="search-status search-results">
     {{template "source_choice" dict "Sources" $d.Sources "Picked" $d.Picked}}
-    <div class="inline-form">
+    <div class="search">
+      {{icon "search"}}
       <input type="search" name="q" value="{{$d.Query}}" aria-label="{{t "work.title"}}" autocomplete="off" enterkeyhint="search">
-      <button class="primary">{{t "action.search"}}</button>
+      <button class="go" aria-label="{{t "action.search"}}">{{icon "chevron"}}</button>
     </div>
   </form>
   <div id="search-status">
@@ -30,7 +32,9 @@
           {{template "pic" dict "Src" .Thumb "Type" .Type "Title" .Title}}
           <span class="row-main">
             <span class="title">{{.Title}}{{with .ReleaseDate}} <span class="muted">{{.Year}}</span>{{end}}</span>
-            <span class="meta">{{template "hint" .}}{{template "result_source" dict "Source" .Source}}</span>
+            {{if gt (len $d.Picked) 1}}<span class="meta">{{template "hint" .}}{{template "result_source" dict "Source" .Source}}</span>
+            {{else if or .Format .Episodes .Hint}}<span class="meta">{{template "about_result" .}}</span>{{end}}
+            {{with .Overview}}<span class="overview">{{.}}</span>{{end}}
           </span>
           {{if $current}}<span class="trail pill">{{t "rematch.current"}}</span>{{else if .EntryID}}<span class="trail pill good">{{t "add.in_library_pill"}}</span>{{end}}
         </summary>

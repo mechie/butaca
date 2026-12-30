@@ -23,7 +23,7 @@
       {{$season := ""}}{{with .Season}}{{$season = printf "%s · " (t "seasons.short" .)}}{{end}}
       {{- if .StartedWrong}}<span class="meta">{{$season}}{{t "pass.started_on" (date .Started)}}</span>{{$season = ""}}{{end}}
       {{- if .FinishedWrong}}<span class="meta">{{$season}}{{t "health.finished" (date .Finished)}}</span>{{end}}
-      <span class="meta">{{if .Future}}{{t "health.dates.future"}}{{else}}{{t "health.dates.before" (date .Release)}}{{end}}</span>
+      {{if not .Future}}<span class="meta">{{t "health.dates.before" (date .Release)}}</span>{{end}}
     </span>
     <div class="trail">
       <a class="button small" href="/passes/{{pid .PassID}}/edit" aria-describedby="{{$id}}">{{t "action.edit"}}</a>

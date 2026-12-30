@@ -51,7 +51,7 @@ func TestHealthDates(t *testing.T) {
 	for _, m := range regexp.MustCompile(`<span class="meta">(.*?)</span>`).FindAllStringSubmatch(page, -1) {
 		lines = append(lines, m[1])
 	}
-	want := []string{"Finished 4 Mar 2998", "in the future", "S2 · Started 6 May 2013", "Finished 8 Jul 2014", "before it came out (2015)"}
+	want := []string{"Finished 4 Mar 2998", "S2 · Started 6 May 2013", "Finished 8 Jul 2014", "before it came out (2015)"}
 	if !slices.Equal(lines, want) {
 		t.Errorf("the rows say %q, want %q", lines, want)
 	}
@@ -123,7 +123,7 @@ func TestHealth(t *testing.T) {
 		// Twice: fixed on the later one's match, both being TMDB's, or on
 		// the one entered by hand.
 		`href="/entries/`+c.id(again)+`/match"`, "TMDB, 2024", `href="/entries/`+c.id(ferryHand)+`/match"`,
-		"Entered by hand</span>", `<a href="/entries/`+c.id(ferry)+`">also TMDB, 2019`,
+		"Entered by hand</span>", `<a href="/entries/`+c.id(ferry)+`">Also: TMDB, 2019`,
 		// Coverless custom works: the edit form, which takes a cover.
 		`href="/entries/`+c.id(books[0])+`/edit" aria-describedby="health-covers-`+c.id(books[0])+`">Add cover`,
 		`id="health-covers-`+c.id(books[0])+`" href="/entries/`+c.id(books[0])+`"`,

@@ -194,9 +194,12 @@ func TestShareRecognized(t *testing.T) {
 			t.Errorf("%v: %d", f, w.Code)
 		}
 	}
-	if w := alexC.req(http.MethodPost, "/share", form("source", "tmdb", "type", "movie", "id", "999")); w.Code != http.StatusBadGateway {
+	w := alexC.req(http.MethodPost, "/share", form("source", "tmdb", "type", "movie", "id", "999"))
+	if w.Code != http.StatusBadGateway {
 		t.Errorf("missing work: %d", w.Code)
 	}
+	contains(t, "missing work", w.Body.String(), `<a href="/add?type=movie">`)
+	contains(t, "adding it by hand", alexC.get("/add?type=movie"), `id="by-hand"`)
 }
 
 func TestShareUnrecognized(t *testing.T) {

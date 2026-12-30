@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -100,7 +101,7 @@ func TestRematch(t *testing.T) {
 	// in the catalog (no one's entry now): no Undo, it's gone into it.
 	own := alex.post("/add", form("type", "movie", "title", "northbound", "then", "none"))
 	contains(t, "custom work's menu", alex.get(own), `href="`+own+`/match"`)
-	contains(t, "custom work's match", alex.get(own+"/match?q=northbound&src=tmdb"), "Entered by hand?", `name="work" value="101"`)
+	contains(t, "custom work's match", alex.get(own+"/match?q=northbound&src=tmdb"), "Takes the title, date and details", `name="work" value="101"`)
 	w = alex.req(http.MethodPost, own+"/match", form("source", "tmdb", "work", "101"))
 	if loc := w.Header().Get("Location"); w.Code != http.StatusSeeOther || loc != own {
 		t.Fatalf("custom rematch: %d %s", w.Code, loc)
@@ -225,6 +226,41 @@ func TestRematchSearchesAsItOpens(t *testing.T) {
 		contains(t, "no source", page, `name="link"`)
 		lacks(t, "no source", page, `name="q"`)
 	})
+}
+
+// A result's row says what tells it from one of the same name, and where
+// it's from only when that differs from row to row.
+func TestRematchRows(t *testing.T) {
+	t.Parallel()
+	comics := func(id string, cands ...provider.Candidate) *listSource {
+		for i := range cands {
+			cands[i].Source, cands[i].Type = id, "comic"
+		}
+		return &listSource{id: id, types: []string{"comic"}, cands: cands}
+	}
+	c := newApp(t, dbtest.Migrated(t), withSources(
+		comics("comicvine", provider.Candidate{ID: "1", Title: "Iron Garden", Hint: "Harbor Press", Overview: "A walled garden rusts."}),
+		comics("anilist", provider.Candidate{ID: "2", Title: "Iron Garden", Format: "MANGA", Episodes: 12, Hint: "A. Writer"})))
+	c.lang = "en"
+	match := c.post("/add", form("type", "comic", "title", "Iron Garden", "then", "none")) + "/match"
+	rows := func(query string) string {
+		t.Helper()
+		var out []string
+		for _, m := range regexp.MustCompile(`(?s)<summary class="row">.*?</summary>`).FindAllString(c.get(match+query), -1) {
+			_, main, _ := strings.Cut(m, `<span class="row-main">`)
+			out = append(out, strings.Join(strings.Fields(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(main, " ")), " "))
+		}
+		return strings.Join(out, "|")
+	}
+	for query, want := range map[string]string{
+		"":                                  "Iron Garden Harbor Press A walled garden rusts.",
+		"?q=iron&src=anilist":               "Iron Garden MANGA · 12 episodes · A. Writer",
+		"?q=iron&src=comicvine&src=anilist": "Iron Garden Harbor Press · ComicVine A walled garden rusts.|Iron Garden MANGA · 12 episodes · A. Writer · AniList",
+	} {
+		if got := rows(query); got != want {
+			t.Errorf("rows of %q say %q, want %q", query, got, want)
+		}
+	}
 }
 
 // What never goes to a provider isn't in the search Fix match opens with,
