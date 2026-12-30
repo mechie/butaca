@@ -547,7 +547,7 @@ Imported custom works are matched afterwards (`internal/match`).
   same provider, so an identical title is accepted unless another work
   shares it (a remake), and a subtitle match needs the year or author. A
   match marked `uncertain` (a hedged import line, a title or other title
-  an email was taken out of, or a podcast named for its feed's host)
+  an email or URL was taken out of, or a podcast named for its feed's host)
   always goes to review. Provider titles are trimmed as they come in; a
   work without one is never stored, and a season without one is named
   by its number, as TMDB names them ("Season 2").
@@ -573,7 +573,9 @@ Providers hold duplicates and namesakes. Fix match moves the entry onto
 another work.
 - **It opens with the title searched**, at the source the match came from
   only, and waits a second for it at most: a slower one's results come in
-  once the page is there.
+  once the page is there. What "AntennaPod import" keeps from providers
+  isn't sent, nor put in the search box: an email or URL in the title is
+  left out, and a podcast named for its feed's host isn't searched for.
 - **Only the user's entry moves.** Provider works are shared, so the old
   one stays as it is, and nothing is merged into it: it was a different
   record.
@@ -630,7 +632,8 @@ listened (`docs/research/antennapod.md` has the format).
   token in no fixed place, and a short token looks like a public feed's
   ID, so no check of a URL can tell them apart. Matching searches by
   title and compares feed URLs locally; the cost is that a renamed or
-  generic podcast goes to review.
+  generic podcast goes to review. A URL in a title is taken out of what's
+  searched too, and so is the feed's own address without its "https://".
 - **Emails in titles aren't sent or stored**: some private feeds put the
   subscriber's address there.
 

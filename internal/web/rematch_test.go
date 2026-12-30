@@ -2,17 +2,20 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/mechie/butaca/internal/antennapod"
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider"
@@ -222,4 +225,70 @@ func TestRematchSearchesAsItOpens(t *testing.T) {
 		contains(t, "no source", page, `name="link"`)
 		lacks(t, "no source", page, `name="q"`)
 	})
+}
+
+// What never goes to a provider isn't in the search Fix match opens with,
+// nor in its box, where one press would send it: an email or web address
+// in the title, and a podcast's feed's host.
+func TestRematchLeavesOutPrivate(t *testing.T) {
+	t.Parallel()
+	src := &queriedSource{listSource: listSource{id: "podcastindex", types: []string{"podcast"}}}
+	d := dbtest.Migrated(t)
+	c := newApp(t, d, withSources(src))
+	c.lang = "en"
+	u, err := (&store.Shared{DB: d}).EnsureUser(t.Context(), alex, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := &store.Store{DB: d}
+	// The one feed with no title of its own is named for its host.
+	listened := time.Date(2025, 3, 4, 5, 0, 0, 0, time.UTC)
+	plan := antennapod.Assemble([]antennapod.Feed{{URL: "https://private.example.com/rss?auth=1", State: antennapod.Subscribed,
+		Episodes: 2, Played: 1, Listens: []time.Time{listened}, Newest: listened}}, time.UTC)
+	if rep, err := st.ImportAntennaPod(t.Context(), u.ID, plan, false); err != nil || rep.NewEntries != 1 {
+		t.Fatalf("import: %+v, %v", rep, err)
+	}
+	var feed int64
+	if err := d.QueryRowContext(t.Context(), `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id
+		WHERE w.title = 'private.example.com'`).Scan(&feed); err != nil {
+		t.Fatal(err)
+	}
+	byHand := func(title string) string {
+		return c.post("/add", form("type", "podcast", "title", title, "then", "none"))
+	}
+	for _, tc := range []struct{ entry, search string }{
+		{"/entries/" + c.id(feed), ""},
+		{byHand("Harbor Talk (private feed for someone@example.com)"), "Harbor Talk"},
+		{byHand("Low Tide https://example.com/rss/a-token"), "Low Tide"},
+		{byHand("https://example.com/rss/another-token"), ""},
+	} {
+		var want []string
+		if tc.search != "" {
+			want = []string{tc.search}
+		}
+		src.queries = nil
+		page := c.get(tc.entry + "/match")
+		if !slices.Equal(src.queries, want) {
+			t.Errorf("opening %s searched %q, want %q", tc.entry, src.queries, want)
+		}
+		contains(t, "its search box", page, `name="q" value="`+tc.search+`"`)
+		src.queries = nil
+		if w := c.req(http.MethodPost, tc.entry+"/match", form("link", "https://example.com/show")); w.Code != http.StatusUnprocessableEntity {
+			t.Errorf("a link that isn't one: %d", w.Code)
+		}
+		if !slices.Equal(src.queries, want) {
+			t.Errorf("a refused link at %s searched %q, want %q", tc.entry, src.queries, want)
+		}
+	}
+}
+
+// queriedSource keeps what it was asked for.
+type queriedSource struct {
+	listSource
+	queries []string
+}
+
+func (q *queriedSource) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
+	q.queries = append(q.queries, query)
+	return q.listSource.Search(ctx, typ, query)
 }

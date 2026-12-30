@@ -485,6 +485,16 @@ func normTitle(s string) string {
 	return strings.Join(strings.Fields(strings.ToLower(norm.NFC.String(s))), " ")
 }
 
+// EntryFeedURL is the feed the AntennaPod import made the entry's work
+// from, "" for any other.
+func (s *Store) EntryFeedURL(ctx context.Context, userID, id int64) (string, error) {
+	var feed string
+	err := s.q(ctx).QueryRowContext(ctx, `SELECT coalesce(w.metadata ->> '$.antennapod.feed_url', '')
+		FROM library_entries e JOIN works w ON w.id = e.work_id
+		WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL`, id, userID).Scan(&feed)
+	return feed, notFound(err)
+}
+
 // SameFeed reports whether two URLs name the same feed (normFeedURL).
 func SameFeed(a, b string) bool {
 	n := normFeedURL(a)

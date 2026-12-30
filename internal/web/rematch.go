@@ -42,12 +42,19 @@ func (s *server) renderRematch(w http.ResponseWriter, r *http.Request, code int,
 	}
 	typ := e.Work.Type
 	q := r.URL.Query()
+	feed, err := s.store.EntryFeedURL(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// The title, but for what never goes to a provider (decision
+	// "AntennaPod import"); "" if that's all of it.
+	title := match.SearchTitle(store.Match{Title: e.Work.Title, Hints: store.ImportHints{FeedURL: feed}})
 	query, picked, wait := strings.TrimSpace(q.Get("q")), q["src"], searchFirstWait
 	if !q.Has("q") && len(sources) > 0 && code != http.StatusBadGateway {
-		// Just opened: the title is searched as it is, where the match
-		// came from. Not when fetching the pick failed: a provider that's
+		// Just opened: the title is searched, where the match came from. Not when fetching the pick failed: a provider that's
 		// down isn't asked again at once.
-		query, wait = e.Work.Title, searchOpenWait
+		query, wait = title, searchOpenWait
 		if len(picked) == 0 {
 			picked = []string{s.matchedSource(e.Work, sources)}
 		}
@@ -57,7 +64,7 @@ func (s *server) renderRematch(w http.ResponseWriter, r *http.Request, code int,
 		data.Source = &l
 	}
 	if query == "" {
-		data.Query = e.Work.Title
+		data.Query = title
 	}
 	data.Sources = sources
 	if query != "" && len(sources) > 0 {

@@ -744,3 +744,81 @@ func TestFeedHost(t *testing.T) {
 		}
 	}
 }
+
+// A title holding a feed's address isn't searched with it, and what it
+// finds is for the user to check.
+func TestAddressNotSearched(t *testing.T) {
+	t.Parallel()
+	s, ctx := newSetup(t), t.Context()
+	pi := &fake{id: "podcastindex", types: []string{"podcast"}, works: []provider.Work{work("podcastindex", "1", "podcast", "Harbor Talk", "2020", "")}}
+	s.m.Sources = []provider.Source{everything{pi}}
+	const feed = "https://private.example.com/rss/a-token"
+	for key, in := range map[string]struct{ title, alt string }{
+		"podcast:url":   {feed, ""},
+		"podcast:named": {"Harbor Talk " + feed, ""},
+		"podcast:alt":   {"Night Harbor", "Harbor Nights private.example.com/rss/a-token"},
+	} {
+		hints := store.ImportHints{Key: key, FeedURL: feed}
+		if in.alt != "" {
+			hints.AltTitles = []string{in.alt}
+		}
+		if _, err := storetest.Add(ctx, s.store, s.user, storetest.ImportedWork{
+			NewEntry: store.NewEntry{Type: "podcast", Title: in.title}, Hints: hints}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.m.QueueAll(ctx, s.user); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	slices.Sort(pi.searches)
+	if want := []string{"Harbor Nights", "Harbor Talk", "Night Harbor"}; !slices.Equal(pi.searches, want) {
+		t.Errorf("searched for %q, want %q", pi.searches, want)
+	}
+	for key, mt := range s.byTitle(t) {
+		if mt.Status != store.MatchReview {
+			t.Errorf("%s: %s, want it in review", key, mt.Status)
+		}
+	}
+}
+
+// SearchTitle leaves out of a title what never goes to a provider.
+func TestSearchTitle(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ title, feed, want string }{
+		{"Harbor Talk", "https://private.example.com/rss", "Harbor Talk"},
+		{"Harbor Talk (private feed for someone@example.com)", "", "Harbor Talk"},
+		{"someone@example.com", "", ""},
+		{"private.example.com", "https://private.example.com/rss?auth=1", ""},
+		{"https://private.example.com/rss/a-token", "", ""},
+		{"https://someone:secret@example.com/rss", "", ""},
+		{"Harbor Talk https://private.example.com/rss/a-token", "https://private.example.com/rss/a-token", "Harbor Talk"},
+		{"private.example.com (https://private.example.com/rss)", "https://private.example.com/rss", ""},
+		{"private.example.com - https://private.example.com/rss", "https://private.example.com/rss", ""},
+		{"private.example.com/rss/a-token", "https://private.example.com/rss/a-token", ""},
+		{"Harbor Talk (WWW.Private.example.com?auth=1)", "https://private.example.com/?auth=1", "Harbor Talk"},
+		{"Harbor Talk feed:private.example.com:8443/rss", "https://private.example.com:8443/rss", "Harbor Talk"},
+		{"Harbor Talk (2020) [feed: https://example.com/a b]", "", "Harbor Talk (2020)"},
+		{"港の話https://example.com/rss", "", "港の話"},
+		{"https://example.com/rss Harbor Talk someone@example.com", "", "Harbor Talk"},
+		{"Harbor Talk (feed: private.example.com/rss/a-token)", "https://private.example.com/rss/a-token", "Harbor Talk"},
+		{"Harbor Talk (private feed for a@example.com: private.example.com./rss)", "https://private.example.com/rss", "Harbor Talk"},
+		{"Harbor (Talk (https://example.com/rss))", "", "Harbor (Talk)"},
+		{"https://example.com/rss - Harbor Talk", "", "Harbor Talk"},
+		{"Harbor feeds.example.com./rss Talk", "https://feeds.example.com/rss", "Harbor Talk"},
+		{"Harbor Talk feeds.example.com:443/rss", "https://feeds.example.com/rss", "Harbor Talk"},
+		{"港の話 (フィードfeeds.example.com/rss)", "https://feeds.example.com/rss", "港の話"},
+		{"Night 港の話feeds.example.com/rss", "https://feeds.example.com/rss", "Night"},
+		{"Harbor Talk über.example/rss", "https://über.example/rss", "Harbor Talk"},
+		{"Harbor Talk (l'über.example?auth=1)", "https://über.example/?auth=1", "Harbor Talk"},
+		// Nothing to leave out: as it is, a show named for its site too.
+		{"Example.com Talk - ", "https://example.com/rss", "Example.com Talk - "},
+		{"Either/Or: A Life?", "https://example.com/rss", "Either/Or: A Life?"},
+		{"Who Owns Example.com? A Story", "https://example.com/rss", "Who Owns Example.com? A Story"},
+		{"Bananas/Pears", "http://nas/rss", "Bananas/Pears"},
+	} {
+		if got := SearchTitle(store.Match{Title: tc.title, Hints: store.ImportHints{FeedURL: tc.feed}}); got != tc.want {
+			t.Errorf("SearchTitle(%q, feed %q) = %q, want %q", tc.title, tc.feed, got, tc.want)
+		}
+	}
+}

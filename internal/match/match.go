@@ -15,10 +15,12 @@ import (
 	"log/slog"
 	"net"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/provider"
@@ -216,12 +218,13 @@ func titled(found []provider.Candidate) []provider.Candidate {
 	return slices.DeleteFunc(found, func(c provider.Candidate) bool { return strings.TrimSpace(c.Title) == "" })
 }
 
-// searchable returns the titles to search a match by, with any email
-// address taken out of them and of the match. A title that held one goes
-// to review, since all that's left may not name the work; so does a
-// podcast named for its feed's host, which isn't searched for at all.
+// searchable returns the titles to search a match by, with what never
+// goes to a provider taken out of them and of the match (scrub). A title
+// that held some goes to review, since all that's left may not name the
+// work; so does a podcast named for its feed's host, which isn't searched
+// for at all.
 func searchable(mt *store.Match) []string {
-	title, scrubbed := provider.ScrubEmail(mt.Title)
+	title, scrubbed := scrub(mt.Title, mt.Hints.FeedURL)
 	mt.Title = title
 	mt.Hints.Uncertain = mt.Hints.Uncertain || scrubbed
 	if feedHost(*mt) {
@@ -233,7 +236,7 @@ func searchable(mt *store.Match) []string {
 		queries = append(queries, title)
 	}
 	if len(mt.Hints.AltTitles) > 0 {
-		alt, scrubbed := provider.ScrubEmail(mt.Hints.AltTitles[0])
+		alt, scrubbed := scrub(mt.Hints.AltTitles[0], mt.Hints.FeedURL)
 		mt.Hints.Uncertain = mt.Hints.Uncertain || scrubbed
 		if strings.TrimSpace(alt) != "" {
 			queries = append(queries, alt)
@@ -242,37 +245,85 @@ func searchable(mt *store.Match) []string {
 	return queries
 }
 
-// SearchTitle is what to offer to search a match by: its title, with
-// no email address in it, and none when the title is its feed's host
-// (an AntennaPod feed with no title of its own), since feed URLs are
-// never sent to a provider.
+// SearchTitle is what to search a match by, or offer to: its title less
+// what never goes to a provider (scrub), and none when the title is its
+// feed's host (an AntennaPod feed with no title of its own).
 func SearchTitle(mt store.Match) string {
-	title, _ := provider.ScrubEmail(mt.Title)
-	mt.Title = title
+	mt.Title, _ = scrub(mt.Title, mt.Hints.FeedURL)
 	if feedHost(mt) {
 		return ""
 	}
-	return title
+	return mt.Title
+}
+
+var (
+	bracketedURL = regexp.MustCompile(bracketed(inBrackets + `://`))
+	bareURL      = regexp.MustCompile(`[\w+.-]*://\S*`)
+)
+
+// inBrackets is a pattern for text with no bracket in it.
+const inBrackets = `[^()\[\]{}<>]*`
+
+// bracketed is a pattern for text in brackets, them included, that starts
+// with the pattern start.
+func bracketed(start string) string {
+	return `\s*[(\[{<]` + start + inBrackets + `[)\]}>]`
+}
+
+// feedAddress matches the feed's address at host h in a title, with or
+// without a scheme, and the rest of its word or brackets. It needs a path
+// or a query: the host alone can be the show's name.
+func feedAddress(h string) *regexp.Regexp {
+	address := regexp.QuoteMeta(h) + `\.?(?::\d+)?(?:/|\?[\pL\pN_])`
+	// What's before it in the word or brackets doesn't end in a letter or
+	// digit, or it's another host, but for the letters of scripts with no
+	// capitals, as some are written without spaces. \b knows only A to Z.
+	return regexp.MustCompile(`(?i)` + bracketed(`(?:`+inBrackets+`[^\p{Lu}\p{Ll}\pN()\[\]{}<>])?`+address) +
+		`|(?:^|\s)(?:\S*[^\p{Lu}\p{Ll}\pN\s])?` + address + `\S*`)
+}
+
+// scrub takes out of a title bound for a provider the email addresses and
+// the URLs in it, and its feed's address without the "https://" too, as
+// each can be a private feed's. It reports whether there were any.
+func scrub(title, feedURL string) (string, bool) {
+	out := bareURL.ReplaceAllString(bracketedURL.ReplaceAllString(title, ""), "")
+	for _, h := range hosts(feedURL) {
+		out = feedAddress(h).ReplaceAllString(out, "")
+	}
+	if out != title {
+		// What set the address apart from the title goes with it.
+		out = strings.TrimRight(strings.TrimFunc(out, func(r rune) bool {
+			return unicode.IsSpace(r) || strings.ContainsRune("-–—:|·,", r)
+		}), " -–—:|·,([{<")
+	}
+	out, email := provider.ScrubEmail(out)
+	return out, email || out != title
 }
 
 // feedHost reports whether the match's title is its feed URL's host,
 // with or without its port, "www." or a trailing dot (an edited title
 // can drop them).
 func feedHost(mt store.Match) bool {
-	u, err := url.Parse(mt.Hints.FeedURL)
+	return slices.Contains(hosts(mt.Hints.FeedURL), bareHost(mt.Title))
+}
+
+// hosts are the feed URL's host with its port and without, as bareHost
+// has them; none for a feed that isn't on the web.
+func hosts(feedURL string) []string {
+	u, err := url.Parse(feedURL)
 	if err != nil || u.Hostname() == "" {
-		return false
+		return nil
 	}
-	var bare func(string) string
-	bare = func(h string) string {
-		h = strings.ToLower(strings.TrimSpace(h))
-		if host, port, err := net.SplitHostPort(h); err == nil {
-			return net.JoinHostPort(bare(host), port)
-		}
-		return strings.TrimPrefix(strings.TrimSuffix(h, "."), "www.")
+	return []string{bareHost(u.Host), bareHost(u.Hostname())}
+}
+
+// bareHost is a host in lower case, less "www." and a trailing dot.
+func bareHost(h string) string {
+	h = strings.ToLower(strings.TrimSpace(h))
+	if host, port, err := net.SplitHostPort(h); err == nil {
+		return net.JoinHostPort(bareHost(host), port)
 	}
-	title := bare(mt.Title)
-	return title == bare(u.Host) || title == bare(u.Hostname())
+	return strings.TrimPrefix(strings.TrimSuffix(h, "."), "www.")
 }
 
 // sameFeed reports whether a search result is the feed itself, which

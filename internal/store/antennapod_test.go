@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -368,6 +369,31 @@ func TestImportAntennaPodLogin(t *testing.T) {
 	if err := s.DB.QueryRowContext(ctx, `SELECT display_name FROM users WHERE auth_subject = 'sam@example.com'`).Scan(&name); err != nil ||
 		name != "sam" || rep.NewEntries != 1 {
 		t.Errorf("new login: %q %v %+v", name, err, rep)
+	}
+}
+
+// EntryFeedURL finds the feed an import made an entry from, for its user
+// alone.
+func TestEntryFeedURL(t *testing.T) {
+	t.Parallel()
+	s, ctx := newStore(t), t.Context()
+	u, other := user(t, s, "feeds@example.com"), user(t, s, "other-feeds@example.com")
+	const feed = "https://feeds.example.com/harbor"
+	first := time.Date(2025, 3, 4, 5, 0, 0, 0, time.UTC)
+	plan := antennapod.Assemble([]antennapod.Feed{{URL: feed, Title: "Harbor Talk", Episodes: 2, Played: 1,
+		Listens: []time.Time{first}, Newest: first}}, time.UTC)
+	must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, plan, false))
+	var id int64
+	check(t, s.DB.QueryRowContext(ctx, `SELECT id FROM library_entries WHERE user_id = ?`, u).Scan(&id))
+	if got, err := s.EntryFeedURL(ctx, u, id); got != feed || err != nil {
+		t.Errorf("the podcast's feed: %q, %v", got, err)
+	}
+	if got, err := s.EntryFeedURL(ctx, other, id); got != "" || !errors.Is(err, ErrNotFound) {
+		t.Errorf("another user's podcast: %q, %v", got, err)
+	}
+	book := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: "Harbor Tales"}))
+	if got, err := s.EntryFeedURL(ctx, u, book); got != "" || err != nil {
+		t.Errorf("a book's feed: %q, %v", got, err)
 	}
 }
 
