@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/provider"
+	_ "github.com/mechie/butaca/internal/provider/providertest" // a test's server closing breaks no other's request
 )
 
 // Invented IDs: a public-looking SteamID64 and one whose profile is

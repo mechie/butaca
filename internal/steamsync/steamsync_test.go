@@ -1,16 +1,23 @@
 package steamsync
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net/http"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/mechie/butaca/internal/covers"
+	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/jobs"
+	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/igdb"
 	"github.com/mechie/butaca/internal/provider/steam"
 	"github.com/mechie/butaca/internal/store"
@@ -184,6 +191,119 @@ func TestSyncAccountChanged(t *testing.T) {
 	runAll(t, r)
 	if g, err := s.Store.SteamGame(ctx, u, 10); err != nil || g.Minutes != 90 {
 		t.Errorf("the second account's game %+v, %v", g, err)
+	}
+}
+
+// Everyone with a Steam ID is synced, a few seconds apart.
+func TestScheduleEveryone(t *testing.T) {
+	t.Parallel()
+	s, _, _, _, u := setup(t)
+	ctx := t.Context()
+	other, err := s.Shared.EnsureUser(ctx, "robin@example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	s.Now = func() time.Time { return now }
+	if err := errors.Join(s.Store.SetSteamID(ctx, u, "76561190000000001"), s.Store.SetSteamID(ctx, other.ID, "76561190000000002"), s.Schedule(ctx)); err != nil {
+		t.Fatal(err)
+	}
+	for k, want := range map[string]time.Time{key(u): now, key(other.ID): now.Add(5 * time.Second)} {
+		var at string
+		if err := s.Store.DB.QueryRowContext(ctx, `SELECT run_after FROM jobs WHERE kind = ? AND key = ?`, Kind, k).Scan(&at); err != nil || at != db.Time(want) {
+			t.Errorf("%s runs at %q, %v, want %s", k, at, err, want)
+		}
+	}
+}
+
+// Without a Steam ID nothing is read, and one cleared while Steam lists
+// the games leaves nothing saved. Neither is a failure.
+func TestSyncAccountCleared(t *testing.T) {
+	t.Parallel()
+	for when, asked := range map[string]int{"while it waits": 0, "while Steam answers": 1} {
+		s, fs, fi, r, u := setup(t)
+		ctx := t.Context()
+		clear := func() {
+			if err := s.Store.SetSteamID(ctx, u, ""); err != nil {
+				t.Error(err)
+			}
+		}
+		if err := errors.Join(s.Store.SetSteamID(ctx, u, "76561190000000001"), s.SyncNow(ctx, u)); err != nil {
+			t.Fatal(err)
+		}
+		if asked == 0 {
+			clear()
+		} else {
+			fs.meanwhile = clear
+		}
+		runAll(t, r)
+		if fs.calls != asked || len(fi.asked) != 0 {
+			t.Errorf("%s: Steam asked %d times, want %d; IGDB asked %v", when, fs.calls, asked, fi.asked)
+		}
+		if _, err := s.Store.SteamGame(ctx, u, 10); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("%s: saved a game: %v", when, err)
+		}
+		if st, err := s.Status(ctx, u); err != nil || st.Pending || st.Problem != "" {
+			t.Errorf("%s: status %+v, %v", when, st, err)
+		}
+	}
+	// Nor is a user who's gone.
+	s, fs, _, _, _ := setup(t)
+	if err := s.sync(t.Context(), []byte(`{"user_id":99}`)); err != nil || fs.calls != 0 {
+		t.Errorf("no such user: %v, Steam asked %d times", err, fs.calls)
+	}
+}
+
+// A refused key or ID isn't tried again by itself; what may pass is.
+func TestSyncRefused(t *testing.T) {
+	t.Parallel()
+	s, fs, _, r, u := setup(t)
+	ctx := t.Context()
+	if err := s.Store.SetSteamID(ctx, u, "76561190000000001"); err != nil {
+		t.Fatal(err)
+	}
+	for status, again := range map[int]bool{
+		http.StatusUnauthorized: false, http.StatusForbidden: false, http.StatusBadRequest: true, http.StatusBadGateway: true,
+	} {
+		fs.err = fmt.Errorf("listing games: %w", &provider.StatusError{Provider: "steam", Status: status})
+		if err := s.SyncNow(ctx, u); err != nil {
+			t.Fatal(err)
+		}
+		runAll(t, r)
+		if st, err := s.Status(ctx, u); err != nil || st.Pending != again || st.Problem != "steam.sync_failed" {
+			t.Errorf("HTTP %d: %+v, %v, want it tried again: %v", status, st, err, again)
+		}
+	}
+}
+
+// Each part of a sync that fails is logged, by itself, and the rest goes on.
+func TestSyncLogs(t *testing.T) {
+	t.Parallel()
+	down := errors.New("down")
+	for problem, fail := range map[string]func(*fakeSteam, *fakeIGDB){
+		"":                               func(*fakeSteam, *fakeIGDB) {},
+		"steam sync: IGDB lookup failed": func(_ *fakeSteam, fi *fakeIGDB) { fi.err = down },
+		"steam sync: covers from Steam's store failed": func(fs *fakeSteam, _ *fakeIGDB) { fs.itemsErr = down },
+		"steam sync: counting achievements failed":     func(fs *fakeSteam, _ *fakeIGDB) { fs.progressErr = down },
+		"steam sync: reading the wishlist failed":      func(fs *fakeSteam, _ *fakeIGDB) { fs.wishErr = down },
+	} {
+		s, fs, fi, _, u := setup(t)
+		ctx := t.Context()
+		var log bytes.Buffer
+		s.Log = slog.New(slog.NewTextHandler(&log, nil))
+		if err := errors.Join(s.Store.SetSteamID(ctx, u, "76561190000000001"), s.Store.SetSteamWishlist(ctx, u, true)); err != nil {
+			t.Fatal(err)
+		}
+		fail(fs, fi)
+		if err := s.sync(ctx, []byte(`{"user_id":1}`)); err != nil {
+			t.Errorf("%s: %v", problem, err)
+		}
+		lines := strings.Split(strings.TrimSpace(log.String()), "\n")
+		last := lines[len(lines)-1]
+		if !strings.Contains(last, `level=INFO msg="steam sync" user=1 games=2 `) || (problem == "") != (len(lines) == 1) ||
+			problem != "" && (len(lines) != 2 || !strings.Contains(lines[0], "level=WARN msg="+strconv.Quote(problem)) || !strings.Contains(lines[0], "down")) {
+			t.Errorf("failing %q, logged:\n%s", problem, log.String())
+		}
 	}
 }
 

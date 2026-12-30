@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -363,16 +364,29 @@ func TestToastStays(t *testing.T) {
 // A cover that's downloaded fades in; one the browser kept doesn't.
 func TestCoversFadeIn(t *testing.T) {
 	s := start(t, seeded)
+	// Held until the page's scripts have run: a cover there before them just
+	// appears, as one kept does.
+	release := s.hold(func(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, "/covers/") })
 	s.open("/library")
-	s.eventually("the covers", func(context.Context) bool {
-		return s.count("img.came") > 0 && len(s.numbers(`[...document.images].filter(i => i.getBoundingClientRect().top < innerHeight && !i.complete).map(() => 1)`)) == 0
-	})
+	if s.count("img.coming") == 0 || s.count("img.came") != 0 {
+		t.Fatal("no cover on its way")
+	}
+	release()
+	allIn := func(context.Context) bool {
+		return len(s.numbers(`[...document.querySelectorAll("img.coming")].map(i => i.getBoundingClientRect().top).filter(top => top < innerHeight)`)) == 0
+	}
+	s.eventually("the covers on the screen", allIn)
+	kept := s.attrs("img.came", "src")
+	if len(kept) == 0 {
+		t.Fatal("no cover faded in")
+	}
 	s.open("/library")
-	s.eventually("the covers again", func(context.Context) bool {
-		return len(s.numbers(`[...document.images].filter(i => i.getBoundingClientRect().top < innerHeight && !i.complete).map(() => 1)`)) == 0
-	})
-	if n := s.count("img.came"); n != 0 {
-		t.Errorf("%d kept covers faded in", n)
+	s.eventually("the covers on the screen again", allIn)
+	// Those further down may be downloaded only now, and fade in.
+	for _, src := range s.attrs("img.came", "src") {
+		if slices.Contains(kept, src) {
+			t.Errorf("%s, a kept cover, faded in", src)
+		}
 	}
 }
 

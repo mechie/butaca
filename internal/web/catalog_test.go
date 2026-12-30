@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/mechie/butaca/internal/db/dbtest"
@@ -336,35 +337,33 @@ func (l *slowSource) Search(ctx context.Context, typ, query string) ([]provider.
 
 func TestSlowProviderDoesNotHoldUpOthers(t *testing.T) {
 	t.Parallel()
-	const grace = 100 * time.Millisecond
-	d := dbtest.Migrated(t)
-	fast := &listSource{id: "tmdb", types: []string{"movie"}, cands: []provider.Candidate{
-		{Source: "tmdb", ID: "101", Type: "movie", Title: "Northbound"}}}
-	slow := &slowSource{release: make(chan struct{}), listSource: listSource{id: "anilist", types: []string{"movie"}, cands: []provider.Candidate{
-		{Source: "anilist", ID: "9001", Type: "movie", Title: "Northbound: The Movie"}}}}
-	c := newApp(t, d, withSources(fast, slow), func(c *Config) { c.SearchGrace = grace })
-	// One language: each is its own search, and get would fetch both.
-	c.lang = "en"
+	synctest.Test(t, func(t *testing.T) {
+		fast := &listSource{id: "tmdb", types: []string{"movie"}, cands: []provider.Candidate{
+			{Source: "tmdb", ID: "101", Type: "movie", Title: "Northbound"}}}
+		slow := &slowSource{release: make(chan struct{}), listSource: listSource{id: "anilist", types: []string{"movie"}, cands: []provider.Candidate{
+			{Source: "anilist", ID: "9001", Type: "movie", Title: "Northbound: The Movie"}}}}
+		c := newApp(t, dbtest.Migrated(t), withSources(fast, slow))
+		// One language: each is its own search, and get would fetch both.
+		c.lang = "en"
 
-	page := "/add?type=movie&q=north&src=tmdb&src=anilist"
-	began := time.Now()
-	body := c.get(page)
-	if took := time.Since(began); took > grace+2*time.Second {
-		t.Errorf("waited %s for the slow provider", took)
-	}
-	contains(t, "while it searches", body, "Northbound", "AniList is still searching", `data-poll="search-status search-results"`, "Check again", "src=anilist")
-	lacks(t, "while it searches", body, "The Movie", "couldn&#39;t be searched")
+		page := "/add?type=movie&q=north&src=tmdb&src=anilist"
+		began := time.Now()
+		body := c.get(page)
+		if took := time.Since(began); took != searchGrace {
+			t.Errorf("waited %s for the slow provider", took)
+		}
+		contains(t, "while it searches", body, "Northbound", "AniList is still searching", `data-poll="search-status search-results"`, "Check again", "src=anilist")
+		lacks(t, "while it searches", body, "The Movie", "couldn&#39;t be searched")
 
-	close(slow.release)
-	eventually := time.Now().Add(5 * time.Second)
-	for !strings.Contains(body, "The Movie") && time.Now().Before(eventually) {
+		close(slow.release)
+		synctest.Wait()
 		body = c.get(page)
-	}
-	contains(t, "once answered", body, "Northbound", "The Movie")
-	lacks(t, "once answered", body, "still searching", `data-poll="search-status search-results"`)
-	if slow.searches != 1 {
-		t.Errorf("searched %d times, want the page's fetches to join the one search", slow.searches)
-	}
+		contains(t, "once answered", body, "Northbound", "The Movie")
+		lacks(t, "once answered", body, "still searching", `data-poll="search-status search-results"`)
+		if slow.searches != 1 {
+			t.Errorf("searched %d times, want the page's fetches to join the one search", slow.searches)
+		}
+	})
 }
 
 // fallbackSource stands in for a source other than a type's main one.

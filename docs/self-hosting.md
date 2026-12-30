@@ -1,6 +1,6 @@
 # Self-hosting
 
-How to run, configure, update and backup Butaca.
+How to run, configure, update, and backup Butaca.
 For a first install, see the [quickstart](quickstart.md).
 
 ## Commands
@@ -33,7 +33,7 @@ The main variables:
 | `BUTACA_ALLOWED_LOGINS` |  | Comma-separated Tailscale logins allowed in. Empty refuses everyone. |
 | `BUTACA_DATA_DIR` | `/data` | Holds `butaca.db`, any images Butaca stores (covers, portraits), and files being processed (like large uploads). |
 | `BUTACA_BACKUP_DIR` | `/backups` | Where snapshots go. |
-| `BUTACA_ADDR` | `127.0.0.1:8080` when running standalone <br/> `unix:/run/butaca/butaca.sock` in Docker | Anything that can connect gets full access, so Butaca refuses a TCP address other than loopback. |
+| `BUTACA_ADDR` | `127.0.0.1:8080` when running standalone <br/> `unix:/run/butaca/butaca.sock` in Docker | Anything that can connect gets full access, so Butaca refuses a TCP address other than loopback, and requires a real port. |
 | `BUTACA_SNAPSHOT_TIME` | `03:30` | Local time of the nightly snapshot. |
 | `BUTACA_HEALTH_BACKUP_HOURS` | `36` | The health check fails when the newest snapshot is older than this, or a cover or photo this old isn't in the backup folder. `0` turns both checks off. |
 | `BUTACA_HEALTH_MIN_FREE_MB` | `256` | The health check fails when the data or backup folder's disk has less free than this, or than three times the database. `0` turns that check off. |
@@ -86,9 +86,9 @@ can be given access to Butaca by setting their username in `BUTACA_ALLOWED_LOGIN
 
 ### Remote MCP (optional)
 
-Remote MCP lets AI assistants read your library through a public
-endpoint ([assistants.md](assistants.md#remote-mcp)). It
-needs a second sidecar with Tailscale Funnel.
+Remote MCP lets AI assistants read from (and optionally write to) your library
+through a public endpoint ([assistants.md](assistants.md#remote-mcp)).
+It needs a second sidecar with Tailscale Funnel configured.
 
 1. In the tailnet policy, add `tag:butaca-mcp` to `tagOwners` and give
    that tag alone the `funnel` node attribute. Grant it access to
@@ -122,12 +122,13 @@ needs a second sidecar with Tailscale Funnel.
 
 ## Updating
 
-Point the compose file's `image:` at the new version and run `docker
-compose up -d butaca`. If the new version changes the schema, Butaca
-takes a snapshot before migrating, `butaca-<time>-before-update.sqlite3`.
-To roll back, go back to the previous image tag, and if a migration ran,
-[restore](#restoring) that snapshot: a binary refuses to open a database
-migrated by a newer version.
+Point the compose file's `image:` at the new version
+and run `docker compose up -d butaca`.
+If the new version changes the schema,
+Butaca takes a snapshot before migrating, `butaca-<time>-before-update.sqlite3`.
+To roll back, go back to the previous image tag.
+If a migration ran, [restore](#restoring) that snapshot:
+a binary refuses to open a database migrated by a newer version.
 
 The compose file examples are also updated (new versions, best practices, flags...).
 Check them when updating in case there's changes worth picking up.
@@ -165,20 +166,25 @@ reliable. Snapshots go to a host folder for your backup tool to pick up:
 ### Restoring
 
 1. Stop the app: `docker compose stop butaca`.
-2. Restore a snapshot with a one-off container of the same image, which
-   mounts the same volumes:
+1. On Linux, make sure Butaca's container user (`65532`) can read the backups folder.
+
+   ```sh
+   sudo chown --recursive 65532:65532 <backups dir>
+   ```
+1. Restore a snapshot with a one-off container of the same image,
+   which mounts the same volumes:
 
    ```
    docker compose run --rm --no-deps butaca restore butaca-YYYYMMDD-HHMMSSZ.sqlite3
    ```
 
-   This verifies the snapshot, moves the current `butaca.db` (and any
-   `-wal`, `-shm` or `-journal` files) into `/data/replaced-<time>/`, copies the
-   snapshot in, expires all remote MCP sign-in codes,
+   This verifies the snapshot, moves the current `butaca.db`
+   (and any `-wal`, `-shm` or `-journal` files) into `/data/replaced-<time>/`,
+   copies the snapshot in, expires all remote MCP sign-in codes,
    and copies back the covers and photos it has that are missing.
-   It refuses while the app is running. If the current database is too
-   damaged to tell, add `-force`.
-3. Snapshots include assistant connections/tokens,
+   It refuses while the app is running.
+   If the current database is too damaged to tell, add `-force`.
+1. Snapshots include assistant connections/tokens,
    so if any were revoked in the intervening period this may be undone.
    If you're unsure of their status as of when the application went down,
    we recommend nuking all of them when restoring a database
@@ -188,12 +194,10 @@ reliable. Snapshots go to a host folder for your backup tool to pick up:
    docker compose run --rm --no-deps butaca mcp grants
    docker compose run --rm --no-deps butaca mcp revoke ID  # for each ID returned by `butaca mcp grants`
    ```
-4. Start it again with `docker compose start butaca`,
+1. Start it again with `docker compose start butaca`,
    check that `docker ps` shows it healthy, and open the app.
-5. Anyone who had Epic Games or itch.io connected has to connect it again
-   in Settings: a restored database is signed out of both. That doesn't end
-   the old sign-ins at the stores
-   ([how to](security.md#sign-ins-at-stores)).
+1. Anyone who had a store connected has to connect to it again,
+   as restored databases do not preserve (or revoke) the sign-ins.
 
 Butaca never removes the `replaced-*` folders; delete them once you're
 happy with the restore.

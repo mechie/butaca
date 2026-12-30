@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/mechie/butaca/internal/db"
@@ -198,63 +199,57 @@ func TestRetryDelay(t *testing.T) {
 
 func TestEnqueueWhileRunStarts(t *testing.T) {
 	t.Parallel()
-	q, _ := testQueue(t)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	const n = 20
-	done := make(chan struct{}, n)
-	r := &Runner{Queue: q, Log: slog.New(slog.DiscardHandler), Every: time.Hour, MaxAttempts: 1, Handlers: map[string]Handler{
-		"ok": func(context.Context, json.RawMessage) error {
-			done <- struct{}{}
-			return nil
-		},
-	}}
-	for i := range n {
-		go func() {
-			q.poke() // what Enqueue does last, without the database ordering it after Run's start
-			if err := q.Enqueue(ctx, "ok", fmt.Sprint(i), nil, time.Time{}); err != nil {
-				t.Error(err)
-			}
-		}()
-	}
-	go r.Run(ctx)
-	for range n {
-		select {
-		case <-done:
-		case <-time.After(10 * time.Second):
-			t.Fatal("a job enqueued while the runner started was left waiting")
+	synctest.Test(t, func(t *testing.T) {
+		q, _ := testQueue(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		const n = 20
+		var done atomic.Int64
+		r := &Runner{Queue: q, Log: slog.New(slog.DiscardHandler), Every: time.Hour, MaxAttempts: 1, Handlers: map[string]Handler{
+			"ok": func(context.Context, json.RawMessage) error {
+				done.Add(1)
+				return nil
+			},
+		}}
+		for i := range n {
+			go func() {
+				q.poke() // what Enqueue does last, without the database ordering it after Run's start
+				if err := q.Enqueue(ctx, "ok", fmt.Sprint(i), nil, time.Time{}); err != nil {
+					t.Error(err)
+				}
+			}()
 		}
-	}
+		go r.Run(ctx)
+		time.Sleep(time.Minute) // SQLite sleeps when another connection writes; the runner's tick is an hour away
+		synctest.Wait()
+		if got := done.Load(); got != n {
+			t.Errorf("%d jobs enqueued while the runner started were left waiting", n-got)
+		}
+	})
 }
 
 func TestRanAfterEachJob(t *testing.T) {
 	t.Parallel()
-	q, _ := testQueue(t)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	ran := make(chan struct{}, 3)
-	r := &Runner{Queue: q, Log: slog.New(slog.DiscardHandler), Every: time.Hour, MaxAttempts: 1, Handlers: map[string]Handler{
-		"ok":   func(context.Context, json.RawMessage) error { return nil },
-		"fail": func(context.Context, json.RawMessage) error { return errors.New("no") },
-	}, Ran: func() { ran <- struct{}{} }}
-	for _, kind := range []string{"ok", "fail"} {
-		if err := q.Enqueue(ctx, kind, kind, nil, time.Time{}); err != nil {
-			t.Fatal(err)
+	synctest.Test(t, func(t *testing.T) {
+		q, _ := testQueue(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var ran atomic.Int64
+		r := &Runner{Queue: q, Log: slog.New(slog.DiscardHandler), Every: time.Hour, MaxAttempts: 1, Handlers: map[string]Handler{
+			"ok":   func(context.Context, json.RawMessage) error { return nil },
+			"fail": func(context.Context, json.RawMessage) error { return errors.New("no") },
+		}, Ran: func() { ran.Add(1) }}
+		for _, kind := range []string{"ok", "fail"} {
+			if err := q.Enqueue(ctx, kind, kind, nil, time.Time{}); err != nil {
+				t.Fatal(err)
+			}
 		}
-	}
-	go r.Run(ctx)
-	for range 2 {
-		select {
-		case <-ran:
-		case <-time.After(10 * time.Second):
-			t.Fatal("Ran wasn't called after a job")
+		go r.Run(ctx)
+		synctest.Wait()
+		if got := ran.Load(); got != 2 {
+			t.Errorf("Ran was called %d times for 2 jobs", got)
 		}
-	}
-	select {
-	case <-ran:
-		t.Error("Ran was called with no job run")
-	case <-time.After(100 * time.Millisecond):
-	}
+	})
 }
 
 // A job asked for again while it runs (EnqueueNow) runs again, with the
@@ -303,42 +298,33 @@ func TestEnqueueNowWhileRunning(t *testing.T) {
 // while a job runs: /healthz reads a runner stuck in a job from it.
 func TestLastPass(t *testing.T) {
 	t.Parallel()
-	q, _ := testQueue(t)
-	var clock atomic.Int64
-	t0 := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
-	clock.Store(t0.UnixNano())
-	q.Now = func() time.Time { return time.Unix(0, clock.Load()) }
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	during, after := make(chan time.Time, 1), make(chan time.Time, 1)
-	var r *Runner
-	r = &Runner{Queue: q, Log: slog.New(slog.DiscardHandler), Every: time.Hour, Handlers: map[string]Handler{
-		"ok": func(context.Context, json.RawMessage) error { during <- r.LastPass(); return nil },
-	}, Ran: func() { after <- r.LastPass() }}
-	if !r.LastPass().IsZero() {
-		t.Errorf("before Run: %v", r.LastPass())
-	}
-	go r.Run(ctx)
-	for deadline := time.Now().Add(10 * time.Second); !r.LastPass().Equal(t0); {
-		if time.Now().After(deadline) {
-			t.Fatalf("an idle look left LastPass at %v", r.LastPass())
+	synctest.Test(t, func(t *testing.T) {
+		q, now := testQueue(t)
+		t0 := *now
+		var during, after time.Time
+		var r *Runner
+		r = &Runner{Queue: q, Log: slog.New(slog.DiscardHandler), Every: time.Hour, Handlers: map[string]Handler{
+			"ok": func(context.Context, json.RawMessage) error { during = r.LastPass(); return nil },
+		}, Ran: func() { after = r.LastPass() }}
+		if !r.LastPass().IsZero() {
+			t.Errorf("before Run: %v", r.LastPass())
 		}
-		time.Sleep(time.Millisecond)
-	}
-	clock.Store(t0.Add(time.Hour).UnixNano())
-	if err := q.Enqueue(ctx, "ok", "a", nil, time.Time{}); err != nil {
-		t.Fatal(err)
-	}
-	for ch, want := range map[chan time.Time]time.Time{during: t0, after: t0.Add(time.Hour)} {
-		select {
-		case got := <-ch:
-			if !got.Equal(want) {
-				t.Errorf("LastPass %v, want %v", got, want)
-			}
-		case <-time.After(10 * time.Second):
-			t.Fatal("the job didn't run")
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go r.Run(ctx)
+		synctest.Wait()
+		if !r.LastPass().Equal(t0) {
+			t.Errorf("an idle look left LastPass at %v", r.LastPass())
 		}
-	}
+		*now = t0.Add(time.Hour)
+		if err := q.Enqueue(ctx, "ok", "a", nil, time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if !during.Equal(t0) || !after.Equal(*now) {
+			t.Errorf("LastPass %v during the job, want %v, and %v after it, want %v", during, t0, after, *now)
+		}
+	})
 }
 
 // A job queued in a transaction is there only once that commits, and

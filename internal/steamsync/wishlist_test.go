@@ -3,6 +3,7 @@ package steamsync
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -194,6 +195,23 @@ func TestWishlistSync(t *testing.T) {
 	}
 	s.Covers = nil
 	fatal(s.queueWishCovers(ctx, u, "76561190000000001"))
+}
+
+// Steam's store may say a game is coming, when, both or neither.
+func TestWishDetailsReleases(t *testing.T) {
+	t.Parallel()
+	s, fs, _, _, _ := setup(t)
+	s.IGDB = nil
+	fs.items = []steam.StoreItem{
+		{AppID: 1, Name: "Fern", Release: "2020"}, {AppID: 2, Name: "Fern", Release: "2027", Coming: true},
+		{AppID: 3, Name: "Fern", Coming: true}, {AppID: 4, Name: "Fern"},
+	}
+	got, _, err := s.wishDetails(t.Context(), []int64{1, 2, 3, 4})
+	if want := (map[int64]store.WishDetails{
+		1: {Name: "Fern", Release: "2020"}, 2: {Name: "Fern", Release: "2027"}, 3: {Name: "Fern", Unreleased: true}, 4: {Name: "Fern", Out: true},
+	}); err != nil || !maps.Equal(got, want) {
+		t.Errorf("got %+v, %v, want %+v", got, err, want)
+	}
 }
 
 // A long list goes to Steam's store a call's worth at a time.

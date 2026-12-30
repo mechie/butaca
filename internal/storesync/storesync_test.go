@@ -1143,8 +1143,17 @@ func TestWishlist(t *testing.T) {
 		t.Errorf("coming, unknown to IGDB: %+v", g)
 	}
 
-	// The next day IGDB is asked again about what isn't out.
+	// Within the day IGDB isn't asked again, by a sync or the schedule.
 	w.igdb.asked, w.gog.renews = nil, ""
+	w.clock = w.clock.Add(time.Hour)
+	w.ok(w.SyncNow(ctx, w.u, "gog"))
+	w.run()
+	w.ok(w.Schedule(ctx))
+	if again, err := w.Queue.Pending(ctx, KindMatch, userKey(w.u)); again || err != nil || len(w.igdb.asked) != 0 {
+		t.Errorf("an hour later: asked %q, to ask again: %v, %v", w.igdb.asked, again, err)
+	}
+
+	// The next day it is, about what isn't out.
 	w.clock = w.clock.Add(staleAfter + time.Second)
 	w.ok(w.Schedule(ctx))
 	w.clock = w.clock.Add(spread)

@@ -19,6 +19,7 @@ import (
 
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider"
+	_ "github.com/mechie/butaca/internal/provider/providertest" // a test's server closing breaks no other's request
 	"github.com/mechie/butaca/internal/provider/registry"
 	"github.com/mechie/butaca/internal/storesync"
 )
