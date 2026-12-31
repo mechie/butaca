@@ -13,7 +13,7 @@ import (
 
 var (
 	bracketedURL = regexp.MustCompile(bracketed(inBrackets + `://`))
-	bareURL      = regexp.MustCompile(`([\w+.-]*://\S*)`)
+	bareURL      = regexp.MustCompile(`()[\w+.-]*://\S*`)
 )
 
 // inBrackets is a pattern for text with no bracket in it.
@@ -28,16 +28,17 @@ func bracketed(start string) string {
 // feedAddress matches the feed's address at host h in a title, with or
 // without a scheme, and the rest of its word or brackets. The host alone
 // can be the show's name, so it needs a path, a query, a fragment or a
-// login. Its first group is an address with no brackets around it.
+// login. For an address not alone in its brackets, an empty group marks
+// where the host starts.
 func feedAddress(h string) *regexp.Regexp {
 	host := regexp.QuoteMeta(h)
-	// address is the host and what follows it. A query or fragment is what
-	// a URL can hold up to a letter or digit, or it's punctuation: "Who
-	// Owns Example.com?". Bare, that can be brackets too, but a closing
-	// one only when they're empty or a value follows, as in "?[]=1": others
-	// end the title's, as in "(Who Owns Example.com?)A Story".
+	// address is the host and what follows it, which in a query or fragment
+	// goes up to a letter or digit, or it's punctuation: "Who Owns
+	// Example.com?". Bare, that can have brackets too, opened and closed
+	// again in it, as in "?[]=1". Others are the title's, as in "(Who Owns
+	// Example.com?)A Story".
 	address := func(brackets string) string {
-		return host + `\.?(?::\d*)?(?:/|[?#](?:[!#-'*-/:;=?@\\^_|~\x60]` + brackets + `)*[\pL\pN_])`
+		return host + `\.?(?::\d*)?(?:/|[?#][!#-'*-/:;=?@\\^_|~\x60]*(?:[\pL\pN_]` + brackets + `))`
 	}
 	// A login has a character that ends an email address, as the ":" of a
 	// password; ScrubEmail takes out the others, but for those at a host
@@ -53,9 +54,10 @@ func feedAddress(h string) *regexp.Regexp {
 	// capitals, as some are written without spaces. \b knows only A to Z.
 	// A "-" or "." does go, though "not-example.com" is another host too: a
 	// title can end in one, and what follows can be a token.
+	bare := address(`|[(\[{<]\S*(?:[\pL\pN_]\S*[)\]}>]|[)\]}>]\S*[\pL\pN_])`)
 	return regexp.MustCompile(`(?i)` +
 		bracketed(`(?:(?:`+inBrackets+`[^\p{Lu}\p{Ll}\pN()\[\]{}<>])?`+address("")+`|`+inBrackets+login+`(?:www\.)?`+host+`)`) +
-		`|((?:^|\s)(?:(?:\S*[^\p{Lu}\p{Ll}\pN\s])?` + address(`|[(\[{<]|\(\)|\[\]|\{\}|<>|[)\]}>]+[=&%]`) + `|` + bareLogin + `(?:www\.)?` + host + `)\S*)`)
+		`|(?:^|\s)(?:(?:\S*[^\p{Lu}\p{Ll}\pN\s])?()` + bare + `|` + bareLogin + `()(?:www\.)?` + host + `)\S*`)
 }
 
 // ScrubTitle takes out of a title bound for a provider the email addresses
@@ -80,15 +82,18 @@ func HoldsURL(title, feedURL string) bool { return lessURLs(title, feedURL) != t
 // lessURLs takes the URLs and the feed's address out of a title.
 func lessURLs(title, feedURL string) string {
 	out := cutBare(bracketedURL.ReplaceAllString(title, ""), bareURL)
-	for _, h := range FeedHosts(feedURL) {
-		out = cutBare(out, feedAddress(h))
+	for _, h := range slices.Compact(FeedHosts(feedURL)) {
+		// Most titles don't name it, and feedAddress is slow to compile.
+		if regexp.MustCompile(`(?i)` + regexp.QuoteMeta(h)).MatchString(out) {
+			out = cutBare(out, feedAddress(h))
+		}
 	}
 	return out
 }
 
-// cutBare takes re's matches out of s. One in re's first group can still
-// be inside brackets that have others in them, as an address can: those
-// around it go too.
+// cutBare takes re's matches out of s. One with an empty group can still be
+// inside brackets that have others in them, as an address can: those around
+// the group go too.
 func cutBare(s string, re *regexp.Regexp) string {
 	matches := re.FindAllStringSubmatchIndex(s, -1)
 	if matches == nil {
@@ -99,9 +104,9 @@ func cutBare(s string, re *regexp.Regexp) string {
 	end := 0 // of what was cut last
 	for _, m := range matches {
 		from, to := m[0], m[1]
-		if m[2] >= 0 {
-			if i := slices.IndexFunc(pairs, func(p [2]int) bool { return p[0] < from && from < p[1] }); i >= 0 {
-				from, to = pairs[i][0], max(to, pairs[i][1])
+		if at := slices.Max(m[2:]); at >= 0 {
+			if i := slices.IndexFunc(pairs, func(p [2]int) bool { return p[0] < at && at < p[1] }); i >= 0 {
+				from, to = min(from, pairs[i][0]), max(to, pairs[i][1])
 			}
 		}
 		if from > end {
