@@ -439,7 +439,8 @@
   });
   // A pass that is now marked done or given up ended today, unless it has
   // a date: its Today goes on, and off again if the status goes back. One
-  // that had ended without a date is left so.
+  // that had ended without a date is left so. A Today turned on by hand is
+  // sent as "own", so a form sent back still knows it stays.
   each(document.querySelectorAll("fieldset[data-ends]"), function (statuses) {
     var form = statuses.closest("form"), sw = form.querySelector("input[name=finished_today]");
     var ends = function () {
@@ -450,13 +451,17 @@
     var empty = function () {
       return Array.prototype.every.call(parts, function (i) { return !i.value; });
     };
-    var ended = ends(), filled = ended && sw.checked, undated = ended && empty();
+    var ended = ends(), filled = ended && sw.checked && sw.value !== "own", undated = ended && empty();
+    var mark = function (on) {
+      filled = on;
+      sw.value = on ? "1" : "own";
+    };
     var set = function (on) {
       sw.checked = on;
       sw.dispatchEvent(new Event("change", { bubbles: true }));
-      filled = on;
+      mark(on);
     };
-    sw.addEventListener("change", function () { filled = false; });
+    sw.addEventListener("change", function () { mark(false); });
     statuses.addEventListener("change", function () {
       var was = ended;
       ended = ends();

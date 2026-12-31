@@ -100,7 +100,7 @@ while it's on. dict: Name, Label, Form, Page */}}
 {{define "pass_date"}}
 <fieldset class="date-field">
   <legend>{{t .Label}}</legend>
-  <label class="switch">{{t "pass.today"}}<input type="checkbox" role="switch" name="{{.Name}}_today" value="1" data-today="{{.Page.Today}}"{{if eq (.Form.Get (printf "%s_today" .Name)) "1"}} checked{{end}}></label>
+  {{$today := .Form.Get (printf "%s_today" .Name)}}<label class="switch">{{t "pass.today"}}<input type="checkbox" role="switch" name="{{.Name}}_today" value="{{if eq $today "own"}}own{{else}}1{{end}}" data-today="{{.Page.Today}}"{{if $today}} checked{{end}}></label>
   <fieldset class="date{{if eq .Page.Field .Name}} invalid{{end}}">
     {{template "date_fields" .}}
   </fieldset>

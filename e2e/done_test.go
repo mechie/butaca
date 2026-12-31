@@ -477,6 +477,31 @@ func TestEndingFillsToday(t *testing.T) {
 			t.Errorf("%s: the date typed is now %q", v, got)
 		}
 	}
+
+	// So does a Today of one's own, and only that, in a form sent back.
+	for _, x := range []struct {
+		title string
+		own   bool
+		want  [3]string
+	}{{"Tin Harbor", true, today}, {"Glass Orchard", false, none}} {
+		s.addByHand("movie", x.title, "start", "")
+		s.tapToLoad(saveForm)
+		s.tapToLoad(`article[id^=pass-] a[href$="/edit"]`)
+		s.setDate("main", "started", "2099", "", "") // ends before it started
+		if x.own {
+			s.tap(`label:has(input[name=finished_today])`)
+		}
+		s.tap(status("done"))
+		s.tapToLoad(saveForm)
+		s.wantRejected()
+		if got := s.date("main", "finished"); got != today {
+			t.Errorf("%s: sent back with finished %q, want %q", x.title, got, today)
+		}
+		s.tap(status("in_progress"))
+		if got := s.date("main", "finished"); got != x.want {
+			t.Errorf("%s: in progress again, finished %q, want %q", x.title, got, x.want)
+		}
+	}
 }
 
 // A show's seasons still being fetched redraw as they come, but not from
