@@ -146,16 +146,23 @@ func (s *Store) ownedCopies(ctx context.Context, userID int64) ([]ownedCopy, err
 		for _, g := range apps {
 			out = append(out, steamCopy(g))
 		}
-		past, err := queryList(ctx, s.q(ctx), scanSteamGame, `SELECT `+steamGameCols+` FROM steam_games
-			WHERE user_id = ?1 AND ignored_at IS NOT NULL AND synced_at < (SELECT max(synced_at) FROM steam_games WHERE user_id = ?1)`, userID)
-		if err != nil {
+	}
+	past, err := queryList(ctx, s.q(ctx), scanSteamGame, `SELECT `+steamGameCols+` FROM steam_games
+		WHERE user_id = ?1 AND ignored_at IS NOT NULL AND (?2 = '' OR NOT `+steamRead+` OR synced_at < (SELECT max(synced_at) FROM steam_games WHERE user_id = ?1))`, userID, steamID)
+	if err != nil {
+		return nil, err
+	}
+	var links steamLinks
+	if len(past) > 0 {
+		if links, err = loadSteamLinks(ctx, s.q(ctx), userID); err != nil {
 			return nil, err
 		}
-		for _, g := range past {
-			c := steamCopy(g)
-			c.gone = true
-			out = append(out, c)
-		}
+	}
+	for _, g := range past {
+		g.EntryID = links.entry(g.AppID, g.IGDBID)
+		c := steamCopy(g)
+		c.gone = true
+		out = append(out, c)
 	}
 	games, err := s.storeGames(ctx, userID)
 	for _, g := range games {
@@ -190,8 +197,14 @@ func untracked(copies []ownedCopy) []UntrackedGame {
 		}
 		k := c.key()
 		var g *UntrackedGame
-		if c.app == 0 && k != (gameKey{}) {
+		switch {
+		case k == (gameKey{}):
+		case c.app == 0:
 			g = joins(byKey[k], c)
+		case c.gone: // with those gone too, or bringing it back would take a try for each
+			if i := slices.IndexFunc(byKey[k], func(g *UntrackedGame) bool { return len(g.Copies) == 0 }); i >= 0 {
+				g = byKey[k][i]
+			}
 		}
 		if g == nil {
 			g = &UntrackedGame{}

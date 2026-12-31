@@ -148,9 +148,6 @@ func (s *server) routes(mux router) {
 
 	mux.HandleFunc("GET /settings", s.settings)
 	mux.HandleFunc("POST /settings", s.settingsSave)
-	mux.HandleFunc("POST /settings/steam", s.steamIDSave)
-	mux.HandleFunc("POST /settings/steam/sync", s.steamSyncNow)
-	mux.HandleFunc("POST /settings/steam/wishlist", s.steamWishlistSave)
 	mux.HandleFunc("GET /settings/stores/{service}", s.storePage)
 	mux.HandleFunc("POST /settings/stores/{service}", s.storeSave)
 	mux.HandleFunc("GET /settings/stores/{service}/sign-in", s.storeSignIn)

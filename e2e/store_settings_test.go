@@ -449,94 +449,6 @@ func TestDisconnectDuringSync(t *testing.T) {
 	s.wantContains(`[data-hook=stores] li:has(a[href="`+gogPage+`"])`, "Connect")
 }
 
-// A Steam ID sent with Enter, and the field emptied to type another while
-// it's being saved: the first is saved and the second still to be typed.
-func TestSteamIDTypedOverAfterEnter(t *testing.T) {
-	steam := fakeWishlist(t, 2030)
-	s := start(t, withEnv("STEAM_API_KEY=e2e-steam-key", "BUTACA_STEAM_API_BASE="+steam.URL))
-	const field = `input[name=steam_id]`
-	s.open("/settings/stores/steam")
-	release := s.hold(func(r *http.Request) bool { return r.Method == http.MethodPost })
-	s.typeIn(field, steamID+"\r")
-	s.eventually("the save", func(context.Context) bool { return s.count("form[data-sent]") == 1 })
-	step(s, "empty the field", chromedp.Evaluate[bool](`(document.querySelector("`+field+`").value = "", true)`))
-	release()
-	s.eventually("the sync to end", func(ctx context.Context) bool { return strings.Contains(s.textNow(ctx, "#steam-status"), "Synced ") })
-	if v := s.value(field); v != "" || s.count(wishBox) != 1 {
-		t.Errorf("it holds %q, and the account's %d wishlists", v, s.count(wishBox))
-	}
-	s.open("/settings/stores/steam")
-	if v := s.value(field); v != steamID {
-		t.Errorf("saved %q", v)
-	}
-}
-
-// One the server refuses while another is being typed: a message says so,
-// and what's typed stays.
-func TestSteamIDRefusedWhileTyping(t *testing.T) {
-	steam := fakeWishlist(t, 2030)
-	s := start(t, withEnv("STEAM_API_KEY=e2e-steam-key", "BUTACA_STEAM_API_BASE="+steam.URL))
-	const field = `input[name=steam_id]`
-	s.open("/settings/stores/steam")
-	release := s.hold(func(r *http.Request) bool { return r.Method == http.MethodPost })
-	s.typeIn(field, "https://steamcommunity.com/profiles/12345678901234567\r")
-	s.eventually("the save", func(context.Context) bool { return s.count("form[data-sent]") == 1 })
-	step(s, "type another", chromedp.Evaluate[bool](`(document.querySelector("`+field+`").value = "7656", true)`))
-	release()
-	s.eventually("what's wrong", func(context.Context) bool { return s.count(`[data-hook=toast][role=alert]`) == 1 })
-	s.wantRejected()
-	if v := s.value(field); v != "7656" {
-		t.Errorf("it holds %q", v)
-	}
-	if s.count("form[data-sent]") != 0 {
-		t.Error("it can't be sent again")
-	}
-}
-
-// A Steam ID the server refuses, on the page that says so: the ID typed
-// stays until one is saved, and then what was wrong with it goes.
-func TestSteamIDRefused(t *testing.T) {
-	steam := fakeWishlist(t, 2030)
-	s := start(t, withEnv("STEAM_API_KEY=e2e-steam-key", "BUTACA_STEAM_API_BASE="+steam.URL))
-	const page, field, wrong = "/settings/steam", `input[name=steam_id]`, "https://steamcommunity.com/profiles/12345678901234567"
-	s.open("/settings/stores/steam")
-	s.toSave(page, func() { s.set(field, steamID) })
-	s.eventually("the wishlist", func(context.Context) bool { return s.count(wishBox) == 1 })
-	holds := func(what, want string, marked int) {
-		t.Helper()
-		if v, n := s.value(field), s.count("label.invalid"); v != want || n != marked {
-			t.Errorf("%s: %q, marked %d", what, v, n)
-		}
-	}
-	s.set(field, wrong)
-	s.eventually("what's wrong", func(context.Context) bool { return s.count("main > .error[role=alert]") == 1 })
-	s.wantRejected()
-	s.toSave(page+"/wishlist", func() { s.tap(wishBox) })
-	s.polled()
-	holds("the wishlist saved", wrong, 1)
-
-	other := steamID[:len(steamID)-1] + "2"
-	s.answerWith(502, "text/html")
-	s.set(field, other)
-	s.eventually("the message", func(context.Context) bool { return s.count(`[data-hook=toast][role=alert]`) == 1 })
-	holds("not saved", other, 1)
-	s.answerAgain()
-	s.toSave(page, func() { s.set(field, steamID) })
-	holds("saved", steamID, 0)
-	if s.count("main > .error[role=alert]") != 0 {
-		t.Error("saved, and what was wrong before is still there")
-	}
-
-	// Changed again while it's being saved: an ID that isn't one says so.
-	release := s.hold(func(r *http.Request) bool { return r.Method == http.MethodPost && r.URL.Path == page })
-	s.set(field, other)
-	s.set(field, "12345")
-	s.toSave(page, release)
-	if !step(s, "the field", chromedp.Evaluate[bool](`document.activeElement === document.querySelector("`+field+`") && !document.activeElement.validity.valid`)) {
-		t.Error("nothing says it isn't an ID")
-	}
-}
-
 // A sync that can't be asked about for a moment is asked about again.
 func TestPollGoesOnAfterFailing(t *testing.T) {
 	gate, gated := gateStores(t)
@@ -583,102 +495,42 @@ func TestWishlistWithoutJS(t *testing.T) {
 	s.reloadUntil("the sync to end", gogPage, func() bool { return s.count(syncNow) == 1 })
 }
 
-// Steam's two settings are saved side by side, neither undoing the other,
-// and its page says by itself how the sync went.
-func TestSteamSettingsSaveInPlace(t *testing.T) {
+const steamPage = "/settings/stores/steam"
+
+// connectSteam pastes an ID, or a profile's link, in Steam's form.
+func (s *session) connectSteam(id string) {
+	s.t.Helper()
+	s.open(steamPage)
+	s.typeIn(`input[name=input]`, id)
+	s.tapToLoad(`form[action="` + steamPage + `"] button`)
+}
+
+// Steam's page works as the other stores': connected by an ID, its sync
+// and wishlist go on in place, and it's disconnected with a button.
+func TestSteamPage(t *testing.T) {
 	steam := fakeWishlist(t, 2030)
 	s := start(t, withEnv("STEAM_API_KEY=e2e-steam-key", "BUTACA_STEAM_API_BASE="+steam.URL))
-	const page, field = "/settings/steam", `input[name=steam_id]`
-	s.open("/settings/stores/steam")
-	if s.count(wishBox) != 0 {
-		t.Fatal("a wishlist with no account")
+	s.connectSteam("https://steamcommunity.com/id/someone")
+	s.wantRejected()
+	if v := s.value(`input[name=input]`); v != "https://steamcommunity.com/id/someone" {
+		t.Errorf("refused, it holds %q", v)
 	}
+
+	s.connectSteam("https://steamcommunity.com/profiles/" + steamID + "/")
 	same := s.samePage()
-	s.set(field, "https://steamcommunity.com/profiles/"+steamID+"/")
-	s.eventually("the sync to end", func(ctx context.Context) bool {
-		return strings.Contains(s.textNow(ctx, "#steam-status"), "Synced ")
-	})
-	if v := s.value(field); v != steamID {
-		t.Errorf("saved as %q", v)
-	}
-
-	// A link whose save's answer is lost is saved all the same.
-	other := steamID[:len(steamID)-1] + "2"
-	back := s.loseAnswers(func(r *http.Request) bool { return r.Method == http.MethodPost })
-	s.toSave(page, func() { s.set(field, "https://steamcommunity.com/profiles/"+other) })
-	back()
-	if v := s.value(field); v != other || s.count("label.invalid, [data-hook=toast]") != 0 {
-		t.Errorf("the answer lost: %q, %d messages", v, s.count("label.invalid, [data-hook=toast]"))
-	}
-	s.toSave(page, func() { s.set(field, steamID) })
-	back = s.loseAnswers(func(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, "/settings/") })
-	s.set(field, other)
-	s.eventually("the message", func(context.Context) bool { return s.count("label.invalid") == 1 })
-	back()
-	s.eventually("the page to be read again", func(context.Context) bool { return s.count("html.polling, label.invalid") == 0 })
-	if v := s.value(field); v != other {
-		t.Errorf("no answer at all, then %q", v)
-	}
-	// Nor is the one before it taken for one that wasn't saved.
-	third := steamID[:len(steamID)-1] + "3"
-	back = s.loseAnswers(func(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, "/settings/") })
-	s.set(field, steamID)
-	s.eventually("the message", func(context.Context) bool { return s.count("label.invalid") == 1 })
-	s.answerWith(502, "text/html")
-	s.set(field, third)
-	s.eventually("it to fail", func(context.Context) bool { return s.count("form[data-sent]") == 0 })
-	s.answerAgain()
-	back()
-	s.eventually("the page to be read again", func(context.Context) bool { return s.count("html.polling") == 0 })
-	if v := s.value(field); v != third || s.count("label.invalid") != 1 {
-		t.Errorf("not saved after one that was: %q, marked %d", v, s.count("label.invalid"))
-	}
-	s.toSave(page, func() { s.set(field, other) })
-	step(s, "put the message away", chromedp.Evaluate[bool](`(document.querySelectorAll("[data-hook=toast]").forEach(e => e.remove()), true)`))
-	s.takeProblems()
-
-	// More is typed while one is saved: that one's sync shows, and what's
-	// typed stays.
-	release := s.hold(func(r *http.Request) bool { return r.Method == http.MethodPost && r.URL.Path == "/settings/steam" })
-	s.set(field, "")
-	step(s, "type more", chromedp.Evaluate[bool](`(document.querySelector("`+field+`").value = "7", true)`))
-	s.toSave(page, release)
-	s.eventually("no account", func(context.Context) bool { return s.count(wishBox) == 0 })
-	if v := s.value(field); v != "7" {
-		t.Errorf("what was typed is now %q", v)
-	}
-
-	s.toSave(page, func() { s.set(field, steamID) })
-	s.eventually("the wishlist", func(context.Context) bool { return s.count(wishBox) == 1 })
-	release = s.hold(func(r *http.Request) bool { return r.Method == http.MethodPost && r.URL.Path == "/settings/steam" })
-	s.set(field, other)
-	s.toSave(page+"/wishlist", func() { s.tap(wishBox) })
-	s.box("the ID still being saved", true)
-	s.toSave(page, release)
-	s.eventually("the sync to end", func(ctx context.Context) bool { return s.count("[data-poll]") == 0 })
-	s.box("both saved", true)
-	if v := s.value(field); v != other {
-		t.Errorf("the ID is %q", v)
-	}
-
-	// An ID that isn't saved stays, marked, and is sent when it's left again.
-	s.answerWith(502, "text/html")
-	s.set(field, steamID)
-	s.eventually("the message", func(context.Context) bool { return s.count(`[data-hook=toast][role=alert]`) == 1 })
-	if v := s.value(field); v != steamID || s.count("label.invalid "+field) != 1 {
-		t.Errorf("not saved: it holds %q, marked %d", v, s.count("label.invalid "+field))
-	}
-	s.answerAgain()
-	s.toSave(page, func() {
-		step(s, "leave the field again", chromedp.Evaluate[bool](`(e => (e.focus(), e.blur(), true))(document.querySelector("`+field+`"))`))
-	})
-	if s.count("label.invalid") != 0 {
-		t.Error("saved, and still marked")
-	}
+	s.box("connected", false)
+	s.toSave(steamPage+"/wishlist", func() { s.tap(wishBox) })
+	s.eventually("the sync to end", func(context.Context) bool { return s.count(syncNow) == 1 && s.count("html.polling") == 0 })
+	s.box("synced", true)
+	s.wantContains("#store-status", steamID)
 	same()
-	s.open("/settings/stores/steam")
-	s.box("opened again", true)
-	if v := s.value(field); v != steamID {
-		t.Errorf("opened again, the ID is %q", v)
+
+	s.tapToLoad(`form[action$="/disconnect"] button`)
+	if p := s.path(); p != "/settings" {
+		t.Errorf("disconnected, on %s", p)
 	}
+	s.wantContains(`[data-hook=toast], [data-toast]`, "Disconnected Steam")
+	s.wantContains(`[data-hook=stores] li:has(a[href="`+steamPage+`"])`, "Connect")
+	s.connectSteam(steamID)
+	s.box("connected again", true)
 }

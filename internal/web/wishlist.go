@@ -48,40 +48,36 @@ func searchWishes(games []store.WishlistGame, query string) []store.WishlistGame
 	return slices.DeleteFunc(slices.Clone(games), func(g store.WishlistGame) bool { return !search.In(g.Name) })
 }
 
-// storeWishlistSave is steamWishlistSave for an account at another store.
+// storeWishlistSave turns reading the wishlist of the user's account at a
+// store on or off, and reads it at once.
 func (s *server) storeWishlistSave(w http.ResponseWriter, r *http.Request) {
-	service := r.PathValue("service")
-	if s.Stores == nil || !s.Stores.CanWish(service) {
+	service, on := r.PathValue("service"), r.PostForm.Get("wishlist") == "1"
+	ctx, u := r.Context(), userID(r)
+	var err error
+	switch {
+	case service == store.ServiceSteam && s.Steam != nil:
+		err = s.steamWishlist(ctx, u, on)
+	case s.Stores != nil && s.Stores.CanWish(service):
+		err = s.Stores.SetWishlist(ctx, u, service, on)
+	default:
 		s.notFound(w, r)
 		return
 	}
-	if err := s.Stores.SetWishlist(r.Context(), userID(r), service, r.PostForm.Get("wishlist") == "1"); err != nil {
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	seeOther(w, r, storeURL(service))
 }
 
-// steamWishlistSave turns reading the Steam wishlist on or off, and reads
-// it at once.
-func (s *server) steamWishlistSave(w http.ResponseWriter, r *http.Request) {
-	if s.Steam == nil {
-		s.notFound(w, r)
-		return
-	}
-	ctx, u := r.Context(), userID(r)
-	on := r.PostForm.Get("wishlist") == "1"
-	err := s.shared.Together(ctx, func(ctx context.Context) error {
-		if err := s.store.SetSteamWishlist(ctx, u, on); err != nil || !on {
+// steamWishlist is SetWishlist for the Steam account.
+func (s *server) steamWishlist(ctx context.Context, userID int64, on bool) error {
+	return s.shared.Together(ctx, func(ctx context.Context) error {
+		if err := s.store.SetSteamWishlist(ctx, userID, on); err != nil || !on {
 			return err
 		}
-		return s.syncSteam(ctx, u)
+		return s.syncSteam(ctx, userID)
 	})
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	seeOther(w, r, storeURL(store.ServiceSteam))
 }
 
 // wishTrack adds a wishlist game to the library, as gameTrack does an

@@ -305,6 +305,9 @@ func TestAssistantStartsOnSteam(t *testing.T) {
 	t.Parallel()
 	rig := newAssistantRig(t)
 	ctx := t.Context()
+	if err := rig.st.SetSteamID(ctx, rig.u.ID, "76561190000000001"); err != nil {
+		t.Fatal(err)
+	}
 	for _, g := range []struct{ title, app, want string }{{"Lantern Drift", "10", store.ServiceSteam}, {"Paper Harbor", "20", ""}} {
 		id, err := rig.st.AddEntry(ctx, rig.u.ID, store.NewEntry{Type: "game", Title: g.title, ExternalIDs: map[string]any{"steam": g.app}})
 		if err != nil {

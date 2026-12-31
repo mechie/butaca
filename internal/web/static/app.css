@@ -858,11 +858,10 @@ section.settings > h2.label { margin: 0 0 var(--s-2) var(--s-1); }
 .store-list .status { color: inherit; }
 .button.step { align-self: flex-start; }
 #store-connect:has(.card) + .card, .card + [data-hook=paste] { margin-top: var(--s-4); }
-.links-list a, a.setting-link { display: flex; align-items: center; min-height: 52px; color: var(--fg); text-decoration: none; font-weight: 600; }
+.links-list a { display: flex; align-items: center; min-height: 52px; color: var(--fg); text-decoration: none; font-weight: 600; }
 .links-list a { border-bottom: 1px solid var(--line); }
-a.setting-link { border-top: 1px solid var(--line); }
 .links-list a:last-child { border-bottom: 0; }
-.links-list a::after, a.setting-link::after { content: "\203A"; margin-left: auto; color: var(--muted); font-weight: 400; }
+.links-list a::after { content: "\203A"; margin-left: auto; color: var(--muted); font-weight: 400; }
 .hint, .card.group .hint { display: flex; flex-direction: column; margin: 0; }
 .providers { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 /* A value to copy: one clipped line that fades where it's cut. */

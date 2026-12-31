@@ -684,6 +684,11 @@ listened (`docs/research/antennapod.md` has the format).
   any cover, one job each. A game without one shows no thumbnail, only its
   width kept blank so the text lines up: a placeholder ticket would claim
   a type's art it doesn't have.
+- **Its page is the other stores'** (2026-12-31): an account is connected
+  by its ID and disconnected with a button, and changing it is doing both.
+  Disconnected, its games leave Owned on and the inbox. What was ignored
+  and the wishlist's setting stay for the next account connected; what was
+  skipped in the wishlist, and recorded play, for the same one.
 
 ### Steam playtime (2026-12-24)
 - **Play is the growth of Steam's total**, recorded by sync in
@@ -1040,8 +1045,9 @@ wrapping pills, which did three jobs and took several rows on a phone.
   store's page stays as it saves: only its regions are drawn again
   (`data-autosave="id…"`), by a sync's polls too, and never the form, so
   what the user set stays put. A change that wasn't saved goes back to
-  what the server has, with a message; text typed stays, marked. One
-  still being saved as the page is left is sent all the same.
+  what the server has, with a message. One still being saved as the page
+  is left is sent all the same. Only choices and boxes save so: what is
+  typed, as a store's account, has a button.
 
 ### Long lists grow as you scroll; search replaces find-in-page (2026-12-08)
 Every list the user's own actions grow without limit (Library, the

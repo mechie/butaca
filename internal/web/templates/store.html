@@ -1,7 +1,7 @@
 {{define "heading"}}{{template "named_heading" dict "URL" "/settings#stores" "Label" (t "settings.title") "Name" .Data.Name}}{{end}}
 
 {{define "content"}}{{$d := .Data}}
-{{if $d.Steam}}{{template "steam_account" .}}{{else}}
+{{with $d.Off}}<div class="card group"><p class="muted">{{.}}</p></div>{{else}}
 <div id="store-connect">
 {{if and $d.SignedOut (not .Error)}}<p class="error" role="alert">{{$d.SignedOut}}</p>{{end}}
 {{if and $d.Form (not $d.Again)}}{{template "store_form" .}}{{end}}
@@ -55,7 +55,7 @@
 <div class="card group">
   <div id="store-status" class="part"{{if $syncing}} data-poll="store-connect store-status store-games"{{end}}>
     <div class="setting-row">
-      <span role="status"><span class="status {{$d.Line.Class}}">{{$d.Line.Text}}</span> {{if or $d.Status.Name $d.Synced}}<span class="meta grant-meta">{{$d.Status.Name}}{{if and $d.Status.Name $d.Synced}} · {{end}}{{$d.Synced}}</span>{{end}}</span>
+      <span role="status"><span class="status{{with $d.Line.Class}} {{.}}{{end}}">{{$d.Line.Text}}</span> {{if or $d.Status.Name $d.Synced}}<span class="meta grant-meta">{{$d.Status.Name}}{{if and $d.Status.Name $d.Synced}} · {{end}}{{$d.Synced}}</span>{{end}}</span>
       {{if $syncing}}<a class="button small" href="/settings/stores/{{$d.Service}}" data-fallback>{{t "action.reload"}}</a>
       {{else if and $d.Status.Account (ne $d.Status.State "signed_out")}}<form method="post" action="/settings/stores/{{$d.Service}}/sync"><button class="small">{{t "steam.sync_now"}}</button></form>{{end}}
     </div>
@@ -65,7 +65,7 @@
     <button data-save>{{t "action.save"}}</button>
   </form>{{end}}
   <div id="store-games" class="part">
-    {{- with $d.NoWishlist}}<p class="error">{{.}}</p>{{end}}
+    {{- with $d.Problem}}<p class="error">{{.}}</p>{{end}}
     {{- with $d.Privacy}}<a class="button small step" href="{{.}}" target="_blank" rel="noreferrer">{{t "stores.privacy" $d.Name}}</a>{{end}}
     {{- if or $d.Status.Tracked $d.Status.Untracked}}<div class="links-list">
       {{with $d.Status.Tracked}}<a href="/library?type=game&amp;owned={{$d.Service}}">{{t "stores.tracked" .}}</a>{{end}}
@@ -73,51 +73,5 @@
     </div>
     {{- else if $d.Counted}}<p class="muted">{{tn "steam.count" $d.Status.Games}}</p>{{end -}}
   </div>
-</div>
-{{end}}
-
-{{/* The user's Steam ID, its sync and wishlist, in regions as an account's. */}}
-{{define "steam_account"}}
-<div class="card group">
-  {{with .Data.Steam}}
-  {{if .Enabled}}
-  <form method="post" action="/settings/steam" class="stack" data-autosave="steam-status steam-wishlist steam-games">
-    <label{{if eq $.Field "steam_id"}} class="invalid"{{end}}>{{t "steam.id_label"}}
-      <input name="steam_id" value="{{if eq $.Field "steam_id"}}{{$.Form.Get "steam_id"}}{{else}}{{.SteamID}}{{end}}" inputmode="numeric" autocomplete="off" aria-describedby="steam-hint"
-        pattern="\s*(7656[0-9]{13}|(https?://)?(www\.)?steamcommunity\.com/profiles/[0-9]{17}/?)\s*" title="{{t "steam.invalid_id"}}"></label>
-    <p class="hint" id="steam-hint"><span>{{t "steam.id_hint"}}</span></p>
-    <button data-save>{{t "action.save"}}</button>
-  </form>
-  {{- $syncing := eq .State "syncing"}}
-  <div id="steam-status" class="part"{{if and .SteamID $syncing}} data-poll="steam-status steam-games"{{end}}>
-  {{- if .SteamID}}{{$synced := ""}}{{with .LastSync}}{{$synced = t "stores.synced" (date .)}}{{end}}
-    <div class="setting-row">
-      {{if $syncing}}<span role="status"><span class="status status-backlog">{{t "stores.syncing"}}</span></span>
-      <a class="button small" href="/settings/stores/steam" data-fallback>{{t "action.reload"}}</a>
-      {{else}}<span role="status">
-        {{- if eq .State "private"}}<span class="status status-failed">{{t "stores.private"}}</span>
-        {{- else if eq .State "failed"}}<span class="status status-paused">{{t "stores.failed"}}</span>
-        {{- else}}<span class="status{{if $synced}} status-done{{end}}">{{or $synced (t "steam.never_synced")}}</span>{{end}}
-        {{- if and $synced (ne .State "ok")}} <span class="meta grant-meta">{{$synced}}</span>{{end}}</span>
-      <form method="post" action="/settings/steam/sync"><button class="small">{{t "steam.sync_now"}}</button></form>{{end}}
-    </div>
-  {{end -}}
-  </div>
-  <div id="steam-wishlist" class="part">
-  {{- if .SteamID}}<form method="post" action="/settings/steam/wishlist" class="stack" autocomplete="off" data-autosave="steam-status steam-games">
-    <label class="check"><input type="checkbox" name="wishlist" value="1"{{if .WantsWishlist}} checked{{end}}> {{t "wish.setting"}}</label>
-    <button data-save>{{t "action.save"}}</button>
-  </form>{{end -}}
-  </div>
-  {{else}}
-  <p class="muted">{{t "steam.disabled"}}</p>
-  {{end}}
-  <div id="steam-games" class="part">
-  {{- if and .Enabled .SteamID}}{{if eq .State "private"}}<p class="error">{{t "steam.private"}}</p>{{end}}{{if .NoWishlist}}<p class="error">{{t "wish.none"}}</p>{{end}}{{end}}
-  {{- if or .SteamID .Summary.Tracked (index .Summary.Counts "played") (index .Summary.Counts "unplayed") (index .Summary.Counts "ignored")}}
-  <a class="setting-link" href="/inbox?show=played">{{tn "steam.inbox_link" (index .Summary.Counts "played")}}</a>
-  {{end -}}
-  </div>
-  {{end}}
 </div>
 {{end}}

@@ -191,9 +191,14 @@ func TestSteamInbox(t *testing.T) {
 	if got := appIDs(must[[]SteamGame](t)(s.SteamInbox(ctx, u, SteamIgnored))); !slices.Equal(got, []int64{10}) {
 		t.Errorf("ignored %v", got)
 	}
-	sum := must[SteamSummary](t)(s.SteamSummary(ctx, u))
-	if sum.Tracked != 2 || sum.Counts[SteamIgnored] != 1 || sum.Counts[SteamUnplayed] != 1 || sum.Counts[SteamPlayed] != 0 || !sum.LastSync.Equal(day2) {
-		t.Errorf("summary %+v", sum)
+	if n := must[map[string]StoreCounts](t)(s.StoreCounts(ctx, u))[ServiceSteam]; n != (StoreCounts{Games: 4, Tracked: 2, Untracked: 1, Ignored: 1}) {
+		t.Errorf("counts %+v", n)
+	}
+	if at := must[time.Time](t)(s.SteamSynced(ctx, u)); !at.Equal(day2) {
+		t.Errorf("synced %v", at)
+	}
+	if at := must[time.Time](t)(s.SteamSynced(ctx, user(t, s, "robin@example.com"))); !at.IsZero() {
+		t.Errorf("synced %v, with no games", at)
 	}
 	check(t, s.SetSteamIgnored(ctx, u, 10, false))
 	if got := appIDs(must[[]SteamGame](t)(s.SteamInbox(ctx, u, SteamPlayed))); !slices.Equal(got, []int64{10}) {

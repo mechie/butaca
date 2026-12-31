@@ -107,8 +107,15 @@ func TestOwned(t *testing.T) {
 
 	// What Steam says can't be taken back, until it stops.
 	at := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	check(t, s.SetSteamID(ctx, u, "76561190000000001"))
 	check(t, s.SaveSteamGames(ctx, u, []SteamOwned{{AppID: 7, Name: "Lantern Keep"}, {AppID: 8, Name: "Tidebound"}}, at))
 	is("synced", "steam s, physical h")
+	check(t, s.SetSteamID(ctx, u, ""))
+	is("disconnected", "physical h")
+	check(t, s.SetSteamID(ctx, u, "76561190000000001"))
+	is("connected again, before a sync", "physical h")
+	check(t, s.SaveSteamGames(ctx, u, []SteamOwned{{AppID: 7, Name: "Lantern Keep"}, {AppID: 8, Name: "Tidebound"}}, at))
+	is("and after", "steam s, physical h")
 	set(nil, []string{"steam"}, "")
 	is("synced still", "steam s, physical h")
 	check(t, s.SaveSteamGames(ctx, u, []SteamOwned{{AppID: 8, Name: "Tidebound"}}, at.Add(time.Hour)))
