@@ -1,10 +1,13 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -230,20 +233,133 @@ func TestWishlistNotSaved(t *testing.T) {
 	s.box("opened again", true)
 }
 
-// A page loaded again while a change is being saved shows it once it is.
+// wishPosts has hold keep back the wishlist changes sent that keep picks,
+// by how many came before, and lists what each sent, in order.
+func (s *session) wishPosts(keep func(n int, r *http.Request) bool) (posts func() []string, release func()) {
+	s.t.Helper()
+	var mu sync.Mutex
+	var sent []string
+	release = s.hold(func(r *http.Request) bool {
+		if r.Method != http.MethodPost || r.URL.Path != gogPage+"/wishlist" {
+			return false
+		}
+		body, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		mu.Lock()
+		defer mu.Unlock()
+		sent = append(sent, string(body))
+		return keep(len(sent)-1, r)
+	})
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(sent)
+	}, release
+}
+
+// elsewhere returns what asks the app for a page outside the browser, past
+// what's held.
+func (s *session) elsewhere(path string) (page func() string) {
+	s.t.Helper()
+	at := s.app.proxy(s.t, s.c.login(), "E2E Tester", &holds{}) + path
+	return func() string {
+		res, err := http.Get(at)
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		defer res.Body.Close()
+		body, err := io.ReadAll(res.Body)
+		if err != nil || res.StatusCode != http.StatusOK {
+			s.t.Fatalf("%s: HTTP %d, %v", path, res.StatusCode, err)
+		}
+		return string(body)
+	}
+}
+
+// A page loaded again while a change is being saved shows the change, and
+// the sync it starts.
 func TestWishlistSavedAfterReload(t *testing.T) {
-	_, gated := gateStores(t)
+	gate, gated := gateStores(t)
+	gate.answer("gog", http.StatusOK)
 	s := start(t, gated)
 	s.connectGOG()
-	release := s.hold(func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/wishlist") })
+	s.eventually("the sync to end", func(context.Context) bool { return s.count(syncNow) == 1 })
+	gate.answer("gog", 0)
+	posts, release := s.wishPosts(func(int, *http.Request) bool { return true })
+	s.tap(wishBox)
+	s.eventually("the save", func(context.Context) bool { return len(posts()) == 1 })
+	s.open(gogPage)
+	s.box("loaded again before it's saved", true)
+	release()
+	s.eventually("the sync", func(context.Context) bool { return s.count("[data-poll]") == 1 })
+	gate.answer("gog", http.StatusOK)
+	s.eventually("the sync to end", func(context.Context) bool { return s.count(syncNow) == 1 && s.count("html.polling") == 0 })
+	s.box("saved", true)
+	n := len(posts())
+	s.open(gogPage)
+	s.box("opened again", true)
+	if got := posts(); len(got) != n {
+		t.Errorf("sent again once saved: %q", got)
+	}
+}
+
+// A change that waited for the one before to be saved is sent as the page
+// is left, and the one before doesn't undo it.
+func TestWishlistLeftWhileChanging(t *testing.T) {
+	gate, gated := gateStores(t)
+	gate.answer("gog", http.StatusOK)
+	s := start(t, gated)
+	s.connectGOG()
+	s.eventually("the sync to end", func(context.Context) bool { return s.count(syncNow) == 1 })
+	first := make(chan context.Context, 1)
+	posts, release := s.wishPosts(func(n int, r *http.Request) bool {
+		if n == 0 {
+			first <- r.Context()
+		}
+		return n == 0
+	})
+	s.tap(wishBox)
+	s.eventually("the save", func(context.Context) bool { return len(posts()) == 1 })
+	s.tap(wishBox)
+	s.tap(wishBox)
+	s.tap(wishBox)
+	s.open("/library")
+	s.eventually("the last change", func(context.Context) bool { return len(posts()) == 2 })
+	select {
+	case <-(<-first).Done():
+	case <-time.After(10 * time.Second):
+		t.Error("the one before it can still arrive")
+	}
+	release()
+	if got, want := posts(), []string{"wishlist=1", ""}; !slices.Equal(got, want) {
+		t.Errorf("sent %q, want %q", got, want)
+	}
+	s.open(gogPage)
+	s.box("opened again", false)
+}
+
+// A change made while a save fails is sent, though the server may still say
+// it has nothing new: what failed may yet arrive.
+func TestWishlistChangedWhileFailing(t *testing.T) {
+	gate, gated := gateStores(t)
+	gate.answer("gog", http.StatusOK)
+	s := start(t, gated)
+	s.connectGOG()
+	s.eventually("the sync to end", func(context.Context) bool { return s.count(syncNow) == 1 })
+	posts, _ := s.wishPosts(func(int, *http.Request) bool { return false })
+	step(s, "lose the first save", chromedp.Evaluate[bool](`(was => {
+		window.fetch = (u, o) => o && o.method === "POST" ? new Promise((_, fail) => window.fail = () => {
+			window.fetch = was;
+			fail(new TypeError("offline"));
+		}) : was(u, o);
+		return true;
+	})(window.fetch)`))
 	s.tap(wishBox)
 	s.eventually("the save", func(context.Context) bool { return s.count("form[data-sent]") == 1 })
-	s.open(gogPage)
-	s.box("loaded again before it's saved", false)
-	release()
-	s.eventually("the box to say so", func(context.Context) bool {
-		return s.numbers(`[+document.querySelector("` + wishBox + `").checked]`)[0] == 1
-	})
+	s.tap(wishBox)
+	step(s, "it fails", chromedp.Evaluate[bool](`(window.fail(), true)`))
+	s.eventually("the last change", func(context.Context) bool { return slices.Equal(posts(), []string{""}) })
+	s.box("off again", false)
 }
 
 // What a poll asked for before a change was saved says is out of date once
@@ -282,12 +398,14 @@ func TestSignedOutBySaving(t *testing.T) {
 	gate.answer("gog", http.StatusOK)
 	s := start(t, gated)
 	s.connectGOG()
-	const connect = `form[action="` + gogPage + `"]`
+	const connectAction = `action="` + gogPage + `"`
+	const connect = `form[` + connectAction + `]`
 	s.eventually("the sync to end", func(context.Context) bool { return s.count(syncNow) == 1 })
 	gate.answer("gog", http.StatusUnauthorized)
 	release := s.hold(func(r *http.Request) bool { return r.Method == http.MethodGet && r.URL.Path == gogPage })
 	s.tapWish()
-	time.Sleep(time.Second) // the sync ends before the page asks
+	page := s.elsewhere(gogPage)
+	s.eventually("the sync to end, before the page asks", func(context.Context) bool { return strings.Contains(page(), connectAction) })
 	release()
 	s.eventually("the sign-in", func(context.Context) bool { return s.count(connect) == 1 })
 	s.wantContains("#store-connect", "GOG")

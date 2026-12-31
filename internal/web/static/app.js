@@ -335,6 +335,38 @@
     });
   });
   poll();
+  // A setting still being saved as its page was left, less than a minute
+  // ago, may not be in this one yet: it's put back, and sent again.
+  var left = leftSaving();
+  each(document.querySelectorAll("form[data-autosave]"), function (f) {
+    var values = left[f.getAttribute("action")];
+    if (values === undefined) return;
+    forgetLeft();
+    if (values === filled(f)) return;
+    put(f, values, true);
+    f.requestSubmit();
+  });
+  // Leaving gives up a save under way: what the setting is by now goes in
+  // a request that outlives the page, and that no older one can follow (a
+  // browser doesn't take back one sent with keepalive).
+  window.addEventListener("pagehide", function () {
+    var saving = {}, any = false;
+    each(document.querySelectorAll("form[data-autosave][data-sent]"), function (f) {
+      var values = f.again && f.checkValidity() ? filled(f) : f.sending;
+      if (typeof values !== "string") return; // a search's, or saved
+      f.sent.abort();
+      fetch(f.getAttribute("action"), {
+        keepalive: true, method: "POST", body: new URLSearchParams(values), credentials: "same-origin", headers: { "Butaca-Go": "1" },
+      }).catch(function () {});
+      saving[f.getAttribute("action")] = values;
+      any = true;
+    });
+    if (!any) return;
+    try {
+      sessionStorage.setItem("changed", String(Date.now()));
+      sessionStorage.setItem("saving", JSON.stringify({ at: Date.now(), forms: saving }));
+    } catch (e) {}
+  });
   window.addEventListener("pointermove", function mouse(ev) {
     if (ev.pointerType !== "mouse") return;
     root.classList.add("mouse");
@@ -709,8 +741,8 @@
   // field to fix, something gone) is a page, shown in place, but for a
   // server's error, which says why if it can, or an answer that isn't a
   // page: the form stays, as it holds the only copy of what was typed.
-  // Settings (data-autosave) are sent even if the page is left meanwhile,
-  // and once saved redraw only their regions, if they name them.
+  // Settings (data-autosave), once saved, redraw only their regions, if
+  // they name them.
   function post(form, button) {
     var auto = form.dataset.autosave;
     var task = form.dataset.task !== undefined && !form.closest(".sheet");
@@ -728,9 +760,9 @@
       root.classList.remove("loading");
     };
     // again sends a setting that was changed again while it was being saved
-    // (its change event left it to this), or is back as it was when it isn't
-    // known whether that arrived (unsure). Text still being typed waits for
-    // its change event.
+    // (its change event left it to this), or is back as it was after a save
+    // that failed, which may still arrive (unsure). Text still being typed
+    // waits for its change event.
     form.again = false;
     var again = function (unsure) {
       if (!form.again || filled(form) === values) return false;
@@ -743,15 +775,19 @@
       unsent(form, false);
       poll(auto.split(" "));
     };
+    form.sent = new AbortController();
     fetch(form.getAttribute("action"), {
-      keepalive: auto !== undefined, method: "POST", body: form.enctype === "multipart/form-data" ? data : new URLSearchParams(data), credentials: "same-origin", headers: { "Butaca-Go": "1" },
+      method: "POST", body: form.enctype === "multipart/form-data" ? data : new URLSearchParams(data), credentials: "same-origin", headers: { "Butaca-Go": "1" }, signal: form.sent.signal,
     }).then(function (r) {
       try {
         sessionStorage.setItem("changed", String(Date.now()));
       } catch (e) {}
       var to = r.headers.get("Butaca-Go");
       if (!to && (r.status >= 500 || !/^text\/html/.test(r.headers.get("Content-Type")))) throw r;
-      if (to && auto !== undefined) form.saved = values;
+      if (to && auto !== undefined) {
+        form.saved = values;
+        form.sending = null;
+      }
       if (to && auto && samePage(new URL(to, location.href), location)) {
         stay();
         again();
@@ -774,7 +810,7 @@
         return failed(err, document.body.dataset.offline);
       }
       return asKept(form).then(function (asked) {
-        if (again(!asked)) return;
+        if (again(true)) return;
         if (form.saved === values || before !== null && form.saved !== before && became(values, form.saved)) { // only the answer was lost
           if (filled(form) === values) put(form, form.saved, true);
           if (auto) return stay();
@@ -787,6 +823,23 @@
         return failed(err, document.body.dataset.offlineSetting);
       });
     });
+  }
+
+  // leftSaving is what settings forms left within a minute were saving, as
+  // filled gives it, by their actions.
+  function leftSaving() {
+    try {
+      var saving = JSON.parse(sessionStorage.getItem("saving"));
+      return saving && Date.now() - saving.at < 60000 ? saving.forms : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function forgetLeft() {
+    try {
+      sessionStorage.removeItem("saving");
+    } catch (e) {}
   }
 
   // filled is what a form would send, to tell whether it changed.
@@ -903,6 +956,7 @@
   // put sets a form's boxes and choices to values (filled's), and with
   // typed its text fields too.
   function put(form, values, typed) {
+    if (values === null) return; // it isn't known
     var q = new URLSearchParams(values);
     each(form.querySelectorAll("input"), function (i) {
       if (i.type === "checkbox" || i.type === "radio") i.checked = q.getAll(i.name).indexOf(i.value) >= 0;
