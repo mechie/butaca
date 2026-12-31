@@ -301,9 +301,12 @@ func TestWishlistSavedAfterReload(t *testing.T) {
 	}
 }
 
-// So does Settings, whose theme changes the whole page.
+// So does Settings, whose theme changes the whole page, also while a store
+// syncs.
 func TestThemeSavedAfterReload(t *testing.T) {
-	s := start(t)
+	_, gated := gateStores(t)
+	s := start(t, gated)
+	s.connectGOG()
 	s.open("/settings")
 	release := s.hold(func(r *http.Request) bool { return r.Method == http.MethodPost })
 	s.tap(theme("dark"))
@@ -465,6 +468,28 @@ func TestSteamIDTypedOverAfterEnter(t *testing.T) {
 	s.open("/settings/stores/steam")
 	if v := s.value(field); v != steamID {
 		t.Errorf("saved %q", v)
+	}
+}
+
+// One the server refuses while another is being typed: a message says so,
+// and what's typed stays.
+func TestSteamIDRefusedWhileTyping(t *testing.T) {
+	steam := fakeWishlist(t, 2030)
+	s := start(t, withEnv("STEAM_API_KEY=e2e-steam-key", "BUTACA_STEAM_API_BASE="+steam.URL))
+	const field = `input[name=steam_id]`
+	s.open("/settings/stores/steam")
+	release := s.hold(func(r *http.Request) bool { return r.Method == http.MethodPost })
+	s.typeIn(field, "https://steamcommunity.com/profiles/12345678901234567\r")
+	s.eventually("the save", func(context.Context) bool { return s.count("form[data-sent]") == 1 })
+	step(s, "type another", chromedp.Evaluate[bool](`(document.querySelector("`+field+`").value = "7656", true)`))
+	release()
+	s.eventually("what's wrong", func(context.Context) bool { return s.count(`[data-hook=toast][role=alert]`) == 1 })
+	s.wantRejected()
+	if v := s.value(field); v != "7656" {
+		t.Errorf("it holds %q", v)
+	}
+	if s.count("form[data-sent]") != 0 {
+		t.Error("it can't be sent again")
 	}
 }
 

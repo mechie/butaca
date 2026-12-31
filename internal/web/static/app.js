@@ -801,6 +801,10 @@
         go(new URL(to, location.href), task, form.dataset.gone);
         return;
       }
+      if (auto !== undefined && filled(form) !== values) { // other text is being typed there
+        ready();
+        return failed(r);
+      }
       return r.text().then(function (page) {
         stop(); // its own script takes over
         document.open();
@@ -1376,7 +1380,8 @@
           return;
         }
         if (said && status(ids) !== was) said.textContent = status(ids);
-        each(document.querySelectorAll("form[data-autosave]"), function (f) {
+        // One with no regions changes the page: it's loaded again (arrive).
+        each(document.querySelectorAll('form[data-autosave]:not([data-autosave=""])'), function (f) {
           // As the server has it: a profile's link is its ID, and a save
           // may have arrived after this page was drawn.
           var there = twin(f, doc);
