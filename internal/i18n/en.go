@@ -1226,7 +1226,7 @@ var en = map[string]string{
 	"oauth.access_read":       "Read only",
 	"oauth.access_write":      "Read and change",
 	"oauth.access_read_hint":  "Answers questions about your library.",
-	"oauth.access_write_hint": "Can also add works, log what you watch, read and play, and take things off the backlog. Each change is listed under this connection in Settings, with Undo.",
+	"oauth.access_write_hint": "Can also add works, note who recommended them, log what you watch, read and play, and take things off the backlog. Each change is listed under this connection in Settings, with Undo.",
 	"oauth.reads":             "Reads",
 	"oauth.reads_writes":      "Reads and changes",
 
@@ -1249,6 +1249,7 @@ var en = map[string]string{
 	"assist.action.edit_pass":          "Edited a pass of %s",
 	"assist.action.delete_pass":        "Deleted a pass of %s",
 	"assist.action.take_off_backlog":   "Took %s off the backlog",
+	"assist.action.add_recommender":    "Noted who recommended %s",
 	"assist.action.set_owned.one":      "Marked %d game as owned on %s",
 	"assist.action.set_owned.other":    "Marked %d games as owned on %s",
 	"assist.action.set_owned_as.one":   "Marked %d game as owned: %s",
