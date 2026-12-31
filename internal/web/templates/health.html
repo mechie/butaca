@@ -20,9 +20,11 @@
     {{template "thumb" dict "Cover" .Cover "Type" .Type "Title" .Title}}
     <span class="row-main">
       <a class="title" data-hook="title" id="{{$id}}" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
-      <span class="meta">{{with .Season}}{{t "seasons.short" .}} · {{end}}
-        {{- with .Started}}{{t "pass.started_on" (date .)}}{{end}}{{if and .Started .Finished}} · {{end}}{{with .Finished}}{{t "health.finished" (date .)}}{{end}}</span>
-      <span class="meta">{{if .Future}}{{t "health.dates.future"}}{{else}}{{t "health.dates.before" (date .Release)}}{{end}}</span>
+      {{$season := ""}}{{with .Season}}{{$season = printf "%s · " (t "seasons.short" .)}}{{end}}
+      {{- if or .StartedAhead .StartedEarly}}<span class="meta">{{$season}}{{t "pass.started_on" (date .Started)}}</span>{{$season = ""}}{{end}}
+      {{if and .StartedEarly (not .FinishedEarly)}}<span class="meta">{{t "health.dates.before" (date .Release)}}</span>{{end}}
+      {{- if or .FinishedAhead .FinishedEarly}}<span class="meta">{{$season}}{{t "health.finished" (date .Finished)}}</span>{{end}}
+      {{if .FinishedEarly}}<span class="meta">{{t "health.dates.before" (date .Release)}}</span>{{end}}
     </span>
     <div class="trail">
       <a class="button small" href="/passes/{{pid .PassID}}/edit" aria-describedby="{{$id}}">{{t "action.edit"}}</a>
@@ -58,7 +60,8 @@
     {{template "thumb" dict "Cover" .A.Work.CoverPath "Type" .A.Work.Type "Title" .A.Work.Shown}}
     <span class="row-main">
       <a class="title" data-hook="title" id="{{$id}}" href="/entries/{{pid .A.ID}}">{{.A.Work.Shown}}</a>
-      <span class="meta">{{template "health_origin" .A}} · <a href="/entries/{{pid .B.ID}}">{{t "health.twice.also"}} {{template "health_origin" .B}}</a></span>
+      <span class="meta">{{template "health_origin" .A}}</span>
+      <span class="meta"><a href="/entries/{{pid .B.ID}}">{{t "health.twice.also"}} {{template "health_origin" .B}}</a></span>
     </span>
     <div class="trail">
       {{with .Fix}}<a class="button small" href="{{.}}" aria-describedby="{{$id}}">{{t "health.twice.fix"}}</a>{{end}}

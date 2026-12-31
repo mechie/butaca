@@ -27,15 +27,16 @@ import (
 // A podcast already in the library (added by hand, or by the Keep
 // import) is found rather than duplicated: by those refs on live rows
 // (under any spelling of their feed URL), else by feed URL (a Podcast
-// Index work's external_ids.feed_url), else by title. If that entry
-// already has passes of its own, the import leaves them alone and adds
-// only the activity rows; an entry counts a year once, whichever
-// spelling of the feed's URL added it. A podcast in the catalog but not
-// in the library (same feed URL) gets an entry on that work. Anything
-// else becomes a custom work, with what matching needs in
-// metadata.antennapod (ImportHints: the author, the website and the feed
-// URL). Rows in the Trash are not looked at: after a rollback, importing
-// again makes new ones.
+// Index work's external_ids.feed_url), else by title, but for one that
+// held a web address (Podcast.TitleHadURL). If that entry already has
+// passes of its own, the import leaves them alone and adds only the
+// activity rows; an entry counts a year once, whichever spelling of the
+// feed's URL added it. A podcast in the catalog but not in the library
+// (same feed URL) gets an entry on that work. Anything else becomes a
+// custom work, with what matching needs in metadata.antennapod
+// (ImportHints: the author, the website, the feed URL and whether the
+// title held one). Rows in the Trash are not looked at: after a rollback,
+// importing again makes new ones.
 
 // AntennaPodReport says what an import did (or, dry, would do).
 type AntennaPodReport struct {
@@ -231,11 +232,15 @@ func (im *apImport) loadLibrary() error {
 	lib, err := queryList(im.ctx, im.tx, func(r scanner) (apEntry, error) {
 		var e apEntry
 		var title, original, feed string
-		err := r.Scan(&e.id, &title, &original, &feed)
-		e.titles, e.feedURL = scanTitles(title, original), normFeedURL(feed)
+		var hadURL bool
+		err := r.Scan(&e.id, &title, &original, &feed, &hadURL)
+		if e.feedURL = normFeedURL(feed); !hadURL {
+			e.titles = scanTitles(title, original)
+		}
 		return e, err
 	}, `SELECT e.id, w.title, coalesce(w.original_title, ''),
-			coalesce(CAST(w.external_ids ->> '$.feed_url' AS TEXT), CAST(w.metadata ->> '$.antennapod.feed_url' AS TEXT), '')
+			coalesce(CAST(w.external_ids ->> '$.feed_url' AS TEXT), CAST(w.metadata ->> '$.antennapod.feed_url' AS TEXT), ''),
+			coalesce(w.metadata ->> '$.antennapod.title_had_url', 0)
 		FROM library_entries e JOIN works w ON w.id = e.work_id
 		WHERE e.user_id = ? AND e.deleted_at IS NULL AND w.deleted_at IS NULL AND w.type = 'podcast'
 		ORDER BY e.id`, im.user)
@@ -297,7 +302,7 @@ func (im *apImport) find(p antennapod.Podcast, ref string) (entryID int64, how s
 	if id, ok := im.byFeed[normFeedURL(p.URL)]; ok {
 		return id, "feed URL"
 	}
-	if id, ok := im.byTitle[normTitle(p.Title)]; ok && !p.TitleFromHost {
+	if id, ok := im.byTitle[normTitle(p.Title)]; ok && !p.TitleFromHost && !p.TitleHadURL {
 		return id, "title"
 	}
 	return 0, ""
@@ -349,13 +354,14 @@ func (im *apImport) podcast(p antennapod.Podcast, rep *AntennaPodReport) (Antenn
 		row.Found = "catalog"
 		if work.id == 0 {
 			row.Found = "new"
-			h := ImportHints{Creator: p.Author, Links: links(p.Link), Uncertain: p.TitleScrubbed || p.TitleFromHost, FeedURL: p.URL}
+			h := ImportHints{Creator: p.Author, Links: links(p.Link), Uncertain: p.TitleScrubbed || p.TitleFromHost,
+				FeedURL: p.URL, TitleHadURL: p.TitleHadURL}
 			hints, _ := json.Marshal(map[string]any{"antennapod": h})
 			if work.id, err = im.exec(`INSERT INTO works (type, title, is_custom, metadata, created_by) VALUES ('podcast', ?, 1, ?, ?)`,
 				p.Title, string(hints), im.user); err != nil {
 				return row, err
 			}
-			if !p.TitleFromHost {
+			if !p.TitleFromHost && !p.TitleHadURL {
 				work.titles = []string{normTitle(p.Title)}
 			}
 		}
@@ -483,6 +489,16 @@ func links(link string) []string {
 // an accent (one letter, or a letter and a mark) don't matter.
 func normTitle(s string) string {
 	return strings.Join(strings.Fields(strings.ToLower(norm.NFC.String(s))), " ")
+}
+
+// EntryFeedURL is the feed the AntennaPod import made the entry's work
+// from, "" for any other.
+func (s *Store) EntryFeedURL(ctx context.Context, userID, id int64) (string, error) {
+	var feed string
+	err := s.q(ctx).QueryRowContext(ctx, `SELECT coalesce(w.metadata ->> '$.antennapod.feed_url', '')
+		FROM library_entries e JOIN works w ON w.id = e.work_id
+		WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL`, id, userID).Scan(&feed)
+	return feed, notFound(err)
 }
 
 // SameFeed reports whether two URLs name the same feed (normFeedURL).

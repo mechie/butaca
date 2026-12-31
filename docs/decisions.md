@@ -261,7 +261,8 @@ aliases are whole tokens: `person_aliases`, one alias to many people,
 rather than `people.aliases JSON`.
 A name, a tag's and a collection's too, is one whatever its capitals, in
 any alphabet (`store.SameName`: SQLite's `NOCASE` knows only A to Z), but
-its accents tell it apart.
+its accents tell it apart. The suggestions as people are typed set accents
+aside, the name spelled as typed first.
 
 ### Plays and live events (2026-10-24)
 - A co-op play is won or lost by the table, so it counts toward the win
@@ -546,7 +547,7 @@ Imported custom works are matched afterwards (`internal/match`).
   same provider, so an identical title is accepted unless another work
   shares it (a remake), and a subtitle match needs the year or author. A
   match marked `uncertain` (a hedged import line, a title or other title
-  an email was taken out of, or a podcast named for its feed's host)
+  an email or URL was taken out of, or a podcast named for its feed's host)
   always goes to review. Provider titles are trimmed as they come in; a
   work without one is never stored, and a season without one is named
   by its number, as TMDB names them ("Season 2").
@@ -570,6 +571,11 @@ Imported custom works are matched afterwards (`internal/match`).
 ### A wrong match is fixed from the entry (2026-11-28)
 Providers hold duplicates and namesakes. Fix match moves the entry onto
 another work.
+- **It opens with the title searched**, at the source the match came from
+  only, and waits a second for it at most: a slower one's results come in
+  once the page is there. What "AntennaPod import" keeps from providers
+  isn't sent, nor put in the search box: an email or URL in the title is
+  left out, and a podcast named for its feed's host isn't searched for.
 - **Only the user's entry moves.** Provider works are shared, so the old
   one stays as it is, and nothing is merged into it: it was a different
   record.
@@ -615,8 +621,10 @@ listened (`docs/research/antennapod.md` has the format).
   done by the user. An entry with its own passes only gets activity rows,
   so it isn't consumed twice. A podcast is found by the refs its earlier
   imports left (under any spelling of its feed's URL, so one renamed
-  since is still found), then by feed URL, then by title. Rows in the
-  Trash aren't looked at: a re-import after a rollback imports afresh.
+  since is still found), then by feed URL, then by title (but one that
+  held a URL neither finds nor is found: what's left can be any
+  podcast's, until the user renames it). Rows in the Trash aren't looked
+  at: a re-import after a rollback imports afresh.
 - **A rollback keeps the user's own work**: an entry the import made
   that has since had a pass or activity logged by hand stays, and only
   the import's rows go.
@@ -626,9 +634,11 @@ listened (`docs/research/antennapod.md` has the format).
   token in no fixed place, and a short token looks like a public feed's
   ID, so no check of a URL can tell them apart. Matching searches by
   title and compares feed URLs locally; the cost is that a renamed or
-  generic podcast goes to review.
-- **Emails in titles aren't sent or stored**: some private feeds put the
-  subscriber's address there.
+  generic podcast goes to review. A URL in a title is taken out of what's
+  searched too, and so is the feed's own address without its "https://",
+  its host as "xn--…" or in its own letters (`golang.org/x/net/idna`).
+- **Emails and addresses in titles aren't sent or stored**: some private
+  feeds put the subscriber's email or the feed's address there.
 
 ### Steam import (2026-10-28)
 - **The key is server config, the Steam ID the user's**: an env ID

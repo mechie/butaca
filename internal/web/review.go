@@ -213,7 +213,7 @@ func (s *server) renderReviewItem(w http.ResponseWriter, r *http.Request, code i
 		data.Query = match.SearchTitle(m)
 	}
 	if query != "" && len(sources) > 0 {
-		res := s.searchIn(r, sources, m.Type, query, q["src"])
+		res := s.searchIn(r, sources, m.Type, query, q["src"], searchFirstWait)
 		found := make([]reviewCandidate, len(res.Results))
 		for i, c := range res.Results {
 			mc := store.MatchCandidate{Source: c.Source, ID: c.ID, Title: c.Title, OriginalTitle: c.OriginalTitle,

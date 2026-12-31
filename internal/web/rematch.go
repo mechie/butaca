@@ -42,17 +42,34 @@ func (s *server) renderRematch(w http.ResponseWriter, r *http.Request, code int,
 	}
 	typ := e.Work.Type
 	q := r.URL.Query()
-	query := strings.TrimSpace(q.Get("q"))
+	feed, err := s.store.EntryFeedURL(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// The title, but for what never goes to a provider (decision
+	// "AntennaPod import"); "" if that's all of it.
+	title := match.SearchTitle(store.Match{Title: e.Work.Title, Hints: store.ImportHints{FeedURL: feed}})
+	query, picked, wait := strings.TrimSpace(q.Get("q")), q["src"], searchFirstWait
+	if !q.Has("q") && len(sources) > 0 && code != http.StatusBadGateway {
+		// Just opened: the title is searched, where the match came from.
+		// Not when fetching the pick failed: a provider that's down isn't
+		// asked again at once.
+		query, wait = title, searchOpenWait
+		if len(picked) == 0 {
+			picked = []string{s.matchedSource(e.Work, sources)}
+		}
+	}
 	data := rematchData{Entry: e, Query: query, Problem: problem, Link: r.PostForm.Get("link")}
 	if l, ok := sourceFor(e.Work); ok {
 		data.Source = &l
 	}
 	if query == "" {
-		data.Query = e.Work.Title
+		data.Query = title
 	}
 	data.Sources = sources
 	if query != "" && len(sources) > 0 {
-		res := s.search(r, typ, query, q["src"])
+		res := s.search(r, typ, query, picked, wait)
 		for i := range res.Results {
 			c := &res.Results[i]
 			if c.EntryID == e.ID {
@@ -62,6 +79,11 @@ func (s *server) renderRematch(w http.ResponseWriter, r *http.Request, code int,
 		}
 		data.Results, data.Failed, data.Picked = res.Results, res.Failed, res.picked()
 		data.Pending, data.Again, data.SearchProblem = res.Pending, searchAgainURL(r), res.Problem
+		if r.Method == http.MethodPost {
+			// The page would look for them at its address, which can be
+			// another search's.
+			data.Pending = nil
+		}
 	} else if len(sources) > 0 {
 		data.Picked = map[string]bool{s.matchedSource(e.Work, sources): true}
 	}

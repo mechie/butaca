@@ -191,8 +191,8 @@ func (m *Matcher) matchAnime(ctx context.Context, userID int64, ms []store.Match
 	for i := range ms {
 		seen[i] = map[string]bool{}
 	}
-	// Titles go out with email addresses taken out, as other searches'
-	// do (searchable); a title that held one goes to review.
+	// Titles go out with email addresses and URLs taken out, as other
+	// searches' do (searchable); a title that held one goes to review.
 	queries := make([][]string, len(ms))
 	for i := range ms {
 		queries[i] = searchable(&ms[i])

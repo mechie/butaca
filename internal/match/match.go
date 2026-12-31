@@ -13,8 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -216,12 +214,12 @@ func titled(found []provider.Candidate) []provider.Candidate {
 	return slices.DeleteFunc(found, func(c provider.Candidate) bool { return strings.TrimSpace(c.Title) == "" })
 }
 
-// searchable returns the titles to search a match by, with any email
-// address taken out of them and of the match. A title that held one goes
-// to review, since all that's left may not name the work; so does a
-// podcast named for its feed's host, which isn't searched for at all.
+// searchable returns the titles to search a match by, with what never
+// goes to a provider taken out of them and of the match. A title that held
+// some goes to review, since all that's left may not name the work; so does
+// a podcast named for its feed's host, which isn't searched for at all.
 func searchable(mt *store.Match) []string {
-	title, scrubbed := provider.ScrubEmail(mt.Title)
+	title, scrubbed := provider.ScrubTitle(mt.Title, mt.Hints.FeedURL)
 	mt.Title = title
 	mt.Hints.Uncertain = mt.Hints.Uncertain || scrubbed
 	if feedHost(*mt) {
@@ -233,7 +231,7 @@ func searchable(mt *store.Match) []string {
 		queries = append(queries, title)
 	}
 	if len(mt.Hints.AltTitles) > 0 {
-		alt, scrubbed := provider.ScrubEmail(mt.Hints.AltTitles[0])
+		alt, scrubbed := provider.ScrubTitle(mt.Hints.AltTitles[0], mt.Hints.FeedURL)
 		mt.Hints.Uncertain = mt.Hints.Uncertain || scrubbed
 		if strings.TrimSpace(alt) != "" {
 			queries = append(queries, alt)
@@ -242,37 +240,22 @@ func searchable(mt *store.Match) []string {
 	return queries
 }
 
-// SearchTitle is what to offer to search a match by: its title, with
-// no email address in it, and none when the title is its feed's host
-// (an AntennaPod feed with no title of its own), since feed URLs are
-// never sent to a provider.
+// SearchTitle is what to search a match by, or offer to: its title less
+// what never goes to a provider, and none when the title is its feed's host
+// (an AntennaPod feed with no title of its own).
 func SearchTitle(mt store.Match) string {
-	title, _ := provider.ScrubEmail(mt.Title)
-	mt.Title = title
+	mt.Title, _ = provider.ScrubTitle(mt.Title, mt.Hints.FeedURL)
 	if feedHost(mt) {
 		return ""
 	}
-	return title
+	return mt.Title
 }
 
 // feedHost reports whether the match's title is its feed URL's host,
 // with or without its port, "www." or a trailing dot (an edited title
 // can drop them).
 func feedHost(mt store.Match) bool {
-	u, err := url.Parse(mt.Hints.FeedURL)
-	if err != nil || u.Hostname() == "" {
-		return false
-	}
-	var bare func(string) string
-	bare = func(h string) string {
-		h = strings.ToLower(strings.TrimSpace(h))
-		if host, port, err := net.SplitHostPort(h); err == nil {
-			return net.JoinHostPort(bare(host), port)
-		}
-		return strings.TrimPrefix(strings.TrimSuffix(h, "."), "www.")
-	}
-	title := bare(mt.Title)
-	return title == bare(u.Host) || title == bare(u.Hostname())
+	return slices.Contains(provider.FeedHosts(mt.Hints.FeedURL), provider.BareHost(mt.Title))
 }
 
 // sameFeed reports whether a search result is the feed itself, which

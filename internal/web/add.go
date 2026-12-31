@@ -44,7 +44,7 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 		typ = c.Value
 	}
 	form := url.Values{"type": {typ}, "title": {query}, "q": {query}}
-	found := s.search(r, typ, query, q["src"])
+	found := s.search(r, typ, query, q["src"], searchFirstWait)
 	if main := mainSource[typ]; main != "" && s.source(main) == nil && found.Problem != "add.no_results" {
 		// The line that says the main source is missing says it all.
 		found.Problem, found.Failed = "", nil
@@ -109,6 +109,9 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	// Share mode (see share.go): keep the link and ask who recommended it.
 	if shared != "" {
 		form.Set("shared", shared)
+		for _, k := range []string{"people", "free_text", "note"} {
+			form.Set(k, q.Get(k)) // filled in already, when saving the share failed
+		}
 		names, err := s.store.PeopleChoices(r.Context(), userID(r))
 		if err != nil {
 			s.fail(w, r, err)

@@ -2,18 +2,25 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"github.com/mechie/butaca/internal/antennapod"
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/store"
 )
 
 func TestRematch(t *testing.T) {
@@ -94,7 +101,7 @@ func TestRematch(t *testing.T) {
 	// in the catalog (no one's entry now): no Undo, it's gone into it.
 	own := alex.post("/add", form("type", "movie", "title", "northbound", "then", "none"))
 	contains(t, "custom work's menu", alex.get(own), `href="`+own+`/match"`)
-	contains(t, "custom work's match", alex.get(own+"/match?q=northbound&src=tmdb"), "Entered by hand?", `name="work" value="101"`)
+	contains(t, "custom work's match", alex.get(own+"/match?q=northbound&src=tmdb"), "Takes the title, date and details", `name="work" value="101"`)
 	w = alex.req(http.MethodPost, own+"/match", form("source", "tmdb", "work", "101"))
 	if loc := w.Header().Get("Location"); w.Code != http.StatusSeeOther || loc != own {
 		t.Fatalf("custom rematch: %d %s", w.Code, loc)
@@ -148,4 +155,176 @@ func TestRematchDropsUpload(t *testing.T) {
 	if strings.Contains(log.String(), "removing") {
 		t.Errorf("logged: %s", log.String())
 	}
+}
+
+// Fix match opens with its title searched, at the source the match came
+// from and once, however long that takes: the page doesn't wait for a slow
+// one. A link that isn't one keeps the results; a search asked for blank,
+// or a pick that couldn't be fetched, searches nothing.
+func TestRematchSearchesAsItOpens(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		main := &listSource{id: "tmdb", types: []string{"movie"}, err: provider.ErrUnavailable}
+		slow := &slowSource{release: make(chan struct{}), listSource: listSource{id: "anilist", types: []string{"movie"}, cands: []provider.Candidate{
+			{Source: "anilist", ID: "9001", Type: "movie", Title: "Northbound: The Movie"}}}}
+		d := dbtest.Migrated(t)
+		c := newApp(t, d, withSources(main, slow))
+		c.lang = "en"
+		u, err := (&store.Shared{DB: d}).EnsureUser(t.Context(), alex, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		added, err := (&store.Store{DB: d}).AddFromCatalog(t.Context(), u.ID, store.CatalogWork{Type: "movie", Title: "Northbound",
+			Source: "anilist", ExternalIDs: map[string]any{"anilist": 9000}}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		match := "/entries/" + c.id(added.EntryID) + "/match"
+
+		began := time.Now()
+		body := c.get(match)
+		if took := time.Since(began); took != searchOpenWait {
+			t.Errorf("opening it took %s, want %s", took, searchOpenWait)
+		}
+		contains(t, "while it searches", body, `value="Northbound"`, `value="anilist" checked`, "AniList is still searching", `href="`+match+`?"`)
+		refused := func(when string) string {
+			t.Helper()
+			w := c.req(http.MethodPost, match, form("link", "https://example.com/film"))
+			if w.Code != http.StatusUnprocessableEntity {
+				t.Errorf("a link that isn't one, %s: %d", when, w.Code)
+			}
+			return w.Body.String()
+		}
+		// app.js would fetch the page's address, a typed search's maybe.
+		lacks(t, "a link that isn't one, while it searches", refused("while it searches"), `data-poll="search-status search-results"`)
+		close(slow.release)
+		synctest.Wait()
+		contains(t, "once answered", c.get(match), "Northbound: The Movie", `value="anilist" checked`)
+		contains(t, "a link that isn't one, once answered", refused("once answered"), "Northbound: The Movie")
+		if slow.searches != 1 || main.searches != 0 {
+			t.Errorf("searched the match's source %d times and the other %d, want once and never", slow.searches, main.searches)
+		}
+
+		time.Sleep(searchKept)
+		synctest.Wait()
+		lacks(t, "a blank search", c.get(match+"?q="), "The Movie")
+		if w := c.req(http.MethodPost, match, form("source", "anilist", "work", "9001")); w.Code == http.StatusSeeOther {
+			t.Errorf("a work that can't be fetched: %d", w.Code)
+		}
+		if slow.searches != 1 {
+			t.Errorf("searched %d times after a blank search and a failed fetch, want no more", slow.searches)
+		}
+		contains(t, "another source", c.get(match+"?src=tmdb"), `value="tmdb" checked`, "isn&#39;t answering")
+		if main.searches != 1 {
+			t.Errorf("searched the source asked for %d times, want once", main.searches)
+		}
+
+		// With no source set up there's nothing to search: only a link.
+		bare := newApp(t, d)
+		bare.lang = "en"
+		page := bare.get(match)
+		contains(t, "no source", page, `name="link"`)
+		lacks(t, "no source", page, `name="q"`)
+	})
+}
+
+// A result's row says what tells it from one of the same name, and where
+// it's from only when that differs from row to row.
+func TestRematchRows(t *testing.T) {
+	t.Parallel()
+	comics := func(id string, cands ...provider.Candidate) *listSource {
+		for i := range cands {
+			cands[i].Source, cands[i].Type = id, "comic"
+		}
+		return &listSource{id: id, types: []string{"comic"}, cands: cands}
+	}
+	c := newApp(t, dbtest.Migrated(t), withSources(
+		comics("comicvine", provider.Candidate{ID: "1", Title: "Iron Garden", Hint: "Harbor Press", Overview: "A walled garden rusts."}),
+		comics("anilist", provider.Candidate{ID: "2", Title: "Iron Garden", Format: "MANGA", Episodes: 12, Hint: "A. Writer"})))
+	c.lang = "en"
+	match := c.post("/add", form("type", "comic", "title", "Iron Garden", "then", "none")) + "/match"
+	rows := func(query string) string {
+		t.Helper()
+		var out []string
+		for _, m := range regexp.MustCompile(`(?s)<summary class="row">.*?</summary>`).FindAllString(c.get(match+query), -1) {
+			_, main, _ := strings.Cut(m, `<span class="row-main">`)
+			out = append(out, strings.Join(strings.Fields(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(main, " ")), " "))
+		}
+		return strings.Join(out, "|")
+	}
+	for query, want := range map[string]string{
+		"":                                  "Iron Garden Harbor Press A walled garden rusts.",
+		"?q=iron&src=anilist":               "Iron Garden MANGA · 12 episodes · A. Writer",
+		"?q=iron&src=comicvine&src=anilist": "Iron Garden Harbor Press · ComicVine A walled garden rusts.|Iron Garden MANGA · 12 episodes · A. Writer · AniList",
+	} {
+		if got := rows(query); got != want {
+			t.Errorf("rows of %q say %q, want %q", query, got, want)
+		}
+	}
+}
+
+// What never goes to a provider isn't in the search Fix match opens with,
+// nor in its box, where one press would send it: an email or web address
+// in the title, and a podcast's feed's host.
+func TestRematchLeavesOutPrivate(t *testing.T) {
+	t.Parallel()
+	src := &queriedSource{listSource: listSource{id: "podcastindex", types: []string{"podcast"}}}
+	d := dbtest.Migrated(t)
+	c := newApp(t, d, withSources(src))
+	c.lang = "en"
+	u, err := (&store.Shared{DB: d}).EnsureUser(t.Context(), alex, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := &store.Store{DB: d}
+	// The one feed with no title of its own is named for its host.
+	listened := time.Date(2025, 3, 4, 5, 0, 0, 0, time.UTC)
+	plan := antennapod.Assemble([]antennapod.Feed{{URL: "https://private.example.com/rss?auth=1", State: antennapod.Subscribed,
+		Episodes: 2, Played: 1, Listens: []time.Time{listened}, Newest: listened}}, time.UTC)
+	if rep, err := st.ImportAntennaPod(t.Context(), u.ID, plan, false); err != nil || rep.NewEntries != 1 {
+		t.Fatalf("import: %+v, %v", rep, err)
+	}
+	var feed int64
+	if err := d.QueryRowContext(t.Context(), `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id
+		WHERE w.title = 'private.example.com'`).Scan(&feed); err != nil {
+		t.Fatal(err)
+	}
+	byHand := func(title string) string {
+		return c.post("/add", form("type", "podcast", "title", title, "then", "none"))
+	}
+	for _, tc := range []struct{ entry, search string }{
+		{"/entries/" + c.id(feed), ""},
+		{byHand("Harbor Talk (private feed for someone@example.com)"), "Harbor Talk"},
+		{byHand("Low Tide https://example.com/rss/a-token"), "Low Tide"},
+		{byHand("https://example.com/rss/another-token"), ""},
+	} {
+		var want []string
+		if tc.search != "" {
+			want = []string{tc.search}
+		}
+		src.queries = nil
+		page := c.get(tc.entry + "/match")
+		if !slices.Equal(src.queries, want) {
+			t.Errorf("opening %s searched %q, want %q", tc.entry, src.queries, want)
+		}
+		contains(t, "its search box", page, `name="q" value="`+tc.search+`"`)
+		src.queries = nil
+		if w := c.req(http.MethodPost, tc.entry+"/match", form("link", "https://example.com/show")); w.Code != http.StatusUnprocessableEntity {
+			t.Errorf("a link that isn't one: %d", w.Code)
+		}
+		if !slices.Equal(src.queries, want) {
+			t.Errorf("a refused link at %s searched %q, want %q", tc.entry, src.queries, want)
+		}
+	}
+}
+
+// queriedSource keeps what it was asked for.
+type queriedSource struct {
+	listSource
+	queries []string
+}
+
+func (q *queriedSource) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
+	q.queries = append(q.queries, query)
+	return q.listSource.Search(ctx, typ, query)
 }

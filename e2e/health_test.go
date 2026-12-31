@@ -26,7 +26,7 @@ func TestHealthFixMatch(t *testing.T) {
 	if v := s.value(`input[name=q]`); v != "Northbound" {
 		t.Errorf("the search starts with %q", v)
 	}
-	s.tap(`form[data-swap] button`)
+	// It opens with that search done.
 	s.tap(`[data-key="tmdb:101"] summary`)
 	s.tapToLoad(`[data-key="tmdb:101"] form[action="/entries/` + byHand + `/match"] button`)
 	if p := s.path(); p != "/entries/"+kept {
