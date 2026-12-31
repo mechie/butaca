@@ -990,7 +990,9 @@
         });
       }
       if (to) {
-        go(new URL(to, location.href), task, form.dataset.gone);
+        afterDrops(function () {
+          go(new URL(to, location.href), task, form.dataset.gone);
+        });
         return;
       }
       if (auto !== undefined && filled(form) !== values) { // other text is being typed there
@@ -1032,13 +1034,21 @@
   }
 
   // afterDrops does f once the rows dropped beside a form are saved
-  // (reorder.js's drops), so the page it leads to has them in order; or
-  // after a few seconds, if they're not.
+  // (reorder.js's drops), those dropped meanwhile too, so the page it leads
+  // to has them in order; or after a few seconds, if they're not.
   function afterDrops(f) {
+    if (!window.butaca.drops) return f();
     var late = new Promise(function (done) {
-      if (window.butaca.drops) setTimeout(function () { done(); }, 5000);
+      setTimeout(function () { done(true); }, 5000);
     });
-    return window.butaca.drops ? Promise.race([window.butaca.drops, late]).then(f) : f();
+    var wait = function (last) {
+      var drops = window.butaca.drops;
+      if (!drops || drops === last) return f();
+      return Promise.race([drops, late]).then(function (over) {
+        return over === true ? f() : wait(drops);
+      });
+    };
+    return wait();
   }
 
   // ticked is the titles ticked in a form whose button counts them

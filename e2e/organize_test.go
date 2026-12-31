@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/chromedp/chromedp"
 )
@@ -381,6 +383,44 @@ func TestCollectionDrops(t *testing.T) {
 		s.settle()
 		if got := s.texts(`main ol [data-hook=title]`); !slices.Equal(got, titles) {
 			t.Errorf("%s: the collection shows %q, want %q", leave, got, titles)
+		}
+	}
+
+	// A row dropped once Save is tapped is waited for too, whether Save is
+	// still waiting for the drop before it or is on its way itself.
+	for name, first := range map[string]func(string) string{
+		"waiting":    func(id string) string { return here + "/works/" + id + "/move" },
+		"on its way": func(string) string { return here + "/edit" },
+	} {
+		s.tapToLoad(`a[href="` + here + `?edit=1"]`)
+		ids = order()
+		var asked atomic.Int32
+		path := first(ids[2])
+		release := s.hold(func(r *http.Request) bool {
+			ok := r.Method == http.MethodPost && r.URL.Path == path
+			if ok {
+				asked.Add(1)
+			}
+			return ok
+		})
+		if name == "waiting" {
+			drop(ids[2], ids[1])
+		}
+		s.tap(`form[data-task] [data-hook=save]`)
+		s.eventually("the first request", func(context.Context) bool { return asked.Load() == 1 })
+		last := s.hold(isMove)
+		drop(ids[1], ids[0])
+		titles := s.texts(`ol[data-reorder] [data-hook=title]`)
+		release()
+		time.Sleep(500 * time.Millisecond) // time to leave too early
+		if p := s.path(); p != here+"?edit=1" {
+			t.Errorf("Save %s: left for %s before the last drop was saved", name, p)
+		}
+		last()
+		s.eventually("the collection", func(context.Context) bool { return s.path() == here && s.count(`ol[data-reorder]`) == 0 })
+		s.settle()
+		if got := s.texts(`main ol [data-hook=title]`); !slices.Equal(got, titles) {
+			t.Errorf("Save %s: the collection shows %q, want %q", name, got, titles)
 		}
 	}
 }
