@@ -423,6 +423,19 @@ func TestCollectionDrops(t *testing.T) {
 			t.Errorf("Save %s: the collection shows %q, want %q", name, got, titles)
 		}
 	}
+
+	// A drop that's never answered is given up on once, not again after the
+	// form is sent.
+	s.tapToLoad(`a[href="` + here + `?edit=1"]`)
+	ids = order()
+	s.hold(isMove)
+	drop(ids[2], ids[0])
+	s.tap(`form[data-task] [data-hook=save]`)
+	from := time.Now()
+	s.eventually("the collection", func(context.Context) bool { return s.path() == here && s.count(`ol[data-reorder]`) == 0 })
+	if took := time.Since(from); took > 8*time.Second {
+		t.Errorf("Save took %v with a drop unanswered, want about 5s", took)
+	}
 }
 
 func TestTags(t *testing.T) {
