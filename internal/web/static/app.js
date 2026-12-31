@@ -1079,10 +1079,11 @@
     });
   }
 
-  // say floats a message of something that went wrong.
+  // say floats a message of something that went wrong, over the sheet if
+  // one is open.
   function say(text) {
     var t = el("div", { "class": "toast", "data-hook": "toast", role: "alert" }, [text]);
-    document.querySelector("main").prepend(t);
+    (document.querySelector(".sheet") || document.querySelector("main")).prepend(t);
     float(t);
   }
 

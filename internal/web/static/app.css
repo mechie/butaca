@@ -1278,7 +1278,7 @@ nav.tabs { view-transition-name: tabs; }
   :is(button, .button).busy::after { animation-duration: 2s; }
   html.loading body::before { animation: none; transform: none; opacity: 0.6; }
   input[role=switch]::after { transition: none; }
-  main > .toast.float { transition-property: opacity; translate: none; }
+  main > .toast.float, .sheet > .toast.float { transition-property: opacity; translate: none; }
 }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; margin: var(--s-3) 0; }
 .actions form { display: inline; margin: 0; }
@@ -1615,12 +1615,14 @@ select.select-chip { --inset: 14px; min-height: var(--tap); height: var(--tap); 
 .toast a { display: flex; align-items: center; min-height: var(--tap); padding: 0 var(--s-2); }
 .toast button.link { min-height: var(--tap); color: inherit; font-weight: 800; background: none; }
 main > .toast, .saved.toast { margin: 0 0 var(--s-3); }
-/* app.js floats a page's toast above the tab bar, then lets it go. */
-main > .toast.float {
+/* app.js floats a page's toast above the tab bar, and a sheet's above its
+   button, then lets it go. */
+main > .toast.float, .sheet > .toast.float {
   position: fixed; z-index: 4; left: var(--s-4); right: var(--s-4); bottom: calc(var(--bar) + var(--s-2));
   max-width: 28rem; margin: 0 auto; transition: opacity 0.2s, translate 0.2s;
 }
-main > .toast.float.gone { opacity: 0; translate: 0 8px; pointer-events: none; }
+.sheet > .toast.float { position: absolute; bottom: calc(2 * var(--tap) + env(safe-area-inset-bottom)); }
+:is(main, .sheet) > .toast.float.gone { opacity: 0; translate: 0 8px; pointer-events: none; }
 
 /* Stats. Charts are inline SVG with presentation attributes and classes:
    the CSP allows no inline styles. Every chart has its numbers in text. */

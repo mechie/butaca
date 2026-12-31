@@ -440,6 +440,43 @@ func TestFillCollectionOnce(t *testing.T) {
 	}
 }
 
+// Titles that couldn't be added: the sheet says so over its list, clear of
+// the button that tries again.
+func TestFillCollectionRefused(t *testing.T) {
+	for name, opts := range map[string][]option{
+		"phone":    {seeded},
+		"sideways": {seeded, withViewport(640, 320)},
+		"wide":     {seeded, withViewport(1280, 700)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := start(t, opts...)
+			here := s.ownCollection("Rainy")
+			s.tap(`a[href="` + here + `/add"]`)
+			s.reach(pickRow)
+			s.tick(1)
+			back := s.loseAnswers(func(r *http.Request) bool { return r.Method == http.MethodPost })
+			s.tap(pickSave)
+			const toast = `[data-hook=toast][role=alert]`
+			s.eventually("the message", func(context.Context) bool { return s.count(toast) == 1 })
+			back()
+			s.takeProblems()
+			step(s, "let it rise", chromedp.Evaluate[bool](`(document.getAnimations().forEach(a => a.finish()), true)`))
+			s.shot("collection-fill-refused-" + name)
+			// The middle of each edge is on screen with nothing over it.
+			covered := s.numbers(`["` + toast + `", ` + strconv.Quote(pickSave) + `].map(sel => {
+				const e = document.querySelector(sel), r = e.getBoundingClientRect(), x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2;
+				return [[x, r.top + 1], [x, r.bottom - 1], [r.left + 1, y], [r.right - 1, y]]
+					.filter(([x, y]) => document.elementFromPoint(x, y) !== e).length;
+			})`)
+			if covered[0] > 0 || covered[1] > 0 {
+				t.Errorf("edges covered or off the screen: %v of the message, %v of the button", covered[0], covered[1])
+			}
+			s.tapToLoad(pickSave)
+			s.wantContains("[data-toast]", "Rainy Sunday")
+		})
+	}
+}
+
 // Titles that couldn't be added after a search that failed meanwhile: the
 // list is searched again, not left as it was.
 func TestFillCollectionBothFail(t *testing.T) {
