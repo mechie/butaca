@@ -1049,9 +1049,11 @@ either apostrophe (`titles.Search`).
   else ("?") looks for it as typed.
 - **The assistants' `entry` and `person` want the words together, in
   order** (`titles.NewPhrase`): they answer with the one match they find,
-  and "The Thing" would have been "Something in the Water". The very same
-  title or name comes first (`titles.Same`), and an answer not written
-  just as asked says so: folding makes "Alien³" "Alien".
+  and "The Thing" would have been "Something in the Water". The same title
+  or name but for capitals comes first (`titles.Caseless`), then but for
+  accents and punctuation (`titles.Same`), then as part of a longer one.
+  Those last two say it isn't exactly what was asked: folding makes
+  "Alien³" "Alien".
 - **A SQL function, `holds`, folds on the way** (`db.Functions`), rather
   than a folded column every write of a title would have to keep: with
   10,000 entries, Library's page for a search took about 0.2 s, 0.08 s

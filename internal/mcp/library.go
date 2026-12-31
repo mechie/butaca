@@ -80,7 +80,8 @@ func (l *Library) title() string {
 // titleHolds finds a search in any of row l's titles (canonical,
 // original, or another language's), in whatever language the user types.
 // It takes the search three times. fn is how (db.Functions): holds for a
-// list, same_title and then holds_phrase to look one entry up.
+// list; same_but_case, same_title and then holds_phrase to look one entry
+// up.
 func titleHolds(fn string) string {
 	return `(` + fn + `(l.title, ?) OR ` + fn + `(l.original_title, ?)
 	OR EXISTS (SELECT 1 FROM json_each(l.titles) WHERE ` + fn + `(value, ?)))`

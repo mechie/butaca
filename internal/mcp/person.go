@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/mechie/butaca/internal/db"
-	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/kit/mcp"
 )
 
@@ -29,31 +28,21 @@ func (l *Library) person(ctx context.Context, raw json.RawMessage) (string, erro
 	if err := checkEnum("type", a.Type, workTypes); err != nil {
 		return "", err
 	}
-	names, err := scan[struct{ ID, Name string }](ctx, l.DB, `SELECT id, name FROM people WHERE user_id = ?1 AND deleted_at IS NULL
-		UNION ALL SELECT person_id, alias FROM person_aliases WHERE user_id = ?1`, l.User.ID)
-	if err != nil {
-		return "", err
-	}
-	var called []string // the IDs of who has the name itself, as a person or an alias
-	for _, n := range names {
-		if store.SameName(n.Name, name) {
-			called = append(called, n.ID)
-		}
-	}
 	// Closest first: "Marti" is who has "Martí" as an alias, not Martina.
 	// Part of a group's alias counts only when no name has it: "Morgan" is
 	// Morgan Reed, not everyone in "Morgan's crew".
 	var people []person
 	exact := true
-	for i, by := range []struct{ named, arg string }{
-		{`id IN (SELECT value FROM json_each(?2))`, "[" + strings.Join(called, ",") + "]"},
-		{`(same_title(name, ?2) OR id IN (SELECT person_id FROM person_aliases WHERE user_id = ?1 AND same_title(alias, ?2)))`, name},
-		{`holds_phrase(name, ?2)`, name},
-		{`id IN (SELECT person_id FROM person_aliases WHERE user_id = ?1 AND holds_phrase(alias, ?2))`, name},
+	for i, named := range []string{
+		`(same_but_case(name, ?2) OR id IN (SELECT person_id FROM person_aliases WHERE user_id = ?1 AND same_but_case(alias, ?2)))`,
+		`(same_title(name, ?2) OR id IN (SELECT person_id FROM person_aliases WHERE user_id = ?1 AND same_title(alias, ?2)))`,
+		`holds_phrase(name, ?2)`,
+		`id IN (SELECT person_id FROM person_aliases WHERE user_id = ?1 AND holds_phrase(alias, ?2))`,
 	} {
+		var err error
 		if people, err = scan[person](ctx, l.DB, `SELECT id, name, notes FROM people
-			WHERE user_id = ?1 AND deleted_at IS NULL AND `+by.named+`
-			ORDER BY name COLLATE NOCASE, id`, l.User.ID, by.arg); err != nil {
+			WHERE user_id = ?1 AND deleted_at IS NULL AND `+named+`
+			ORDER BY name COLLATE NOCASE, id`, l.User.ID, name); err != nil {
 			return "", err
 		}
 		if len(people) > 0 {

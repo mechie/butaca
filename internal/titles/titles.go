@@ -83,7 +83,7 @@ func NewPhrase(q string) Search { return search(q, []string{strings.TrimSpace(q)
 func search(q string, words []string) Search {
 	s := Search{raw: strings.TrimSpace(q)}
 	for _, w := range words {
-		f := fold(lower(w), false)
+		f := fold(typed(w), false)
 		p := strings.Join(strings.Fields(f), " ")
 		if p == "" {
 			continue
@@ -106,16 +106,36 @@ func (s Search) In(title string) bool {
 	if len(s.words) == 0 {
 		return strings.Contains(title, s.raw)
 	}
-	title = " " + Plain(title) + " "
+	title = " " + plainTyped(title) + " "
 	return !slices.ContainsFunc(s.words, func(w string) bool { return !strings.Contains(title, w) })
+}
+
+// Caseless is the one form a title or a name has whatever its capitals,
+// those of any alphabet, and spaces. Accents stay. It isn't always lower
+// case: a Greek word ends in another σ there.
+func Caseless(s string) string {
+	return strings.Map(func(r rune) rune {
+		first := r
+		for o := unicode.SimpleFold(r); o != r; o = unicode.SimpleFold(o) {
+			first = min(first, o)
+		}
+		return first
+	}, norm.NFD.String(strings.Join(strings.Fields(s), " "))) // some letters are one character only in lower case
 }
 
 // Same reports, for each title, whether it's q but for case, accents and
 // punctuation (Plain). Nothing is the same as only punctuation.
 func Same(q string) func(title string) bool {
-	q = Plain(q)
-	return func(title string) bool { return q != "" && Plain(title) == q }
+	q = plainTyped(q)
+	return func(title string) bool { return q != "" && plainTyped(title) == q }
 }
+
+// typed is lower, and a Greek word's last σ, which capitals don't tell
+// from the others, written as those: "ΛΌΓΟΣ" is "λόγος". lower leaves it,
+// as what Library health was told is no problem is kept by Plain's form.
+func typed(s string) string { return strings.ReplaceAll(lower(s), "ς", "σ") }
+
+func plainTyped(s string) string { return strings.Join(strings.Fields(fold(typed(s), false)), " ") }
 
 // Names folds a list of people's names ("Ana Ruiz, Kim and Lee Ortega")
 // and splits it into one name each.

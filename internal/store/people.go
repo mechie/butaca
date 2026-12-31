@@ -6,9 +6,8 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"unicode"
 
-	"golang.org/x/text/unicode/norm"
+	"github.com/mechie/butaca/internal/titles"
 )
 
 // Person is someone the user knows: a companion or a recommender.
@@ -31,19 +30,7 @@ func SplitNames(s string) []string {
 // any alphabet, and spaces. SQLite's NOCASE knows only A to Z, so a query
 // that finds nothing with it isn't the last word: "àngel" is "Àngel".
 // Accents do tell names apart.
-func SameName(a, b string) bool { return foldName(a) == foldName(b) }
-
-// foldName is the one form a name has however it's typed. It isn't
-// always lower case: a Greek word ends in another σ there.
-func foldName(s string) string {
-	return strings.Map(func(r rune) rune {
-		first := r
-		for o := unicode.SimpleFold(r); o != r; o = unicode.SimpleFold(o) {
-			first = min(first, o)
-		}
-		return first
-	}, norm.NFD.String(strings.Join(strings.Fields(s), " "))) // some letters are one character only in lower case
-}
+func SameName(a, b string) bool { return titles.Caseless(a) == titles.Caseless(b) }
 
 // cleanNames tidies names that each came whole (a form's rows of known
 // people): spaces collapsed, blanks dropped, each spelling once. Two

@@ -91,6 +91,8 @@ func TestSearch(t *testing.T) {
 		{"100% Orbit", []string{"100%", "%", "orbit 100"}, []string{"_", "%%", "10_%"}},
 		{"Who?", []string{"?", "who?", "who ?"}, []string{"!", "? !"}},
 		{"Мой Дом", []string{"дом", "МОЙ"}, []string{"мои"}},
+		{"Λόγος της νύχτας", []string{"ΛΌΓΟΣ", "λόγος", "ΝΎΧΤΑΣ λόγοσ"}, []string{"λογος"}},
+		{"ΟΔΟΣ", []string{"οδος", "ΟΔΟΣ"}, nil},
 		{"", []string{""}, []string{"a", "!"}},
 	} {
 		for _, q := range c.in {
@@ -128,6 +130,26 @@ func TestPhrase(t *testing.T) {
 	}
 }
 
+func TestCaseless(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"Ànima", "ÀNIMA", true},
+		{"A\u0300nima", "ànima", true},
+		{"Anima", "ànima", false},
+		{"ΛΌΓΟΣ", "λόγος", true},
+		{" The  Thing ", "the thing", true},
+		{"Alien³", "Alien", false},
+		{"Alien!", "alien", false},
+	} {
+		if got := Caseless(c.a) == Caseless(c.b); got != c.want {
+			t.Errorf("%q and %q but for capitals: %v", c.a, c.b, got)
+		}
+	}
+}
+
 func TestSame(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -137,6 +159,7 @@ func TestSame(t *testing.T) {
 		{"marti", "Martí", true},
 		{"L’ÀNIMA!", "l'anima", true},
 		{"marti", "Martina", false},
+		{"ΛΌΓΟΣ!", "Λόγος", true},
 		{"", "", false},
 		{"!", "?", false},
 		{"!", "!", false},

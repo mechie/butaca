@@ -55,7 +55,7 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 }
 
 // findEntry returns the user's entry with this id, or those with this
-// title. When none is written so, exact is false, and they are those with
+// title. When none is written so, but for capitals, exact is false, and they are those with
 // the same title however it's typed (titles.Same), else those with it as
 // part of theirs.
 func (l *Library) findEntry(ctx context.Context, rawID json.RawMessage, title string) (rows []entryRow, exact bool, err error) {
@@ -77,13 +77,9 @@ func (l *Library) findEntry(ctx context.Context, rawID json.RawMessage, title st
 		rows, err = scan[entryRow](ctx, l.DB, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ? AND l.entry_id = ?`, l.User.ID, entryID)
 		return rows, true, err
 	case t != "":
-		for i, same := range []string{
-			`(l.title = ? COLLATE NOCASE OR l.original_title = ? COLLATE NOCASE
-				OR EXISTS (SELECT 1 FROM json_each(l.titles) WHERE value = ? COLLATE NOCASE))`,
-			titleHolds("same_title"),
-		} {
+		for i, same := range []string{"same_but_case", "same_title"} {
 			rows, err = scan[entryRow](ctx, l.DB, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ?
-				AND `+same+` ORDER BY l.entry_id LIMIT 21`, l.User.ID, t, t, t)
+				AND `+titleHolds(same)+` ORDER BY l.entry_id LIMIT 21`, l.User.ID, t, t, t)
 			if err != nil || len(rows) > 0 {
 				return rows, i == 0, err
 			}

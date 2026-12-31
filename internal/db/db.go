@@ -77,6 +77,8 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 //     list's search (titles.NewSearch);
 //   - holds_phrase(text, phrase): whether it holds the words together
 //     (titles.NewPhrase);
+//   - same_but_case(text, title): whether it's that title or name but for
+//     its capitals (titles.Caseless);
 //   - same_title(text, title): whether it's that title or name, however
 //     it's typed (titles.Same).
 //
@@ -98,6 +100,10 @@ func Functions(c *sqlite3.Conn) error {
 	return errors.Join(
 		find("holds", func(q string) func(string) bool { return titles.NewSearch(q).In }),
 		find("holds_phrase", func(q string) func(string) bool { return titles.NewPhrase(q).In }),
+		find("same_but_case", func(q string) func(string) bool {
+			q = titles.Caseless(q)
+			return func(title string) bool { return titles.Caseless(title) == q }
+		}),
 		find("same_title", titles.Same),
 	)
 }

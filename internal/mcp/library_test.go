@@ -216,6 +216,13 @@ func TestEntry(t *testing.T) {
 			t.Errorf("%s, the same title:\n%s", title, got)
 		}
 	}
+	// Capitals of any alphabet, and an accent tells two titles apart.
+	_, accented := seededWith(t, `UPDATE works SET title = 'Ànima' WHERE id = 1; UPDATE works SET title = 'Anima' WHERE id = 2`)
+	for title, want := range map[string]string{"ànima": "Ànima (book, 2019), entry 1\n", "ANIMA": "Anima (book, 2021), entry 2\n"} {
+		if got := call(t, library(t, accented, "alex@example.com"), "entry", `{"title":"`+title+`"}`, false); !strings.HasPrefix(got, want) {
+			t.Errorf("%s:\n%s", title, got)
+		}
+	}
 	// One title with the words apart isn't taken for the one asked for.
 	call(t, l, "entry", `{"title":"orbit long"}`, true)
 	// Robin's entry, by id: not Alex's.
