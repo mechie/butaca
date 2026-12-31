@@ -175,15 +175,20 @@ func TestStoreSignedOutSignIn(t *testing.T) {
 }
 
 func TestOwnOrigin(t *testing.T) {
-	for _, tc := range []struct{ url, proto, want string }{
-		{"http://127.0.0.1:8080/x", "", "http://127.0.0.1:8080"},
-		{"http://butaca.example.ts.net/x", "https", "https://butaca.example.ts.net"},
-		{"http://butaca.example.ts.net/x", "http", "http://butaca.example.ts.net"},
-		{"https://butaca.example.ts.net:8443/x", "", "https://butaca.example.ts.net:8443"},
+	for _, tc := range []struct{ url, proto, host, want string }{
+		{"http://127.0.0.1:8080/x", "", "", "http://127.0.0.1:8080"},
+		{"http://butaca.example.ts.net/x", "https", "", "https://butaca.example.ts.net"},
+		{"http://butaca.example.ts.net/x", "http", "", "http://butaca.example.ts.net"},
+		{"https://butaca.example.ts.net:8443/x", "", "", "https://butaca.example.ts.net:8443"},
+		{"http://localhost/x", "https", "butaca.example.ts.net", "https://butaca.example.ts.net"},
+		{"http://localhost/x", "https", "butaca.example.ts.net:8443", "https://butaca.example.ts.net:8443"},
 	} {
 		r := httptest.NewRequest(http.MethodGet, tc.url, nil)
 		if tc.proto != "" {
 			r.Header.Set("X-Forwarded-Proto", tc.proto)
+		}
+		if tc.host != "" {
+			r.Header.Set("X-Forwarded-Host", tc.host)
 		}
 		if got := ownOrigin(r); got != tc.want {
 			t.Errorf("%s, forwarded from %q: %s", tc.url, tc.proto, got)
