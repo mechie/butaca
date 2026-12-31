@@ -47,8 +47,8 @@ func TestSteamWishlist(t *testing.T) {
 	steam := fakeWishlist(t, nextYear)
 	s := start(t, withEnv("STEAM_API_KEY=e2e-steam-key", "BUTACA_STEAM_API_BASE="+steam.URL))
 	s.open("/settings/stores/steam")
-	s.setToLoad(`input[name=steam_id]`, steamID)
-	s.tapToLoad(`input[name=wishlist]`)
+	s.set(`input[name=steam_id]`, steamID)
+	s.toSave("/settings/steam/wishlist", func() { s.tap(wishBox) })
 
 	track := func(app int) string { return fmt.Sprintf(`form[action="/inbox/wishlist/%d/track"]`, app) }
 	row := func(app int) string { return "li:has(" + track(app) + ")" }
@@ -87,7 +87,7 @@ func TestSteamWishlist(t *testing.T) {
 	}
 
 	s.open("/settings/stores/steam")
-	s.tapToLoad(`input[name=wishlist]`)
+	s.toSave("/settings/steam/wishlist", func() { s.tap(wishBox) })
 	s.open("/inbox")
 	if s.count(row(203)) != 0 {
 		t.Error("the wishlist is off, and still in the inbox")

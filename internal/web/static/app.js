@@ -34,7 +34,8 @@
 //                      around it) well before it's reached; a heading
 //                      whose data-key is the last one's isn't repeated
 //   data-poll="id…"    something under way: refetch, redraw those regions  entry, review*,
-//                      until it's gone                                     source_pending
+//                      until it's gone; no form that saves by itself       source_pending,
+//                      goes in one (redraw)                                store, settings
 //   data-fallback      by-hand link, hidden while data-poll works          same pages, add
 //   data-more="id"     a "more results" link that appends to region id     add
 //   data-append        the list in a region that keeps its rows (by        add, review*, rematch
@@ -49,7 +50,9 @@
 //   data-needs="a b"   form not sent until one of those fields has a value entry
 //                      (data-needs-msg says so)
 //   data-count="url"   a filter sheet's button counts what it would show   library
-//   data-autosave      form sent on each change; its data-save buttons hide settings, rate
+//   data-autosave      form sent on each change; its data-save buttons hide settings, rate,
+//                                                                          collection
+//   data-autosave="id…" … and saved, only those regions are redrawn       store
 //   data-paste-send    field whose form is sent once something is pasted    store
 //   data-bookmark="key" link made a bookmark that brings a store's games  store
 //                      here, sent at once if they come with the key
@@ -107,6 +110,7 @@
     }
   }
   var root = document.documentElement;
+  root.classList.add("autosaves"); // app.css hides the data-save buttons
   // The screen's size and its safe areas, so Wrapped's cards can be laid
   // out to fill it (the "screen" cookie: wrapped_bg.go), again when the
   // phone turns.
@@ -464,20 +468,26 @@
   });
   // Settings save as they change; their Save buttons are for pages
   // without JavaScript. A field that doesn't pass its own check (a
-  // SteamID's pattern) says so instead of being sent.
-  Array.prototype.forEach.call(document.querySelectorAll("form[data-autosave]"), function (form) {
-    Array.prototype.forEach.call(form.querySelectorAll("[data-save]"), function (b) {
-      b.hidden = true;
-    });
-    // Enter in a field submits the form too, right after its change
-    // event: send once. A change while a save is under way is sent when
-    // it ends (post); a search's replaces the one before.
-    form.addEventListener("change", function () {
-      setTimeout(function () {
-        if (form.method === "get") delete form.dataset.sent;
-        if (!form.dataset.sent && form.reportValidity()) form.requestSubmit();
-      }, 0);
-    });
+  // SteamID's pattern) says so instead of being sent. Enter in a field
+  // submits the form too, right after its change event: send once. A
+  // change while a save is under way is sent when it ends (post); a
+  // search's replaces the one before.
+  document.addEventListener("change", function (ev) {
+    var form = ev.target.form;
+    if (!form || form.dataset.autosave === undefined) return;
+    var set = filled(form);
+    setTimeout(function () {
+      if (form.method === "get") delete form.dataset.sent;
+      if (form.dataset.sent) form.again = set !== form.sending;
+      else if (form.reportValidity()) form.requestSubmit();
+    }, 0);
+  });
+  // What was typed in one stays after a save that failed: leaving the
+  // field again sends it again.
+  document.addEventListener("focusout", function (ev) {
+    var form = ev.target.form;
+    if (!form || !form.unsent || form.dataset.sent || filled(form) === form.saved || !form.checkValidity()) return;
+    form.requestSubmit();
   });
   document.addEventListener("paste", function (ev) {
     var field = ev.target;
@@ -699,7 +709,10 @@
   // field to fix, something gone) is a page, shown in place, but for a
   // server's error, which says why if it can, or an answer that isn't a
   // page: the form stays, as it holds the only copy of what was typed.
+  // Settings (data-autosave) are sent even if the page is left meanwhile,
+  // and once saved redraw only their regions, if they name them.
   function post(form, button) {
+    var auto = form.dataset.autosave;
     var task = form.dataset.task !== undefined && !form.closest(".sheet");
     var data = new FormData(form);
     if (button && button.name) data.append(button.name, button.value);
@@ -707,45 +720,71 @@
     each(form.querySelectorAll("[data-image-field]"), function (f) {
       if (f.picked) data.set("image", f.picked, f.picked.name);
     });
-    var values = filled(form);
+    var values = form.sending = filled(form);
+    var before = auto === undefined ? undefined : savedOf(form);
     var ready = function () {
       delete form.dataset.sent;
       busy(button, false);
       root.classList.remove("loading");
     };
+    // again sends a setting that was changed again while it was being saved
+    // (its change event left it to this), or is back as it was when it isn't
+    // known whether that arrived (unsure). Text still being typed waits for
+    // its change event.
+    form.again = false;
+    var again = function (unsure) {
+      if (!form.again || filled(form) === values) return false;
+      ready();
+      if ((unsure || filled(form) !== form.saved) && form.reportValidity()) form.requestSubmit();
+      return true;
+    };
+    var stay = function () {
+      ready();
+      unsent(form, false);
+      poll(auto.split(" "));
+    };
     fetch(form.getAttribute("action"), {
-      method: "POST", body: form.enctype === "multipart/form-data" ? data : new URLSearchParams(data), credentials: "same-origin", headers: { "Butaca-Go": "1" },
+      keepalive: auto !== undefined, method: "POST", body: form.enctype === "multipart/form-data" ? data : new URLSearchParams(data), credentials: "same-origin", headers: { "Butaca-Go": "1" },
     }).then(function (r) {
       try {
         sessionStorage.setItem("changed", String(Date.now()));
       } catch (e) {}
       var to = r.headers.get("Butaca-Go");
       if (!to && (r.status >= 500 || !/^text\/html/.test(r.headers.get("Content-Type")))) throw r;
-      if (form.dataset.autosave !== undefined && filled(form) !== values) {
-        ready();
-        form.requestSubmit();
+      if (to && auto !== undefined) form.saved = values;
+      if (to && auto && samePage(new URL(to, location.href), location)) {
+        stay();
+        again();
         return;
       }
+      if (auto !== undefined && again()) return;
       if (to) {
         go(new URL(to, location.href), task, form.dataset.gone);
         return;
       }
       return r.text().then(function (page) {
+        stop(); // its own script takes over
         document.open();
         document.write(pages.createHTML(page));
         document.close();
       });
     }).catch(function (err) {
-      ready();
-      each(form.querySelectorAll("[data-save]"), function (b) {
-        b.hidden = false;
-      });
-      if (!(err instanceof Response)) return say(document.body.dataset.offline);
-      return err.text().then(function (page) {
-        var why = parsePage(page).querySelector("main > .error[role=alert]");
-        say(why ? why.textContent : document.body.dataset.failed);
-      }).catch(function () {
-        say(document.body.dataset.failed);
+      if (auto === undefined) {
+        ready();
+        return failed(err, document.body.dataset.offline);
+      }
+      return asKept(form).then(function (asked) {
+        if (again(!asked)) return;
+        if (form.saved === values || before !== null && form.saved !== before && became(values, form.saved)) { // only the answer was lost
+          if (filled(form) === values) put(form, form.saved, true);
+          if (auto) return stay();
+          if (asked) return location.reload();
+        }
+        ready();
+        unsent(form, values);
+        put(form, form.saved);
+        if (!asked && auto) poll(auto.split(" ")); // until it answers
+        return failed(err, document.body.dataset.offlineSetting);
       });
     });
   }
@@ -813,6 +852,82 @@
 
   function samePage(a, b) {
     return a.origin === b.origin && a.pathname === b.pathname && a.search === b.search;
+  }
+
+  function clearError() {
+    each(document.querySelectorAll("main > .error[role=alert]"), function (e) { e.remove(); });
+  }
+
+  // failed says why a form wasn't saved: what the server's error page says,
+  // or that there was no answer. What the page said of an earlier try goes.
+  function failed(err, offline) {
+    clearError();
+    if (!(err instanceof Response)) return say(offline);
+    return err.text().then(function (page) {
+      var why = parsePage(page).querySelector("main > .error[role=alert]");
+      say(why ? why.textContent : document.body.dataset.failed);
+    }).catch(function () {
+      say(document.body.dataset.failed);
+    });
+  }
+
+  // A form that saves by itself knows what the server has of it (savedOf,
+  // as filled gives it: at first what it was drawn with, or null if that
+  // was refused, on the page that says so), so that it never shows
+  // something else as saved. asKept asks the server, and says whether it
+  // answered: a save whose answer was lost may have arrived.
+  function savedOf(form) {
+    if (form.saved === undefined && form.querySelector("label.invalid")) form.saved = null;
+    if (form.saved === undefined) {
+      var drawn = form.cloneNode(true);
+      drawn.reset();
+      form.saved = filled(drawn);
+    }
+    return form.saved;
+  }
+
+  function asKept(form) {
+    return fetchPage(location.href, 10000).then(function (doc) {
+      var there = twin(form, doc);
+      if (there) form.saved = filled(there);
+      return true;
+    }).catch(function () { return false; });
+  }
+
+  function twin(form, doc) {
+    return Array.prototype.filter.call(doc.querySelectorAll("form[data-autosave]"), function (f) {
+      return f.getAttribute("action") === form.getAttribute("action");
+    })[0];
+  }
+
+  // put sets a form's boxes and choices to values (filled's), and with
+  // typed its text fields too.
+  function put(form, values, typed) {
+    var q = new URLSearchParams(values);
+    each(form.querySelectorAll("input"), function (i) {
+      if (i.type === "checkbox" || i.type === "radio") i.checked = q.getAll(i.name).indexOf(i.value) >= 0;
+      else if (typed) i.value = q.get(i.name) || "";
+    });
+  }
+
+  // became says whether what the server has (there) can be what was sent:
+  // that, or the ID in a profile's link.
+  function became(sent, there) {
+    var q = new URLSearchParams(sent);
+    return sent === there || Array.from(new URLSearchParams(there)).every(function (f) {
+      return f[1] && (q.get(f[0]) || "").indexOf(f[1]) >= 0;
+    });
+  }
+
+  // unsent marks the text fields of a form that wasn't saved, whose text
+  // stays there, with what it had sent; or, with false, no longer, nor what
+  // the page said of it.
+  function unsent(form, sent) {
+    if (!sent && form.querySelector("label.invalid")) clearError();
+    form.unsent = sent;
+    each(form.querySelectorAll("label > input:not([type=checkbox]):not([type=radio])"), function (i) {
+      i.parentNode.classList.toggle("invalid", !!sent);
+    });
   }
 
   function changedSince(when) {
@@ -1056,13 +1171,21 @@
   // staying above, and text marked data-joined reading as it should for
   // the pages joined together.
   function redraw(doc, ids, add) {
+    var own = ":scope > form[data-autosave]";
     return ids.every(function (id) {
       var here = document.getElementById(id), there = doc.getElementById(id);
       if (!here || !there) return false;
+      // Drawn as it is, it stays, with the focus and a press under way.
+      if (add && here.isEqualNode(there)) return true;
+      // A region that is a form that saves by itself only comes and goes:
+      // what it holds is the user's.
+      if (here.querySelector(own) && there.querySelector(own)) return true;
+      var at = here.contains(document.activeElement) && document.activeElement;
       var list = add && here.querySelector(":scope > [data-append]"), more = there.querySelector(":scope > [data-append]");
       if (!list || !more || !list.querySelector("[data-key]")) {
         if (!add) there.classList.add("redrawn");
         here.replaceWith(document.adoptNode(there));
+        if (at) refocus(at, there);
         watch(there);
         strips(there);
         return true;
@@ -1095,13 +1218,24 @@
     });
   }
 
+  // refocus gives the focus that was on an element to the one that has
+  // taken its place in a region, if there's one.
+  function refocus(was, region) {
+    var same = function (e) {
+      return ["id", "name", "value", "href", "aria-label"].every(function (a) { return e.getAttribute(a) === was.getAttribute(a); }) &&
+        e.textContent === was.textContent && (e.form && e.form.getAttribute("action")) === (was.form && was.form.getAttribute("action"));
+    };
+    var now = Array.prototype.filter.call(region.querySelectorAll(was.tagName), same)[0];
+    if (now) now.focus({ preventScroll: true });
+  }
+
   // A redrawn region is new elements, which a screen reader doesn't read
   // out by itself: what a search found (data-say) goes through one that
   // stays. As it's typed, a count that stays the same isn't read again; a
   // search sent on purpose (entered) always is, which takes emptying the
   // element first.
   var said, sayAgain;
-  if (document.querySelector("[data-live]")) {
+  if (document.querySelector("[data-live], [data-poll], [data-autosave]")) {
     said = el("p", { "class": "sr", "aria-live": "polite" });
     document.body.append(said);
   }
@@ -1156,39 +1290,82 @@
   // While a page shows something still under way (data-poll="id…": a
   // provider searching, seasons being found, matches waiting), it fetches
   // itself and redraws those regions until that's done, or loads the page
-  // if they're gone. Links to check by hand (data-fallback) hide meanwhile,
-  // and come back if it gives up.
-  var polling = false;
-  function poll() {
-    if (polling || !document.querySelector("[data-poll]")) return;
+  // if they're gone. One that can't be fetched is asked for again. Links to
+  // check by hand (data-fallback) hide meanwhile, and come back if it gives
+  // up, after some 40 minutes. A setting just saved has its regions (saved)
+  // redrawn at once: a page asked for before that no longer counts.
+  var polling, owed, asking, tries, timer;
+  function poll(saved) {
+    if (!saved && (polling || !document.querySelector("[data-poll]"))) return;
     polling = true;
     root.classList.add("polling");
-    var tries = 0;
-    var stop = function () {
-      polling = false;
-      root.classList.remove("polling");
-    };
-    var tick = function () {
-      if (document.hidden) {
-        document.addEventListener("visibilitychange", tick, { once: true });
-        return;
-      }
-      var el = document.querySelector("[data-poll]");
-      var ids = el ? el.dataset.poll.split(" ") : [];
-      if (!el || !ids.every(function (id) { return document.getElementById(id); })) return stop();
-      var url = location.href;
-      fetchPage(url, 20000).then(function (doc) {
-        if (url === location.href && !redraw(doc, ids, true)) {
+    owed = (owed || []).concat(saved || []);
+    asking = asking || 0;
+    tries = 0;
+    clearTimeout(timer);
+    if (saved) tick();
+    else wait();
+  }
+  function tick() {
+    var mine = ++asking;
+    if (document.hidden) {
+      document.addEventListener("visibilitychange", function () {
+        if (mine === asking) tick();
+      }, { once: true });
+      return;
+    }
+    var el = document.querySelector("[data-poll]");
+    var ids = owed.concat(el ? el.dataset.poll.split(" ") : []).filter(function (id, i, all) { return all.indexOf(id) === i; });
+    if (!ids.length || !ids.every(function (id) { return document.getElementById(id); })) return stop();
+    var url = location.href;
+    fetchPage(url, 20000).then(function (doc) {
+      if (mine !== asking) return;
+      // One being sent leads elsewhere, or holds what was typed.
+      if (document.querySelector("form[data-sent]:not([data-autosave])")) return wait();
+      owed = [];
+      if (url === location.href) {
+        var was = status(ids);
+        if (!redraw(doc, ids, true)) {
           location.reload();
           return;
         }
-        wait();
-      }).catch(stop);
-    };
-    var wait = function () {
-      if (!document.querySelector("[data-poll]") || ++tries > 300) return stop();
-      setTimeout(tick, tries <= 10 ? 1000 : 3000);
-    };
-    wait();
+        if (said && status(ids) !== was) said.textContent = status(ids);
+        each(document.querySelectorAll("form[data-autosave]"), function (f) {
+          // As the server has it: a profile's link is its ID, and a save
+          // may have arrived after this page was drawn.
+          var there = twin(f, doc);
+          if (!there || f.dataset.sent) return;
+          var arrived = f.unsent && f.unsent === filled(f) && f.saved !== null && f.saved !== filled(there) && became(f.unsent, filled(there));
+          if (!arrived && filled(f) !== savedOf(f)) return;
+          if (arrived) unsent(f, false);
+          f.saved = filled(there);
+          put(f, f.saved, true);
+        });
+      }
+      wait();
+    }).catch(function (err) {
+      if (mine !== asking) return;
+      if (/^(moved|4..)$/.test(err.message)) stop(); // gone elsewhere, or for good
+      else wait();
+    });
+  }
+  function wait() {
+    if (!owed.length && !document.querySelector("[data-poll]") || ++tries > 300) return stop();
+    timer = setTimeout(tick, tries <= 10 ? 1000 : tries <= 100 ? 3000 : 10000);
+  }
+  function stop() {
+    clearTimeout(timer);
+    asking++;
+    polling = false;
+    owed = [];
+    root.classList.remove("polling");
+  }
+
+  // status is what regions say of how something is doing, to read out
+  // when it changes.
+  function status(ids) {
+    return ids.map(function (id) {
+      return Array.prototype.map.call(document.querySelectorAll("#" + id + " [role=status]"), function (s) { return s.textContent.trim(); }).join(" ");
+    }).join(" ").trim();
   }
 })();

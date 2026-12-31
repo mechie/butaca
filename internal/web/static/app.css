@@ -765,6 +765,12 @@ section.settings > h2.label { margin: 0 0 var(--s-2) var(--s-1); }
 .card.group { display: flex; flex-direction: column; gap: var(--s-4); margin: 0; }
 .card.group > p { margin: 0; }
 .card.group .plain { margin: 0; }
+/* What app.js redraws of a card, spaced as if it weren't there. */
+.card.group > .part { display: flex; flex-direction: column; gap: var(--s-4); }
+.card.group > .part:empty { display: none; }
+.part > p { margin: 0; }
+.card.group .check input { margin: 0; }
+.part > .links-list { border-top: 1px solid var(--line); }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: 52px; }
 .setting-row form { margin: 0; flex: none; }
 .setting-row .status { white-space: normal; }
@@ -774,7 +780,7 @@ section.settings > h2.label { margin: 0 0 var(--s-2) var(--s-1); }
 .store-list .row > svg.icon { width: 18px; height: 18px; color: var(--muted); }
 .store-list .status { color: inherit; }
 .button.step { align-self: flex-start; }
-#store-status > .card + .card, .card + [data-hook=paste] { margin-top: var(--s-4); }
+#store-connect:has(.card) + .card, .card + [data-hook=paste] { margin-top: var(--s-4); }
 .links-list a, a.setting-link { display: flex; align-items: center; min-height: 52px; color: var(--fg); text-decoration: none; font-weight: 600; }
 .links-list a { border-bottom: 1px solid var(--line); }
 a.setting-link { border-top: 1px solid var(--line); }
@@ -1177,7 +1183,12 @@ html.loading body::before {
   animation: loading 8s cubic-bezier(0.1, 0.6, 0.3, 1) 0.15s both;
 }
 [aria-busy="true"] { opacity: 0.5; pointer-events: none; transition: opacity 0.2s ease 0.15s; }
-html.polling [data-fallback] { display: none; }
+html.polling [data-fallback], html.autosaves [data-save] { display: none; }
+/* Before app.js has run they don't show either, unless it's not coming. */
+@media (scripting: enabled) {
+  html:not(.autosaves) [data-save] { animation: not-yet 3s; }
+}
+@keyframes not-yet { from, to { display: none; } }
 /* A picture being downloaded (app.js) fades in. */
 img.coming { opacity: 0; }
 img.came { animation: fade 0.2s ease-out; }

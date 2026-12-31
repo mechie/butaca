@@ -199,7 +199,13 @@ func TestLostAnswer(t *testing.T) {
 func (s *session) answerWith(status int, contentType string) {
 	s.t.Helper()
 	step(s, "answer from a proxy", chromedp.Evaluate[bool](fmt.Sprintf(
-		`(window.fetch = () => Promise.resolve(new Response("Bad Gateway", {status: %d, headers: {"Content-Type": %q}})), true)`, status, contentType)))
+		`(window.answered = window.answered || window.fetch, window.fetch = () => Promise.resolve(new Response("Bad Gateway", {status: %d, headers: {"Content-Type": %q}})), true)`, status, contentType)))
+}
+
+// answerAgain has the app answer again, after answerWith.
+func (s *session) answerAgain() {
+	s.t.Helper()
+	step(s, "the app is back", chromedp.Evaluate[bool](`(window.fetch = window.answered, true)`))
 }
 
 // A form answered by a server's error, or by something that isn't a page
@@ -255,8 +261,8 @@ func TestAutosaveWhileSaving(t *testing.T) {
 	s.savedTheme("dark")
 }
 
-// After a save that failed, Settings can be saved again: with its button,
-// or by choosing something else.
+// After a save that failed, Settings shows what's saved, and the same or
+// another choice can be made again.
 func TestAutosaveAfterFailure(t *testing.T) {
 	s := start(t)
 	fail := func() {
@@ -267,14 +273,30 @@ func TestAutosaveAfterFailure(t *testing.T) {
 	}
 	s.open("/settings")
 	fail()
-	step(s, "the app is back", chromedp.Evaluate[bool](`delete window.fetch`))
+	s.answerAgain()
 	s.tap(theme("dark"))
 	s.savedTheme("dark")
 
 	fail()
-	step(s, "the app is back", chromedp.Evaluate[bool](`delete window.fetch`))
-	s.tapToLoad(`form[action="/settings"] [data-save]`)
+	if s.count(`input[name=theme][value=dark]:checked`) != 1 {
+		t.Error("it shows the choice that wasn't saved")
+	}
+	s.answerAgain()
+	s.tap(theme("light"))
 	s.savedTheme("light")
+
+	// Put back before a save that gets no answer fails: still Settings.
+	release := s.hold(func(r *http.Request) bool { return r.Method == http.MethodPost })
+	s.loseAnswers(func(r *http.Request) bool { return r.URL.Path == "/settings" })
+	s.tap(theme("dark"))
+	s.eventually("the save", func(context.Context) bool { return s.count("form[data-sent]") == 1 })
+	s.tap(theme("light"))
+	release()
+	s.eventually("the message", func(context.Context) bool { return s.count(`[data-hook=toast][role=alert]`) == 1 })
+	if s.count(`input[name=theme][value=light]:checked`) != 1 {
+		t.Error("it doesn't show what's saved")
+	}
+	s.takeProblems() // the answers lost
 }
 
 // The page shown offline follows the language and theme of Settings.

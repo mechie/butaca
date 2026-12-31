@@ -5,6 +5,8 @@ package demostores
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -113,18 +115,19 @@ func (s Store) Wished(now time.Time, ago int) []storesync.Wish {
 	return out
 }
 
-// Connectors are every store's, none of which calls it.
-func Connectors() (accounts []storesync.Account, files []storesync.File) {
+// Connectors are every store's, none of which calls it. A sync first asks
+// the server at ask, if there's one, whether to go on (owned.goOn).
+func Connectors(ask string) (accounts []storesync.Account, files []storesync.File) {
 	for _, s := range All {
 		switch {
 		case s.Name == "":
 			files = append(files, file{s})
 		case s.Service == "itch":
-			accounts = append(accounts, signIn{owned{s}})
+			accounts = append(accounts, signIn{owned{s, ask}})
 		case s.Wishes != nil:
-			accounts = append(accounts, wisher{typed{owned{s}}})
+			accounts = append(accounts, wisher{typed{owned{s, ask}}})
 		default:
-			accounts = append(accounts, typed{owned{s}})
+			accounts = append(accounts, typed{owned{s, ask}})
 		}
 	}
 	return accounts, files
@@ -136,12 +139,44 @@ func taken(input string) bool {
 	return strings.ContainsFunc(input, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) })
 }
 
-type owned struct{ s Store }
+type owned struct {
+	s   Store
+	ask string
+}
 
 func (a owned) Service() string { return a.s.Service }
 
-func (a owned) Games(context.Context, string, func(string) error) ([]storesync.Game, error) {
+func (a owned) Games(ctx context.Context, _ string, _ func(string) error) ([]storesync.Game, error) {
+	if err := a.goOn(ctx); err != nil {
+		return nil, err
+	}
 	return a.s.Owned(time.Now()), nil
+}
+
+// goOn asks for the store's name under a.ask: no answer yet holds the
+// sync, 401 is signed out, 403 private, and anything but 200 fails it.
+func (a owned) goOn(ctx context.Context) error {
+	if a.ask == "" {
+		return nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.ask+"/"+a.s.Service, nil)
+	if err != nil {
+		return err
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	res.Body.Close()
+	switch res.StatusCode {
+	case http.StatusOK:
+		return nil
+	case http.StatusUnauthorized:
+		return storesync.ErrSignedOut
+	case http.StatusForbidden:
+		return storesync.ErrPrivate
+	}
+	return errors.New(res.Status)
 }
 
 func (a owned) credentials() storesync.Credentials {

@@ -145,14 +145,14 @@ func TestStoreConnect(t *testing.T) {
 	if to := c.post(path, form("input", " s3cret-key\n")); to != path {
 		t.Errorf("connected, to %q", to)
 	}
-	contains(t, "syncing", c.storeRow("gog"), "status-backlog", "Syncing…")
+	contains(t, "syncing", c.storeRow("gog"), "status-backlog", "Syncing…", `data-poll="store-list"`)
 	page = c.get(path)
-	contains(t, "syncing", page, `data-poll="store-status"`, "data-fallback", "moss_lantern", "/disconnect")
+	contains(t, "syncing", page, `data-poll="store-connect store-status store-games"`, "data-fallback", "moss_lantern", "/disconnect")
 	lacks(t, "syncing", page, `name="input"`, "/sync", " games", "s3cret-key")
 
 	runJobs(t, r)
 	contains(t, "synced", c.storeRow("gog"), "status-done", "3 games")
-	lacks(t, "synced", c.storeRow("gog"), ">Connect<")
+	lacks(t, "synced", c.storeRow("gog"), ">Connect<", "data-poll")
 	page = c.get(path)
 	contains(t, "synced", page, "Synced 24 Oct 2026", "moss_lantern", `action="/settings/stores/gog/sync"`, "3 not in your library", `href="/inbox?show=unplayed&amp;store=gog"`, "Disconnect")
 	lacks(t, "synced", page, `name="input"`, "data-poll", "in your library</a>\n    <a", "/library?type=game", "s3cret-key")

@@ -270,7 +270,7 @@ func TestSyncRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 		runAll(t, r)
-		if st, err := s.Status(ctx, u); err != nil || st.Pending != again || st.Problem != "steam.sync_failed" {
+		if st, err := s.Status(ctx, u); err != nil || st.Pending != again || st.Problem != "stores.failed" {
 			t.Errorf("HTTP %d: %+v, %v, want it tried again: %v", status, st, err, again)
 		}
 	}
@@ -321,7 +321,7 @@ func TestSyncNotSaved(t *testing.T) {
 		t.Fatal(err)
 	}
 	runAll(t, r)
-	if st, err := s.Status(ctx, u); err != nil || !st.Pending || st.Problem != "steam.sync_failed" {
+	if st, err := s.Status(ctx, u); err != nil || !st.Pending || st.Problem != "stores.failed" {
 		t.Errorf("status %+v, %v", st, err)
 	}
 }
@@ -363,7 +363,7 @@ func TestSyncFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	runAll(t, r)
-	if st, _ := s.Status(ctx, u); !st.Pending || st.Problem != "steam.sync_failed" {
+	if st, _ := s.Status(ctx, u); !st.Pending || st.Problem != "stores.failed" {
 		t.Errorf("status after a server error %+v", st)
 	}
 	calls := fs.calls

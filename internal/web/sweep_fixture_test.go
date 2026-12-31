@@ -576,7 +576,7 @@ func fullConfig(t testing.TB, d *sql.DB, ids *pid.Codec, coversDir string) Confi
 		}}
 	matcher.Refresh = refresher
 	stores := &storesync.Syncer{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Log: log, Now: testNow}
-	stores.Accounts, stores.Files = demostores.Connectors()
+	stores.Accounts, stores.Files = demostores.Connectors("")
 	return Config{
 		DB: d, IDs: ids, AllowedLogins: []string{sweepVictim, sweepAttacker}, Log: log, Version: "test", Now: testNow,
 		Sources: sources,

@@ -29,9 +29,9 @@
 </section>
 <section id="stores" class="settings store-list">
   <h2 class="label">{{t "stores.title"}}</h2>
-  <ul class="rows" data-hook="stores">
+  <ul id="store-list" class="rows" data-hook="stores">
     {{range .Data.Stores}}
-    <li class="row trailing"{{if eq .Service "steam"}} id="steam"{{end}}>
+    <li class="row trailing"{{if eq .Service "steam"}} id="steam"{{end}}{{if .Syncing}} data-poll="store-list"{{end}}>
       {{serviceLogo .Service}}
       <span class="row-main">
         <a class="title" href="/settings/stores/{{.Service}}">{{serviceName .Service}}</a>
