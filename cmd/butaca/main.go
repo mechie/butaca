@@ -72,6 +72,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
+	// SQLite takes a relative path from the working folder as PWD names it,
+	// which can be through a link, and the system from the folder itself. Go
+	// asks the system without PWD, so both read the file that was named.
+	_ = os.Unsetenv("PWD")
 	cfg, err := loadConfig(os.Getenv)
 	if err != nil {
 		fmt.Fprintln(stderr, "butaca:", err)

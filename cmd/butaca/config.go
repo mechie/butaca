@@ -45,8 +45,8 @@ commands (butaca <command> -h tells more):
   version      print the version
 
 environment:
-  BUTACA_DATA_DIR        database and covers folder (default /data)
-  BUTACA_BACKUP_DIR      snapshot folder (default /backups)
+  BUTACA_DATA_DIR        database and covers folder, a full path (default /data)
+  BUTACA_BACKUP_DIR      snapshot folder, a full path (default /backups)
   BUTACA_ADDR            listen address: unix:/path or host:port (default 127.0.0.1:8080;
                          the image's is unix:/run/butaca/butaca.sock)
   BUTACA_INSECURE_TCP    1 to allow a BUTACA_ADDR beyond loopback, which lets anyone who
@@ -145,6 +145,13 @@ func loadConfig(getenv func(string) string) (config, error) {
 		AppURL:          get("BUTACA_APP_URL", ""),
 		MCPRedirectURIs: list(get("BUTACA_MCP_REDIRECT_URIS", "https://claude.ai/api/mcp/auth_callback")),
 	}
+	var err error
+	if c.DataDir, err = fullPath("BUTACA_DATA_DIR", c.DataDir); err != nil {
+		return c, err
+	}
+	if c.BackupDir, err = fullPath("BUTACA_BACKUP_DIR", c.BackupDir); err != nil {
+		return c, err
+	}
 	for _, p := range registry.All {
 		for _, name := range slices.Concat(p.Env, []string{p.BaseEnv}) {
 			if v := get(name, ""); v != "" {
@@ -211,6 +218,18 @@ func loadConfig(getenv func(string) string) (config, error) {
 		}
 	}
 	return c, nil
+}
+
+// fullPath is the folder a setting names, tidied, which has to be a full
+// path. From a folder reached through a link, "../data" could be the folder
+// beside the link, where SQLite used to put the library, or the one beside
+// the folder itself, as the system has it: taking either would start an
+// empty library for who has theirs in the other.
+func fullPath(name, dir string) (string, error) {
+	if !filepath.IsAbs(dir) {
+		return "", fmt.Errorf("%s: want a full path, starting with /, not %q", name, dir)
+	}
+	return filepath.Clean(dir), nil
 }
 
 func list(v string) []string {

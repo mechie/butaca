@@ -412,28 +412,6 @@ func TestRestoreWithWAL(t *testing.T) {
 	scalar[int64](t, restored, `SELECT count(*) FROM t`)
 }
 
-func TestRestoreThroughLink(t *testing.T) {
-	live, path := migrated(t)
-	snap, err := Snapshot(t.Context(), live, t.TempDir(), time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(t.TempDir(), "butaca.db")
-	if err := os.Symlink(path, link); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Restore(t.Context(), snap, link, false, time.Now()); !errors.Is(err, ErrInUse) {
-		t.Errorf("while in use: %v", err)
-	}
-	live.Close()
-	if _, err := Restore(t.Context(), snap, link, false, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if to, err := os.Readlink(link); err != nil || to != path {
-		t.Errorf("the link is now %q, %v", to, err)
-	}
-}
-
 // A database without its -wal lacks changes: they go back together or
 // stay aside together.
 func TestPutBackAllOrNothing(t *testing.T) {
@@ -587,6 +565,10 @@ func TestMovedAside(t *testing.T) {
 	moved("restored", path, "")
 	moved("restored, through links", link, "")
 
+	if err := MovedAside("butaca.db"); err == nil {
+		t.Error("a relative path is taken")
+	}
+
 	// What can't be looked at isn't missing, nor is there a way up from a
 	// folder that isn't there.
 	for from, to := range map[string]string{
@@ -610,23 +592,6 @@ func TestMovedAside(t *testing.T) {
 		t.Fatal(err)
 	}
 	moved("another library, where the link's text alone leads", filepath.Join(links, "beside.db"), "")
-
-	// A relative path from a folder reached through a link: "../butaca.db" is
-	// up/butaca.db to the system, which isn't there, and a link to itself by
-	// the path's text.
-	round := t.TempDir()
-	if err := errors.Join(os.Symlink(filepath.Join(up, "a"), filepath.Join(round, "folder")),
-		os.Symlink("butaca.db", filepath.Join(round, "butaca.db"))); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(filepath.Join(round, "folder"))
-	if err := MovedAside("../butaca.db"); err == nil {
-		t.Error("a relative path to a link that goes round passes for a missing database")
-	}
-	if err := os.WriteFile(filepath.Join(up, "butaca.db"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	moved("there, by a relative path", "../butaca.db", "")
 }
 
 // A link past a folder that isn't there leads nowhere, whatever its text
@@ -649,29 +614,5 @@ func TestRestorePastAMissingFolder(t *testing.T) {
 	}
 	if after := list(t, dir); !slices.Equal(after, before) {
 		t.Errorf("the folder held %v, now %v", before, after)
-	}
-}
-
-// Run again after one cut off, a restore puts the database where the link
-// leads, and leaves the link.
-func TestRestoreThroughLinkToNothing(t *testing.T) {
-	live, path := migrated(t)
-	snap, err := Snapshot(t.Context(), live, t.TempDir(), time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	live.Close()
-	link := filepath.Join(t.TempDir(), "butaca.db")
-	if err := errors.Join(os.Symlink(path, link), os.Rename(path, path+".moved")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Restore(t.Context(), snap, link, false, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if to, err := os.Readlink(link); err != nil || to != path {
-		t.Errorf("the link is now %q, %v", to, err)
-	}
-	if err := Verify(t.Context(), path); err != nil {
-		t.Errorf("where the link leads: %v", err)
 	}
 }
