@@ -276,8 +276,8 @@ func (s *session) elsewhere(path string) (page func() string) {
 	}
 }
 
-// A page loaded again while a change is being saved shows the change, and
-// the sync it starts.
+// A page loaded again while a change is being saved shows it once it is,
+// and the sync it starts.
 func TestWishlistSavedAfterReload(t *testing.T) {
 	gate, gated := gateStores(t)
 	gate.answer("gog", http.StatusOK)
@@ -289,17 +289,17 @@ func TestWishlistSavedAfterReload(t *testing.T) {
 	s.tap(wishBox)
 	s.eventually("the save", func(context.Context) bool { return len(posts()) == 1 })
 	s.open(gogPage)
-	s.box("loaded again before it's saved", true)
+	s.eventually("the save sent on leaving", func(context.Context) bool { return len(posts()) == 2 })
+	s.polled()
+	s.box("loaded again before it's saved", false)
 	release()
+	s.eventually("the box to say so", func(context.Context) bool { return s.count(wishBox+":checked") == 1 })
 	s.eventually("the sync", func(context.Context) bool { return s.count("[data-poll]") == 1 })
 	gate.answer("gog", http.StatusOK)
-	s.eventually("the sync to end", func(context.Context) bool { return s.count(syncNow) == 1 && s.count("html.polling") == 0 })
+	s.eventually("the sync to end", func(context.Context) bool { return s.count(syncNow) == 1 })
 	s.box("saved", true)
-	n := len(posts())
-	s.open(gogPage)
-	s.box("opened again", true)
-	if got := posts(); len(got) != n {
-		t.Errorf("sent again once saved: %q", got)
+	if got := posts(); len(got) != 2 {
+		t.Errorf("sent again: %q", got)
 	}
 }
 
