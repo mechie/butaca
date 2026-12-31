@@ -31,8 +31,8 @@ The main variables:
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `BUTACA_ALLOWED_LOGINS` |  | Comma-separated Tailscale logins allowed in. Empty refuses everyone. |
-| `BUTACA_DATA_DIR` | `/data` | Holds `butaca.db`, any images Butaca stores (covers, portraits), and files being processed (like large uploads). |
-| `BUTACA_BACKUP_DIR` | `/backups` | Where snapshots go. |
+| `BUTACA_DATA_DIR` | `/data` | Holds `butaca.db`, any images Butaca stores (covers, portraits), and files being processed (like large uploads). Must be a full path. |
+| `BUTACA_BACKUP_DIR` | `/backups` | Where snapshots go. Must be a full path. |
 | `BUTACA_ADDR` | `127.0.0.1:8080` when running standalone <br/> `unix:/run/butaca/butaca.sock` in Docker | Anything that can connect gets full access, so Butaca refuses a TCP address other than loopback, and requires a real port. |
 | `BUTACA_SNAPSHOT_TIME` | `03:30` | Local time of the nightly snapshot. |
 | `BUTACA_HEALTH_BACKUP_HOURS` | `36` | The health check fails when the newest snapshot is older than this, or a cover or photo this old isn't in the backup folder. `0` turns both checks off. |
