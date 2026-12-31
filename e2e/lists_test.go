@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -128,7 +129,7 @@ func TestListSearch(t *testing.T) {
 	s.eventually("the search redrawn", func(ctx context.Context) bool {
 		return s.textNow(ctx, `#people-rows`) != "" && s.count(`#people-rows [data-hook=title]`) < len(names)
 	})
-	if got := s.texts(`#people-rows [data-hook=title]`); len(got) == 0 || got[0] != want {
+	if got := s.texts(`#people-rows [data-hook=title]`); !slices.Contains(got, want) { // Zoe too, for Zoë
 		t.Errorf("searching %q found %v", want, got)
 	}
 	if p := s.path(); p != "/people?q="+url.QueryEscape(want) {

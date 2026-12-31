@@ -6,9 +6,8 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"unicode"
 
-	"golang.org/x/text/unicode/norm"
+	"github.com/mechie/butaca/internal/titles"
 )
 
 // Person is someone the user knows: a companion or a recommender.
@@ -31,19 +30,7 @@ func SplitNames(s string) []string {
 // any alphabet, and spaces. SQLite's NOCASE knows only A to Z, so a query
 // that finds nothing with it isn't the last word: "àngel" is "Àngel".
 // Accents do tell names apart.
-func SameName(a, b string) bool { return foldName(a) == foldName(b) }
-
-// foldName is the one form a name has however it's typed. It isn't
-// always lower case: a Greek word ends in another σ there.
-func foldName(s string) string {
-	return strings.Map(func(r rune) rune {
-		first := r
-		for o := unicode.SimpleFold(r); o != r; o = unicode.SimpleFold(o) {
-			first = min(first, o)
-		}
-		return first
-	}, norm.NFD.String(strings.Join(strings.Fields(s), " "))) // some letters are one character only in lower case
-}
+func SameName(a, b string) bool { return titles.Caseless(a) == titles.Caseless(b) }
 
 // cleanNames tidies names that each came whole (a form's rows of known
 // people): spaces collapsed, blanks dropped, each spelling once. Two
@@ -156,13 +143,13 @@ func (s *Store) People(ctx context.Context, userID int64) ([]PersonSummary, erro
 }
 
 // FindPeople lists the window w of the user's live people whose name or
-// an alias holds q (all, with q ""), by name, and counts them all.
+// an alias holds q (titles.Search; all, with q ""), by name, and counts them all.
 func (s *Store) FindPeople(ctx context.Context, userID int64, q string, w Window) ([]PersonSummary, int, error) {
 	where := `p.user_id = ?1 AND p.deleted_at IS NULL`
 	args := []any{userID}
 	if q = strings.TrimSpace(q); q != "" {
-		where += ` AND (p.name LIKE ?2 ESCAPE '\' OR EXISTS (SELECT 1 FROM person_aliases a WHERE a.person_id = p.id AND a.alias LIKE ?2 ESCAPE '\'))`
-		args = append(args, likeAny(q))
+		where += ` AND (holds(p.name, ?2) OR EXISTS (SELECT 1 FROM person_aliases a WHERE a.person_id = p.id AND holds(a.alias, ?2)))`
+		args = append(args, q)
 	}
 	var total int
 	if err := s.q(ctx).QueryRowContext(ctx, `SELECT count(*) FROM people p WHERE `+where, args...).Scan(&total); err != nil {

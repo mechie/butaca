@@ -80,6 +80,19 @@ func TestCrossOrigin(t *testing.T) {
 	}
 }
 
+// The site opens its database itself, so its searches need the app's SQL
+// functions there too.
+func TestSearch(t *testing.T) {
+	s := open(t)
+	for target, want := range map[string]string{
+		"/library?q=guardia+far": "The Lighthouse Keeper", "/people?q=zoe": "Zoë", "/collections?q=sunday+rainy": "Rainy Sunday",
+	} {
+		if res, body := do(t, s, "GET", target, "", "navigate"); res.StatusCode != http.StatusOK || !strings.Contains(body, want) {
+			t.Errorf("%s: %d, want %q in the page", target, res.StatusCode, want)
+		}
+	}
+}
+
 func TestBuild(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "demo.db")
 	covers := filepath.Join(t.TempDir(), "covers")

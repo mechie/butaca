@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/mechie/butaca/internal/db"
-	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/kit/mcp"
 )
 
@@ -29,29 +28,27 @@ func (l *Library) person(ctx context.Context, raw json.RawMessage) (string, erro
 	if err := checkEnum("type", a.Type, workTypes); err != nil {
 		return "", err
 	}
-	names, err := scan[struct{ ID, Name string }](ctx, l.DB, `SELECT id, name FROM people WHERE user_id = ?1 AND deleted_at IS NULL
-		UNION ALL SELECT person_id, alias FROM person_aliases WHERE user_id = ?1`, l.User.ID)
-	if err != nil {
-		return "", err
-	}
-	var called []string // the IDs of who has the name itself, as a person or an alias
-	for _, n := range names {
-		if store.SameName(n.Name, name) {
-			called = append(called, n.ID)
+	// Closest first: "Marti" is who has "Martí" as an alias, not Martina.
+	// Part of a group's alias counts only when no name has it: "Morgan" is
+	// Morgan Reed, not everyone in "Morgan's crew".
+	var people []person
+	exact := true
+	for i, named := range []string{
+		`(same_but_case(name, ?2) OR id IN (SELECT person_id FROM person_aliases WHERE user_id = ?1 AND same_but_case(alias, ?2)))`,
+		`(same_title(name, ?2) OR id IN (SELECT person_id FROM person_aliases WHERE user_id = ?1 AND same_title(alias, ?2)))`,
+		`holds_phrase(name, ?2)`,
+		`id IN (SELECT person_id FROM person_aliases WHERE user_id = ?1 AND holds_phrase(alias, ?2))`,
+	} {
+		var err error
+		if people, err = scan[person](ctx, l.DB, `SELECT id, name, notes FROM people
+			WHERE user_id = ?1 AND deleted_at IS NULL AND `+named+`
+			ORDER BY name COLLATE NOCASE, id`, l.User.ID, name); err != nil {
+			return "", err
 		}
-	}
-	people, err := scan[person](ctx, l.DB, `
-		SELECT id, name, notes FROM people
-		WHERE user_id = ? AND deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))
-		ORDER BY name COLLATE NOCASE, id`, l.User.ID, "["+strings.Join(called, ",")+"]")
-	if err == nil && len(people) == 0 {
-		people, err = scan[person](ctx, l.DB, `
-			SELECT id, name, notes FROM people
-			WHERE user_id = ? AND deleted_at IS NULL AND name LIKE ? ESCAPE '\'
-			ORDER BY name COLLATE NOCASE, id`, l.User.ID, likePattern(name))
-	}
-	if err != nil {
-		return "", err
+		if len(people) > 0 {
+			exact = i == 0
+			break
+		}
 	}
 	if len(people) == 0 {
 		known, err := column(ctx, l.DB, `SELECT name FROM people WHERE user_id = ? AND deleted_at IS NULL
@@ -70,6 +67,9 @@ func (l *Library) person(ctx context.Context, raw json.RawMessage) (string, erro
 	}
 	const maxPeople = 5
 	var b strings.Builder
+	if !exact {
+		b.WriteString("Nobody is called exactly that; the closest:\n\n")
+	}
 	if len(people) > maxPeople {
 		fmt.Fprintf(&b, "%d people match; showing the first %d. Use a full name.\n\n", len(people), maxPeople)
 		people = people[:maxPeople]

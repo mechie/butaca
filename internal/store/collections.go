@@ -138,8 +138,8 @@ const (
 
 // FindCollections lists the window w of the collections the user can see
 // of those which picks (AllCollections, OwnCollections or
-// LinkedCollections), whose name holds q (all, with q ""), by name, and
-// counts them all.
+// LinkedCollections), whose name holds q (titles.Search; all, with q ""),
+// by name, and counts them all.
 func (s *Store) FindCollections(ctx context.Context, userID int64, q, which string, w Window) ([]Collection, int, error) {
 	where := visibleCollection + ` AND c.deleted_at IS NULL`
 	switch which {
@@ -150,8 +150,8 @@ func (s *Store) FindCollections(ctx context.Context, userID int64, q, which stri
 	}
 	args := []any{userID}
 	if q = strings.TrimSpace(q); q != "" {
-		where += ` AND c.name LIKE ?2 ESCAPE '\'`
-		args = append(args, likeAny(q))
+		where += ` AND holds(c.name, ?2)`
+		args = append(args, q)
 	}
 	var total int
 	if err := s.q(ctx).QueryRowContext(ctx, `SELECT count(*) FROM collections c WHERE `+where, args...).Scan(&total); err != nil {

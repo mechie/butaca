@@ -16,6 +16,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db/dbtest"
@@ -195,6 +198,7 @@ var features = []struct{ name, query string }{
 	{"a custom show with a season added by hand", `SELECT count(*) FROM works s JOIN works p ON p.id = s.parent_id WHERE p.is_custom AND s.sort_index = 2`},
 	// What provider works carry.
 	{"a Catalan title", `SELECT count(*) FROM works WHERE titles ->> '$.ca' IS NOT NULL`},
+	{"titles with accents, to search without them", `SELECT count(*) > 1 FROM v_library WHERE title || coalesce(original_title, '') || coalesce(titles, '') GLOB '*[à-ōÀ-Ö]*'`},
 	{"an original title", `SELECT count(*) FROM works WHERE original_title IS NOT NULL AND parent_id IS NULL`},
 	{"a long description (folded behind More)", `SELECT count(*) FROM works WHERE length(metadata ->> '$.overview') > 160`},
 	{"a description with a bare link", `SELECT count(*) FROM works WHERE metadata ->> '$.overview' LIKE '%https://%'`},
@@ -258,6 +262,7 @@ var features = []struct{ name, query string }{
 		FROM v_passes p JOIN v_owned o ON o.entry_id = p.entry_id WHERE p.service IS NULL GROUP BY p.id)`},
 	{"an assistant's action on several games", `SELECT count(*) FROM agent_actions WHERE tool = 'set_owned' AND count > 1`},
 	{"a game over 50 hours", `SELECT count(*) FROM v_passes WHERE hours > 50`},
+	{"a person's name with an accent", `SELECT count(*) FROM people WHERE deleted_at IS NULL AND name GLOB '*[à-ō]*'`},
 	{"companions", `SELECT count(*) FROM pass_people`},
 	{"a live event still to go to", `SELECT count(*) FROM v_library WHERE type = 'live_event' AND in_backlog AND pass_count = 0`},
 	{"live events in two cities", `SELECT count(DISTINCT details ->> '$.city') - 1 FROM v_passes WHERE details ->> '$.city' IS NOT NULL`},
@@ -537,6 +542,88 @@ func TestSeedFeatures(t *testing.T) {
 			t.Errorf("the demo has nothing with no %s (%v)", name, err)
 		}
 	}
+}
+
+// Each title, name and collection in the demo is found however it's typed:
+// in capitals, without its accents, with either apostrophe, its words in
+// another order.
+func TestSearchAsTyped(t *testing.T) {
+	t.Parallel()
+	s, u := newStore(t)
+	if err := Seed(t.Context(), s, u, time.Now(), ""); err != nil {
+		t.Fatal(err)
+	}
+	typed := func(name string) []string {
+		var bare strings.Builder
+		for _, r := range norm.NFD.String(name) {
+			if !unicode.Is(unicode.Mn, r) {
+				bare.WriteRune(r)
+			}
+		}
+		words := strings.Fields(name)
+		slices.Reverse(words)
+		return []string{name, strings.ToUpper(name), bare.String(), strings.ReplaceAll(name, "'", "’"), strings.ReplaceAll(name, "’", "'"), strings.Join(words, " ")}
+	}
+	check := func(list string, names map[int64][]string, find func(q string) ([]int64, error)) {
+		t.Helper()
+		if len(names) == 0 {
+			t.Errorf("no %s to search", list)
+		}
+		for id, ns := range names {
+			for _, n := range ns {
+				for _, q := range typed(n) {
+					if ids, err := find(q); err != nil || !slices.Contains(ids, id) {
+						t.Errorf("%s: %q doesn't find %q (%v)", list, q, n, err)
+					}
+				}
+			}
+		}
+	}
+	names := func(query string) map[int64][]string {
+		t.Helper()
+		rows, err := s.DB.QueryContext(t.Context(), query, u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		out := map[int64][]string{}
+		for rows.Next() {
+			var id int64
+			var n string
+			if err := rows.Scan(&id, &n); err != nil {
+				t.Fatal(err)
+			}
+			out[id] = append(out[id], n)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	check("titles", names(`SELECT entry_id, title FROM v_library WHERE user_id = ?1
+		UNION SELECT entry_id, original_title FROM v_library WHERE user_id = ?1 AND original_title <> ''
+		UNION SELECT entry_id, value FROM v_library l, json_each(l.titles) WHERE user_id = ?1`), func(q string) (ids []int64, err error) {
+		rows, err := s.Library(t.Context(), u, store.Filter{Query: q})
+		for _, r := range rows {
+			ids = append(ids, r.EntryID)
+		}
+		return ids, err
+	})
+	check("people", names(`SELECT id, name FROM people WHERE user_id = ?1 AND deleted_at IS NULL
+		UNION SELECT person_id, alias FROM person_aliases WHERE user_id = ?1`), func(q string) (ids []int64, err error) {
+		ps, _, err := s.FindPeople(t.Context(), u, q, store.Window{})
+		for _, p := range ps {
+			ids = append(ids, p.ID)
+		}
+		return ids, err
+	})
+	check("collections", names(`SELECT id, name FROM collections WHERE user_id = ?1 AND deleted_at IS NULL`), func(q string) (ids []int64, err error) {
+		cs, _, err := s.FindCollections(t.Context(), u, q, store.AllCollections, store.Window{})
+		for _, c := range cs {
+			ids = append(ids, c.ID)
+		}
+		return ids, err
+	})
 }
 
 // Each provider's snapshots are in the shape its Describe reads, so the

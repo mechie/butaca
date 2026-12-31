@@ -141,6 +141,7 @@ func TestSearchLibrary(t *testing.T) {
 		"9\tNorthbound\tmovie\t2024\tdone\t6\t2024\t\t132\t", paperMoons)
 	wantLines(t, call(t, l, "search_library", `{"max_minutes":150}`, false), "1 entries.")
 	call(t, l, "search_library", `{"max_minutes":-1}`, true)
+	wantLines(t, call(t, l, "search_library", `{"title":"orbit lóng"}`, false), "1\tThe Long Orbit\tbook\t2019\tdone\t9\t2023\t\t\t", "1 entries.")
 	if got := call(t, l, "search_library", `{"title":"100%_"}`, false); got != "No entries match." {
 		t.Errorf("wildcards not escaped: %q", got)
 	}
@@ -201,10 +202,33 @@ func TestEntry(t *testing.T) {
 	}
 
 	got = call(t, l, "entry", `{"title":"lantern"}`, false)
-	wantLines(t, got, "Several entries match; call entry again with an id.", "4\tHollow Lanterns\tgame\t2020", "19\tLanterns at Sea\tbook\t")
+	wantLines(t, got, "No entry is titled exactly that; the closest:", "Several entries match; call entry again with an id.", "4\tHollow Lanterns\tgame\t2020", "19\tLanterns at Sea\tbook\t")
 
 	call(t, l, "entry", `{}`, true)
 	call(t, l, "entry", `{"title":"Nothing Like It"}`, true)
+	if got := call(t, l, "entry", `{"title":"long órbit"}`, false); !strings.HasPrefix(got, "No entry is titled exactly that; this is the closest. Check it's the one meant.\nThe Long Orbit (book, 2019), entry 1\n") {
+		t.Errorf("without its article, with an accent:\n%s", got)
+	}
+	_, original := seededWith(t, `UPDATE works SET original_title = 'Lunas de Papel' WHERE title = 'Paper Moons'`)
+	const closest = "No entry is titled exactly that; this is the closest. Check it's the one meant.\n"
+	for title, note := range map[string]string{"paper MOONS": "", "pàper moons": closest, "Paper Moons³": closest, "LUNAS de Papel": "", "lunas de papél": closest} {
+		if got := call(t, library(t, original, "alex@example.com"), "entry", `{"title":"`+title+`"}`, false); !strings.HasPrefix(got, note+"Paper Moons (show") {
+			t.Errorf("%s, the same title:\n%s", title, got)
+		}
+	}
+	// Capitals of any alphabet, and an accent tells two titles apart.
+	_, accented := seededWith(t, `UPDATE works SET title = 'Ànima' WHERE id = 1; UPDATE works SET title = 'Anima' WHERE id = 2`)
+	for title, want := range map[string]string{"ànima": "Ànima (book, 2019), entry 1\n", "ANIMA": "Anima (book, 2021), entry 2\n"} {
+		if got := call(t, library(t, accented, "alex@example.com"), "entry", `{"title":"`+title+`"}`, false); !strings.HasPrefix(got, want) {
+			t.Errorf("%s:\n%s", title, got)
+		}
+	}
+	_, twice := seededWith(t, `UPDATE works SET title = 'Twice Told' WHERE id IN (1, 2)`)
+	if got := call(t, library(t, twice, "alex@example.com"), "entry", `{"title":"twice told"}`, false); !strings.HasPrefix(got, "Several entries match") {
+		t.Errorf("two titled exactly so:\n%s", got)
+	}
+	// One title with the words apart isn't taken for the one asked for.
+	call(t, l, "entry", `{"title":"orbit long"}`, true)
 	// Robin's entry, by id: not Alex's.
 	call(t, l, "entry", `{"id":18}`, true)
 }
@@ -268,6 +292,10 @@ func TestYearSummary(t *testing.T) {
 	call(t, l, "year_summary", `{"year":2024,"type":"books"}`, true)
 }
 
+// notExactly is what person says first when no name or alias is written
+// as the one given.
+const notExactly = "Nobody is called exactly that; the closest:\n\n"
+
 func TestPerson(t *testing.T) {
 	t.Parallel()
 	_, d := seeded(t)
@@ -294,6 +322,23 @@ func TestPerson(t *testing.T) {
 	got = call(t, l, "person", `{"name":"crew"}`, false) // a group
 	if !strings.HasPrefix(got, "Jordan (person 2)\naliases: crew\n") || !strings.Contains(got, "\nRiley (person 3)\naliases: crew\n") {
 		t.Errorf("group:\n%s", got)
+	}
+	got = call(t, l, "person", `{"name":"réw"}`, false) // part of its alias
+	if !strings.HasPrefix(got, notExactly+"Jordan (person 2)\naliases: crew\n") || !strings.Contains(got, "\nRiley (person 3)\naliases: crew\n") {
+		t.Errorf("part of an alias:\n%s", got)
+	}
+	call(t, l, "person", `{"name":"ew cr"}`, true)
+	// Someone named so, before a group whose alias has the name in it.
+	_, crewed := seededWith(t, `INSERT INTO person_aliases (user_id, alias, person_id) VALUES (1, 'Sam''s table', 2), (1, 'Sam''s table', 3), (1, 'Rí', 2)`)
+	for name, want := range map[string]string{"sa": notExactly + "Sam (person 1)\n", "ri": notExactly + "Jordan (person 2)\n", "table": notExactly + "Jordan (person 2)\n"} {
+		got := call(t, library(t, crewed, "alex@example.com"), "person", `{"name":"`+name+`"}`, false)
+		if !strings.HasPrefix(got, want) || name != "table" && strings.Count(got, " (person ") != 1 {
+			t.Errorf("%s:\n%s", name, got)
+		}
+	}
+	got = call(t, l, "person", `{"name":"SÁM"}`, false)
+	if !strings.HasPrefix(got, notExactly+"Sam (person 1)\n") || strings.Contains(got, "(person 4)") {
+		t.Errorf("with an accent:\n%s", got)
 	}
 	// A name is one however its capitals are typed, accents apart.
 	_, accented := seededWith(t, `INSERT INTO people (id, user_id, name) VALUES (10, 1, 'Àngel'), (11, 1, 'Angel');

@@ -1037,6 +1037,30 @@ more.
   adds drag like the first ones, and a row dropped under the last row
   loaded goes just below it, not to the bottom of rows not loaded yet.
 
+### Searching a list finds words however they're typed (2026-12-28)
+Library, People, Collections, the inbox's games and the assistants'
+`search_library` find "Història d'una Ànima" from "anima historia", with
+either apostrophe (`titles.Search`).
+- **Each word may be anywhere in the title**, inside another too ("anima"
+  in "L'Ànima"), but all in the same title: the Catalan one or the
+  original, not some in each.
+- **What's typed without a space stays together**: "x-men" isn't an "x"
+  and a "men". Punctuation folds away as in matching; a search of nothing
+  else ("?") looks for it as typed. Marks on letters that aren't Latin
+  count, as in matching: they can tell two words apart.
+- **The assistants' `entry` and `person` want the words together, in
+  order** (`titles.NewPhrase`): they answer with the one match they find,
+  and "The Thing" would have been "Something in the Water". The same title
+  or name but for capitals comes first (`titles.Caseless`), then but for
+  accents and punctuation (`titles.Same`), then as part of a longer one.
+  Those last two say it isn't exactly what was asked: folding makes
+  "Alien³" "Alien".
+- **A SQL function, `holds`, folds on the way** (`db.Functions`), rather
+  than a folded column every write of a title would have to keep: with
+  10,000 entries, Library's page for a search took about 0.2 s, 0.08 s
+  more than with `LIKE`. Only queries call it, so a snapshot still opens
+  in any SQLite.
+
 ### Pages' data is typed (2026-12-08)
 Each page's `Data` is the type `pageData` names: `writePage` refuses
 another, and `TestPageData` checks every field the templates name, on

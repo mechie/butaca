@@ -7,6 +7,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/mechie/butaca/internal/titles"
 )
 
 // PeopleChoices is what a field that names people offers: everyone, the
@@ -79,9 +81,9 @@ func (s *Store) PeopleChoices(ctx context.Context, userID int64) (PeopleChoices,
 		return PeopleChoices{}, err
 	}
 	var groups []group
-	at := map[string]int{} // foldName: where the alias is
+	at := map[string]int{} // titles.Caseless: where the alias is
 	for _, r := range rows {
-		k := foldName(r.alias)
+		k := titles.Caseless(r.alias)
 		if n, ok := at[k]; ok {
 			if !slices.Contains(groups[n].ids, r.id) {
 				c.Aliases[n].People = append(c.Aliases[n].People, names[r.id])

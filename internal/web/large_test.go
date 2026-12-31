@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -259,7 +260,7 @@ func openLogged(tb testing.TB, path string) (*sql.DB, *runLog) {
 	l := &runLog{}
 	d, err := driver.Open("file:"+path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_txlock=immediate",
 		func(c *sqlite3.Conn) error {
-			return c.Trace(sqlite3.TRACE_PROFILE, func(_ sqlite3.TraceEvent, a1, a2 any) error {
+			return errors.Join(db.Functions(c), c.Trace(sqlite3.TRACE_PROFILE, func(_ sqlite3.TraceEvent, a1, a2 any) error {
 				s, ok := a1.(*sqlite3.Stmt)
 				if !ok {
 					return nil
@@ -272,7 +273,7 @@ func openLogged(tb testing.TB, path string) (*sql.DB, *runLog) {
 				l.runs = append(l.runs, r)
 				l.mu.Unlock()
 				return nil
-			})
+			}))
 		})
 	if err != nil {
 		tb.Fatal(err)

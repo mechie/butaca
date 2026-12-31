@@ -4,6 +4,7 @@
 package titles
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -62,6 +63,88 @@ func numbered(s string) []string {
 func Plain(s string) string {
 	return strings.Join(strings.Fields(fold(lower(s), false)), " ")
 }
+
+// Search is what someone typed to find titles or names in a list.
+type Search struct {
+	words []string // each folded, what's inside it kept together ("x-men" is "x men")
+	raw   string
+}
+
+// NewSearch reads a search as typed. Its words are what stands between
+// spaces, each folded as a title is (plainTyped), but for a space at an end
+// where it has punctuation: "C++" ends a word there, as it does in a title.
+func NewSearch(q string) Search { return search(q, strings.Fields(q)) }
+
+// NewPhrase is a search for all of q together, its words in the order
+// typed, for a lookup that takes the one title found as the one meant:
+// "The Thing" isn't "Something in the Water".
+func NewPhrase(q string) Search { return search(q, []string{strings.TrimSpace(q)}) }
+
+func search(q string, words []string) Search {
+	s := Search{raw: strings.TrimSpace(q)}
+	for _, w := range words {
+		f := fold(typed(w), false)
+		p := strings.Join(strings.Fields(f), " ")
+		if p == "" {
+			continue
+		}
+		if strings.HasPrefix(f, " ") {
+			p = " " + p
+		}
+		if strings.HasSuffix(f, " ") {
+			p += " "
+		}
+		s.words = append(s.words, p)
+	}
+	return s
+}
+
+// In reports whether title holds every word of s, in any order, each
+// anywhere in it ("anima" is in "L'Ànima"). A search of only punctuation
+// is in the titles that have it as typed.
+func (s Search) In(title string) bool {
+	if len(s.words) == 0 {
+		return strings.Contains(title, s.raw)
+	}
+	title = " " + plainTyped(title) + " "
+	return !slices.ContainsFunc(s.words, func(w string) bool { return !strings.Contains(title, w) })
+}
+
+// Caseless is the one form a title or a name has whatever its capitals,
+// those of any alphabet, and spaces. Accents stay. It isn't always lower
+// case: a Greek word ends in another σ there.
+func Caseless(s string) string {
+	return strings.Map(func(r rune) rune {
+		first := r
+		for o := unicode.SimpleFold(r); o != r; o = unicode.SimpleFold(o) {
+			first = min(first, o)
+		}
+		return first
+	}, norm.NFD.String(strings.Join(strings.Fields(s), " "))) // some letters are one character only in lower case
+}
+
+// Same reports, for each title, whether it's q but for case, accents and
+// punctuation (plainTyped). Nothing is the same as only punctuation.
+func Same(q string) func(title string) bool {
+	q = plainTyped(q)
+	return func(title string) bool { return q != "" && plainTyped(title) == q }
+}
+
+// typed is lower, with letters that have one capital made one: "ΛΌΓΟΣ" is
+// "λόγος", whose last σ is another, and "SHADOW" is "ſhadow". lower leaves
+// them, as what Library health was told is no problem is kept by Plain's
+// form.
+func typed(s string) string {
+	return lower(strings.Map(func(r rune) rune {
+		if unicode.IsMark(r) {
+			return r // the iota under a Greek letter has the letter's capital
+		}
+		return unicode.ToLower(unicode.ToUpper(r))
+	}, s))
+}
+
+// plainTyped is Plain, from typed.
+func plainTyped(s string) string { return strings.Join(strings.Fields(fold(typed(s), false)), " ") }
 
 // Names folds a list of people's names ("Ana Ruiz, Kim and Lee Ortega")
 // and splits it into one name each.
