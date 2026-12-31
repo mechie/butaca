@@ -231,6 +231,9 @@ func TestSite(t *testing.T) {
 	if status := eval[int](t, ctx, `fetch("`+entry+`#seasons").then(r => r.status)`); status != 200 {
 		t.Errorf("an address with a fragment: HTTP %d", status)
 	}
+	if status := eval[int](t, ctx, `fetch("/100%").then(r => r.status)`); status != 400 {
+		t.Errorf("an address that can't be read: HTTP %d, want 400", status)
+	}
 
 	// The toast travels in a cookie the worker keeps for the page.
 	open(t, ctx, base+entry)
