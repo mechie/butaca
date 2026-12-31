@@ -27,16 +27,21 @@
 //   data-back          an item's back link: the last list this tab showed  entry
 //   data-back="also"   … on a page that is a list too: its own items link    person,
 //                      back to it, and it keeps its back link as they do  collection
-//   data-swap="id…"    GET search form that redraws only those regions     rematch, review_item
-//   data-live="id…"    search field: as it's typed (and on Enter) its      list_search, library
-//                      form redraws only those regions
+//   data-swap="id…"    GET search form that redraws only those regions     rematch, review_item,
+//                      (a form that also saves searches with its           collection_add
+//                      formmethod="get" buttons)
+//   data-live="id…"    search field: as it's typed (and on Enter) its      list_search, library,
+//                      form redraws only those regions                     collection_add
 //   data-say           in a region a search redraws: read out by screen    library, people,
 //                      readers, as what's found takes the old one's place collections
-//   data-say="text"    on the region itself: that is read out instead     inbox
+//   data-say="text"    on the region itself: that is read out instead     inbox, collection_add
 //   data-grow="n"      a long list's Show more, after its n rows: the next grow
 //                      rows join the list (in the element with an id
 //                      around it) well before it's reached; a heading
 //                      whose data-key is the last one's isn't repeated
+//   data-tally="text"  button that says how many titles its form has       collection_add
+//                      ticked (data-tally-one, -other), or that text and
+//                      waits, with none
 //   data-poll="id…"    something under way: refetch, redraw those regions  entry, review*,
 //                      until it's gone; no form that saves by itself       source_pending,
 //                      goes in one (redraw)                                store, settings
@@ -267,13 +272,14 @@
   document.addEventListener("submit", function (ev) {
     var form = ev.target;
     if (ev.defaultPrevented) return;
-    if (form.dataset.sent) {
+    var searches = form.dataset.swap && (form.method === "get" || (ev.submitter && ev.submitter.formMethod === "get")) && window.fetch;
+    if (form.dataset.sent && (searches || form.dataset.sent !== "search")) {
       ev.preventDefault();
       return;
     }
-    form.dataset.sent = "1";
+    form.dataset.sent = searches ? "search" : "1"; // swap clears only its own
     busy(ev.submitter, true);
-    if (form.dataset.swap && form.method === "get" && window.fetch) {
+    if (searches) {
       ev.preventDefault();
       swap(form, ev.submitter, form.dataset.swap.split(" "), true);
       return;
@@ -566,20 +572,39 @@
   // A long list loads its next rows while two screens away from its end,
   // so scrolling never reaches it; reached anyway, its Show more is
   // working, or (with no observer) loads them when tapped.
-  var nearing = window.fetch && window.IntersectionObserver && new IntersectionObserver(function (seen) {
-    seen.forEach(function (e) {
-      if (e.isIntersecting) grow(e.target);
-    });
-  }, { rootMargin: "0px 0px 200% 0px" });
+  var nears = window.fetch && window.IntersectionObserver && function (scroller) {
+    return new IntersectionObserver(function (seen) {
+      seen.forEach(function (e) {
+        if (e.isIntersecting) grow(e.target);
+      });
+    }, { root: scroller, rootMargin: "0px 0px 200% 0px" });
+  };
+  var nearing = nears && nears(null);
   watch(document);
   if (window.fetch) {
     document.addEventListener("click", function (ev) {
-      var a = ev.target.closest && ev.target.closest("a[data-grow]");
+      var a = ev.target.closest && ev.target.closest("[data-grow]");
       if (!a || ev.defaultPrevented || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
       ev.preventDefault();
       grow(a);
     });
   }
+  // A form that picks several titles says how many on its button. One
+  // ticked in two places (among those picked before, and in the rows that
+  // came since) is one.
+  document.addEventListener("change", function (ev) {
+    var i = ev.target, b = i.form && i.form.querySelector("button[data-tally]");
+    if (!b || i.type !== "checkbox") return;
+    each(i.form.querySelectorAll("input[type=checkbox]"), function (o) {
+      if (o.name === i.name && o.value === i.value) o.checked = i.checked;
+    });
+    tally(b);
+  });
+  var tallies = function (scope) {
+    each(scope.querySelectorAll("button[data-tally]"), tally);
+  };
+  enhancers.push(tallies);
+  tallies(document);
   // A filter sheet's button counts what it would show, as the filters
   // change (data-count is the page that counts).
   Array.prototype.forEach.call(document.querySelectorAll("button[data-count]"), function (b) {
@@ -823,6 +848,7 @@
       var close = document.createElement("button");
       close.type = "button";
       close.className = "close";
+      close.dataset.hook = "close";
       close.setAttribute("aria-label", document.body.dataset.close || "Close");
       close.appendChild(icon(paths.close));
       var body = document.createElement("div");
@@ -834,14 +860,19 @@
       box.appendChild(close);
       box.appendChild(body);
       document.body.appendChild(scrim);
+      var saidUnder = said;
+      if (body.querySelector("[data-live]")) sayIn(box); // the page under it isn't read
       document.body.appendChild(box);
       root.classList.add("sheeted");
       enhance(body);
+      strips(body);
+      watch(body);
       var shut = function () {
         document.removeEventListener("keydown", keys, true);
         root.classList.remove("sheeted");
         scrim.remove();
         box.remove();
+        said = saidUnder;
         closed();
       };
       var keys = function (ev) {
@@ -849,9 +880,14 @@
           ev.stopPropagation();
           shut();
         } else if (ev.key === "Tab") {
-          var f = box.querySelectorAll("a[href], button:not([disabled]), input:not([type=hidden]):not([disabled]), select, textarea");
+          var f = Array.prototype.filter.call(box.querySelectorAll("a[href], button:not([disabled]), input:not([type=hidden]):not([disabled]), select, textarea"), function (e) {
+            return e.tabIndex >= 0 && e.getClientRects().length;
+          });
           var first = f[0], last = f[f.length - 1];
-          if (ev.shiftKey && document.activeElement === first) {
+          if (!box.contains(document.activeElement)) { // redrawn from under it
+            ev.preventDefault();
+            first.focus();
+          } else if (ev.shiftKey && document.activeElement === first) {
             ev.preventDefault();
             last.focus();
           } else if (!ev.shiftKey && document.activeElement === last) {
@@ -958,6 +994,7 @@
     }).catch(function (err) {
       if (auto === undefined) {
         ready();
+        if (form.missed) form.missed();
         return failed(err, document.body.dataset.offline);
       }
       return asKept(form).then(function (asked) {
@@ -980,6 +1017,24 @@
     return fetch(form.getAttribute("action"), {
       keepalive: form.dataset.autosave !== undefined, method: "POST", body: form.enctype === "multipart/form-data" ? data : new URLSearchParams(data), credentials: "same-origin", headers: { "Butaca-Go": "1" },
     });
+  }
+
+  // ticked is the titles ticked in a form whose button counts them
+  // (data-tally), by value; none in any other.
+  function ticked(form) {
+    var out = {};
+    if (form && form.querySelector("button[data-tally]")) {
+      each(form.querySelectorAll("input[type=checkbox]:checked"), function (i) {
+        out[i.value] = true;
+      });
+    }
+    return out;
+  }
+
+  function tally(b) {
+    var n = Object.keys(ticked(b.form)).length;
+    b.textContent = n ? (n === 1 ? b.dataset.tallyOne : b.dataset.tallyOther.replace("%d", n)) : b.dataset.tally;
+    b.disabled = !n;
   }
 
   // filled is what a form would send, to tell whether it changed.
@@ -1024,10 +1079,11 @@
     });
   }
 
-  // say floats a message of something that went wrong.
+  // say floats a message of something that went wrong, over the sheet if
+  // one is open.
   function say(text) {
     var t = el("div", { "class": "toast", "data-hook": "toast", role: "alert" }, [text]);
-    document.querySelector("main").prepend(t);
+    (document.querySelector(".sheet") || document.querySelector("main")).prepend(t);
     float(t);
   }
 
@@ -1199,7 +1255,7 @@
       var strip = a.parentNode, r = a.getBoundingClientRect(), n = strip.getBoundingClientRect();
       strip.scrollLeft += r.left - n.left - (n.width - r.width) / 2;
     });
-    each(scope.querySelectorAll("nav.strip, .chips.type-strip"), function (strip) {
+    each(scope.querySelectorAll("nav.strip, .chips.type-strip, .chips.ticked-strip"), function (strip) {
       var wrap = document.createElement("div");
       wrap.className = "strip-wrap";
       wrap.dataset.hook = "strip";
@@ -1232,32 +1288,45 @@
 
   function watch(scope) {
     if (!nearing) return;
-    each(scope.querySelectorAll("a[data-grow]"), function (a) {
-      nearing.observe(a);
+    each(scope.querySelectorAll("[data-grow]"), function (a) {
+      var list = a.closest(".sheet") && a.closest("[id]"); // a sheet's list scrolls on its own
+      a.nearing = list ? nears(list) : nearing;
+      a.nearing.observe(a);
     });
   }
 
   // grow fetches the rows of a long list after the ones it shows and adds
   // them to it; the address follows, so Back and a reload show as many.
   // Forms sent from the list (their hidden n) come back to as many too.
-  // Failing, it says so by its link, which tries again when tapped.
+  // Failing, it says so by its link, which tries again when tapped. In a
+  // form that saves what's ticked, the link is a button sending that along.
   function grow(a) {
     if (a.growing) return;
     a.growing = true;
-    if (nearing) nearing.unobserve(a);
+    if (a.nearing) a.nearing.unobserve(a);
     var foot = a.parentNode, box = a.closest("[id]");
     var failed = foot.querySelector(".grow-failed");
     if (failed) failed.remove();
     busy(a, true);
-    var url = new URL(a.href);
+    var more = a.form ? searched(a.form, a) : a.href, url = new URL(more);
     url.searchParams.set("from", a.dataset.grow);
     fetchPage(url.href).then(function (doc) {
+      if (box && !box.isConnected) return; // searched again, or its sheet shut
       var there = box && doc.getElementById(box.id);
       if (!there) throw new Error("no list");
+      // Ticked or not as it is by now, not as it was asked for.
+      var now = ticked(a.form);
+      if (a.form) each(there.querySelectorAll("input[type=checkbox]"), function (i) {
+        i.checked = !!now[i.value];
+      });
       join(box, there, foot);
-      history.replaceState(history.state, "", a.href);
+      if (box.closest(".sheet")) {
+        watch(box);
+        return;
+      }
+      history.replaceState(history.state, "", more);
       remember();
-      var n = new URL(a.href).searchParams.get("n");
+      var n = new URL(more).searchParams.get("n");
       each(document.querySelectorAll("form input[type=hidden][name=n]"), function (i) {
         i.value = n;
       });
@@ -1285,7 +1354,7 @@
       shown[li.dataset.key] = true;
     });
     each(there.children, function (c) {
-      if (c.querySelector("a[data-grow]")) {
+      if (c.querySelector("[data-grow]")) {
         next = c;
         return;
       }
@@ -1430,9 +1499,10 @@
   // search sent on purpose (entered) always is, which takes emptying the
   // element first.
   var said, sayAgain;
-  if (document.querySelector("[data-live], [data-poll], [data-autosave]")) {
+  if (document.querySelector("[data-live], [data-poll], [data-autosave]")) sayIn(document.body);
+  function sayIn(box) {
     said = el("p", { "class": "sr", "aria-live": "polite" });
-    document.body.append(said);
+    box.append(said);
   }
   function announce(ids, entered) {
     var found = [];
@@ -1453,33 +1523,59 @@
   }
 
   // swap runs a search form's query and redraws its regions (ids); the
-  // address follows, so a reload shows the same. Should anything fail, the
-  // form loads the page as it would without JavaScript.
+  // address follows, so a reload shows the same, but for a sheet's, which
+  // isn't the page's. Should anything fail, the form loads the page as it
+  // would without JavaScript; while it's being saved, which leads on by
+  // itself, that waits (missed), and only a save that fails searches again.
   function swap(form, button, ids, entered) {
-    var url = new URL(form.action);
-    url.search = new URLSearchParams(button ? new FormData(form, button) : new FormData(form)).toString();
+    if (!form.isConnected) return; // its sheet was shut
+    var url = new URL(searched(form, button));
     ids.forEach(function (id) {
       var r = document.getElementById(id);
       if (r) r.setAttribute("aria-busy", "true");
     });
     var mine = form.asked = (form.asked || 0) + 1;
+    form.missed = null;
+    var had = Object.keys(ticked(form)).sort().join();
     fetchPage(url.href).then(function (doc) {
-      if (mine !== form.asked) return;
+      if (mine !== form.asked || !form.isConnected) return;
+      if (had !== Object.keys(ticked(form)).sort().join()) {
+        swap(form, button, ids, entered); // ticked meanwhile, which the answer lacks
+        return;
+      }
       if (!redraw(doc, ids, false)) throw new Error("no region");
+      each(form.querySelectorAll("button[data-tally]"), tally); // one ticked may be gone
       announce(ids, entered);
-      history.replaceState(null, "", url.href);
-      remember();
+      if (!form.closest(".sheet")) {
+        history.replaceState(null, "", url.href);
+        remember();
+      }
       poll();
     }).catch(function (err) {
-      if (err.message !== "moved") location.assign(url.href);
+      if (err.message === "moved" || mine !== form.asked || !form.isConnected) return;
+      if (form.dataset.sent === "1") {
+        form.missed = function () { swap(form, null, ids, entered); };
+        return;
+      }
+      location.assign(searched(form, button)); // with what's ticked by now
     }).finally(function () {
-      delete form.dataset.sent;
       busy(button, false);
+      if (mine !== form.asked || !form.isConnected) return; // another is under way, or its sheet was shut
+      if (form.dataset.sent === "search") delete form.dataset.sent;
       ids.forEach(function (id) {
         var r = document.getElementById(id);
         if (r) r.removeAttribute("aria-busy");
       });
     });
+  }
+
+  // searched is the page a form's search leads to, sent with button (or
+  // none): the form's own, or that of its button for searching.
+  function searched(form, button) {
+    var by = form.querySelector("button[formmethod=get]");
+    var url = new URL(by ? by.formAction : form.action);
+    url.search = new URLSearchParams(button ? new FormData(form, button) : new FormData(form)).toString();
+    return url.href;
   }
 
   // While a page shows something still under way (data-poll="id…": a

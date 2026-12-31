@@ -299,6 +299,11 @@ aside, the name spelled as typed first.
 - **A shared collection's missing works can be added from its page**;
   the user's own collections offer none (a work there they lack is a
   deleted entry: the Trash restores it).
+- **An own collection is filled from its page** (2026-12-28): a sheet
+  searches the library and adds all that's ticked at once. What's ticked
+  goes along with each search and stays in sight above what it finds, so
+  one round can take titles from several. The server draws it from the
+  request (`entry`), so it works without JavaScript.
 
 ### Notes render a Markdown subset (2026-12-06)
 - **Stored as typed**; only their display changes, so the export, MCP
@@ -947,7 +952,9 @@ filtered otherwise; a link adds the scored where they run out. **Games
 also ask completion, books format**: imported lists rarely said either,
 and asking while scoring keeps the backfill to one pass. **Notes show
 beside the picker**: imports invent no scores, so what a list said of a
-title stays in its notes.
+title stays in its notes. **The scores rest just above the tab bar**, in
+the thumb's reach, however little the card holds; toasts float higher on
+this page, clear of them (2026-12-28).
 
 ### Android share target (2026-10-28)
 - **GET, not POST**: a plain navigation, so no cross-origin POST for

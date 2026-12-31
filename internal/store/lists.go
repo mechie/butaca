@@ -409,6 +409,26 @@ func (s *Store) Row(ctx context.Context, userID, entryID int64) (Row, error) {
 	return row, notFound(err)
 }
 
+// EntryTitle is an entry's title, as the viewer sees it.
+type EntryTitle struct {
+	EntryID int64
+	Title   string
+}
+
+// EntryTitles returns the titles of the user's entries among ids, by title.
+func (s *Store) EntryTitles(ctx context.Context, userID int64, ids []int64) ([]EntryTitle, error) {
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	return queryList(ctx, s.q(ctx), func(r scanner) (EntryTitle, error) {
+		var e EntryTitle
+		return e, r.Scan(&e.EntryID, &e.Title)
+	}, `SELECT e.id, `+shownTitle(ctx, "w")+` FROM library_entries e JOIN works w ON w.id = e.work_id
+		WHERE e.id IN (SELECT value FROM json_each(?)) AND e.user_id = ? AND e.deleted_at IS NULL
+		ORDER BY `+byTitle(ctx, "w")+`, e.id`, string(list), userID)
+}
+
 // withPassStatus is the user's entries with a live pass of a status (the
 // arguments): only they can have that status, and finding them costs far
 // less than working out v_library.status. It reads the user's live

@@ -61,6 +61,10 @@ const (
 		AND c.before ->> 'work_id' = c.after ->> 'work_id' ORDER BY c.id LIMIT 1`
 	anyView = `SELECT id FROM saved_views WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`
 	anyColl = `SELECT id FROM collections WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`
+	// A collection of the user's, and an entry it lacks.
+	collFill = `SELECT c.id, (SELECT e.id FROM library_entries e WHERE e.user_id = ?1 AND e.deleted_at IS NULL
+			AND e.work_id NOT IN (SELECT work_id FROM collection_works WHERE collection_id = c.id) ORDER BY e.id LIMIT 1) AS entry
+		FROM collections c WHERE c.user_id = ?1 AND c.deleted_at IS NULL ORDER BY c.id LIMIT 1`
 	// A shared series only the user reads (sweepSeries), and its next entry.
 	ownSeries = `SELECT c.id FROM collections c WHERE c.user_id IS NULL AND c.name LIKE 'Sweep Saga %'
 		AND EXISTS (SELECT 1 FROM collection_works cw JOIN library_entries e ON e.work_id = cw.work_id WHERE cw.collection_id = c.id AND e.user_id = ?1)
@@ -225,6 +229,8 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /collections/new"},
 	{pattern: "GET /collections/{id}", ids: anyColl},
 	{pattern: "POST /collections/{id}/edit", ids: anyColl, form: "name=Renamed&kind=custom", invalid: "name=&kind=series&notes=Sweep+notes"},
+	{pattern: "GET /collections/{id}/add", ids: collFill, form: "q=a&n=2&entry={entry}"},
+	{pattern: "POST /collections/{id}/works", ids: collFill, form: "entry={entry}", invalid: "q=sweep"},
 	{pattern: "GET /collections/{id}/delete", ids: anyColl},
 	{pattern: "POST /collections/{id}/delete", ids: anyColl},
 	{pattern: "POST /collections/{id}/follow", ids: ownSeries, form: "follow=0"},

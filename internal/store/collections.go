@@ -307,8 +307,7 @@ func (s *Store) CollectEntry(ctx context.Context, userID, entryID int64, name, k
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO collection_works (collection_id, work_id, position)
-			VALUES (?1, ?2, (SELECT coalesce(max(position), 0) + 1 FROM collection_works WHERE collection_id = ?1))`, cid, workID)
+		_, err = addToCollection(ctx, tx, cid, workID)
 		return err
 	})
 }
@@ -333,6 +332,46 @@ func namedCollection(ctx context.Context, q querier, userID int64, name string) 
 		return first(sameNamed(ctx, q, userID, name, `SELECT id, name FROM collections WHERE user_id = ? AND deleted_at IS NULL ORDER BY id`))
 	}
 	return id, err
+}
+
+// CollectEntries adds the works of entries, in order, to one of the user's
+// own collections, after what it holds, and returns how many it didn't
+// hold yet. A missing entry adds nothing.
+func (s *Store) CollectEntries(ctx context.Context, userID, collectionID int64, entryIDs []int64) (int, error) {
+	added := 0
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		if err := ownCollection(ctx, tx, userID, collectionID); err != nil {
+			return err
+		}
+		for _, id := range entryIDs {
+			workID, _, err := entryWork(ctx, tx, userID, id)
+			if err != nil {
+				return err
+			}
+			n, err := addToCollection(ctx, tx, collectionID, workID)
+			if err != nil {
+				return err
+			}
+			added += n
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return added, nil
+}
+
+// addToCollection puts a work after a collection's others, and returns
+// how many that added: 0 if it was there.
+func addToCollection(ctx context.Context, tx *sql.Tx, collectionID, workID int64) (int, error) {
+	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO collection_works (collection_id, work_id, position)
+		VALUES (?1, ?2, (SELECT coalesce(max(position), 0) + 1 FROM collection_works WHERE collection_id = ?1))`, collectionID, workID)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
 }
 
 func collectionByName(ctx context.Context, tx *sql.Tx, userID int64, name, kind string) (int64, error) {

@@ -37,7 +37,12 @@ Until names changes. dict: Text, Until */}}
 {{template "thumb" dict "Cover" .CoverPath "Type" .Type "Title" .Title}}
 <span class="row-main">
 {{template "row_title" .}}
-<span class="meta" data-hook="meta">
+{{template "row_meta" .}}
+</span>
+{{end}}
+
+{{/* A row's second line: type, status, year and length. Takes a store.Row. */}}
+{{define "row_meta"}}<span class="meta" data-hook="meta">
   {{with .SeriesNumber}}{{t "collections.number" .}}{{else}}{{typ .Type}}{{end}}
   {{with .Status}} · <span class="status status-{{.}}">{{status .}}</span>{{end}}
   {{if .Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}
@@ -46,9 +51,7 @@ Until names changes. dict: Text, Until */}}
   {{with .ReleaseYear}} · {{.}}{{end}}
   {{with episodes .Length}} · {{.}}{{end}}
   {{with runtime .Length.Minutes}} · {{.}}{{end}}
-</span>
-</span>
-{{end}}
+</span>{{end}}
 
 {{/* A 2:3 cover for a tile: the thumbnail where it's small, the cover
 where it's wider (desktop), or a blank ticket with the type's glyph

@@ -168,7 +168,7 @@ header .menu > summary .dot { position: absolute; top: 9px; right: 8px; width: 8
   border-radius: var(--r-sheet) var(--r-sheet) 0 0; background: var(--sheet); box-shadow: var(--shadow-2);
   animation: sheet 0.2s ease-out;
 }
-.grab { align-self: center; width: 40px; height: 4px; margin: 0 0 var(--s-2); border-radius: 2px; background: var(--line-strong); }
+.grab { flex: none; align-self: center; width: 40px; height: 4px; margin: 0 0 var(--s-2); border-radius: 2px; background: var(--line-strong); }
 .more nav a {
   display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 0 var(--s-3);
   border-radius: 12px; color: var(--fg); text-decoration: none; font-size: 1rem; font-weight: 600;
@@ -198,6 +198,42 @@ header .menu > summary .dot { position: absolute; top: 9px; right: 8px; width: 8
 .sheet-body { overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--s-4) calc(var(--s-6) + env(safe-area-inset-bottom)); }
 .sheet .sheet-head { padding-right: var(--tap); }
 html.sheeted { overflow: hidden; }
+/* Filling a collection: a search, what's ticked and it doesn't show, and
+   rows to tick, over a button that stays in sight. */
+form.picker { display: flex; flex-direction: column; gap: var(--s-3); }
+#picker-others:empty, #picker-others:not(:has(fieldset)) { display: none; }
+.row label.title { display: block; font-size: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.row label.title::after { content: ""; position: absolute; inset: 0; }
+.row input.tick {
+  appearance: none; -webkit-appearance: none; display: grid; place-items: center; width: 26px; height: 26px; margin: 0; padding: 0;
+  border: 2px solid var(--line-strong); border-radius: 50%; background: transparent; cursor: pointer;
+}
+.row input.tick:checked { border-color: var(--accent); background: var(--accent); }
+.row input.tick:checked::after { content: ""; width: 6px; height: 11px; margin-top: -3px; border: solid var(--accent-fg); border-width: 0 2.5px 2.5px 0; rotate: 45deg; }
+.in-it { display: grid; place-items: center; width: 26px; height: 26px; color: var(--done); }
+.in-it svg.icon { width: 18px; height: 18px; stroke-width: 2.6; }
+.picker-foot { position: sticky; bottom: var(--bar); z-index: 2; display: flex; margin: auto calc(-1 * var(--s-4)) 0; padding: var(--s-3) var(--s-4); background: var(--bg); }
+.picker-foot .primary { flex: 1; }
+/* Its sheet is as tall however much a search finds, so the search stays
+   where it is as it's typed, and only the list scrolls. */
+.sheet:has(.picker) { height: 92dvh; }
+.sheet-body:has(> .picker) { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: visible; padding-bottom: 0; }
+.sheet .picker { flex: 1; min-height: 0; }
+.sheet .picker .sheet-head { min-height: var(--tap); }
+.sheet #picker-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 calc(-1 * var(--s-4)); padding: 0 var(--s-4) var(--s-3); }
+.sheet .picker-foot { position: static; margin-top: calc(-1 * var(--s-3)); padding-bottom: calc(var(--s-5) + env(safe-area-inset-bottom)); background: var(--sheet); }
+/* On a phone held sideways, the search goes beside the heading, to leave
+   the list some room. */
+@media (max-height: 26rem) and (min-width: 30rem) {
+  .sheet:has(.picker) { height: 100dvh; }
+  .sheet:has(.picker) > .grab { display: none; }
+  .sheet .picker { display: grid; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, auto) minmax(0, 1fr); gap: var(--s-1) var(--s-3); }
+  .sheet .picker > :not(.sheet-head, .search) { grid-column: 1 / -1; }
+  .sheet .picker #picker-list { grid-row: 3; }
+  .sheet .picker .sheet-head { max-width: 14rem; padding-right: 0; }
+  .sheet .picker .search { margin-right: var(--tap); }
+  .sheet .picker .picker-foot { grid-row: 4; padding-block: var(--s-2) calc(var(--s-2) + env(safe-area-inset-bottom)); }
+}
 /* The done sheet (also its own page without JavaScript). */
 form.done { display: flex; flex-direction: column; gap: var(--s-4); }
 .sheet-head { display: flex; align-items: center; gap: var(--s-3); }
@@ -835,8 +871,8 @@ a.setting-link { border-top: 1px solid var(--line); }
 .lifetime:has(input[value="none"]:checked) .until-none { display: flex; }
 
 /* Add: a type, a title, and the providers asked only on Enter or →. */
-.chips.type-strip { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--s-4)); padding: 0 var(--s-4); }
-.type-strip::-webkit-scrollbar { display: none; }
+:is(.chips.type-strip, .chips.ticked-strip) { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--s-4)); padding: 0 var(--s-4); }
+:is(.type-strip, .ticked-strip)::-webkit-scrollbar { display: none; }
 .type-strip .chip span::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 3px; background: var(--c); }
 .type-strip .chip input:checked + span::before { box-shadow: 0 0 0 1.5px var(--bg); }
 .add-search.stack { gap: var(--s-3); }
@@ -1242,7 +1278,7 @@ nav.tabs { view-transition-name: tabs; }
   :is(button, .button).busy::after { animation-duration: 2s; }
   html.loading body::before { animation: none; transform: none; opacity: 0.6; }
   input[role=switch]::after { transition: none; }
-  main > .toast.float { transition-property: opacity; translate: none; }
+  main > .toast.float, .sheet > .toast.float { transition-property: opacity; translate: none; }
 }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; margin: var(--s-3) 0; }
 .actions form { display: inline; margin: 0; }
@@ -1522,11 +1558,14 @@ details.description[open] .more, details.description:not([open]) .less { display
 /* Quick-rating mode: filters as chips, how many to go, one card, and the
    score buttons kept in thumb reach above the tab bar however long the
    notes. */
-.rate-filters { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; margin-bottom: var(--s-3); }
-.rate-filters label { flex-direction: row; }
+/* One row at any width: each filter gets the room its choice needs, and
+   the longest are cut first. */
+.rate-filters { display: grid; grid-template-columns: repeat(3, minmax(0, auto)); gap: 0 var(--s-2); margin-bottom: var(--s-3); }
+.rate-filters select.select-chip { width: 100%; min-width: 0; field-sizing: content; }
+.rate-filters button { grid-column: 1 / -1; justify-self: start; }
 select.select-chip { --inset: 14px; min-height: var(--tap); height: var(--tap); border-radius: var(--r-pill); font-size: 0.875rem; font-weight: 600; }
+@media (max-width: 355px) { .rate-filters select.select-chip { --inset: 8px; } }
 .rate-filters label { padding: 4px 0; }
-.rate-filters .chip span { min-height: var(--tap); padding: 0 14px; border-radius: var(--r-pill); font-weight: 600; }
 .to-go { display: flex; flex-direction: column; gap: 6px; margin: 0 0 var(--s-3); font-size: 0.8125rem; }
 .to-go svg.bar { height: 6px; border-radius: 3px; }
 .done-fill { fill: var(--done); }
@@ -1544,18 +1583,46 @@ select.select-chip { --inset: 14px; min-height: var(--tap); height: var(--tap); 
   background: var(--bg); padding: var(--s-2) 0; display: flex; flex-direction: column; gap: var(--s-2);
 }
 .rate-pick form { display: flex; flex-direction: column; gap: var(--s-2); }
+/* Beside a tab bar, the scores rest just above it: the page fills the
+   screen, and toasts float clear of them. */
+@media (max-width: 59.99rem) {
+  body:has(.rate-pick) { display: flex; flex-direction: column; min-height: 100dvh; padding-bottom: calc(var(--bar) + var(--s-3)); }
+  body:has(.rate-pick) > main { flex: 1; display: flex; flex-direction: column; }
+  body:has(.rate-pick) > main > .rate-pick { margin-top: auto; }
+  body:has(.rate-pick) > main > .toast.float { bottom: min(var(--bar) + 200px, 100dvh - 70px); }
+}
+/* A window too short to pin the scores without covering the title: they go
+   beside the card, as on a phone held sideways, or after it where it's
+   narrow too. The toast stays over the filters. */
+@media (max-height: 29rem) {
+  body:has(.rate-pick) > main > .rate-pick { position: static; margin-top: 0; }
+}
+@media (max-height: 29rem) and (min-width: 35rem) {
+  body:has(.rate-pick) > main {
+    display: grid; grid-template: repeat(4, auto) 1fr / repeat(2, minmax(0, 1fr)); column-gap: var(--s-4);
+  }
+  body:has(.rate-pick) > main > .rate-pick { position: sticky; top: 0; grid-area: 1 / 2 / -1; align-self: start; padding-top: 4px; }
+  .rate-filters select.select-chip { --inset: 8px; }
+  .rate-card { grid-template-columns: 56px minmax(0, 1fr); }
+  .rate-card .rate-cover { width: 56px; }
+}
+@media (max-height: 29rem) and (min-width: 35rem) and (max-width: 59.99rem) {
+  body:has(.rate-pick) > main > .toast.float { top: var(--s-1); bottom: auto; left: max(var(--s-4), 50% - 19rem); right: calc(50% + var(--s-2)); }
+}
 /* A confirmation, as the toast would show it (a notice without JS). */
 .toast { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-2) var(--s-3) var(--s-4); overflow-wrap: anywhere; border-radius: 12px; background: var(--fg); color: var(--bg); box-shadow: var(--shadow-2); font-weight: 600; animation: rise 0.18s ease-out; }
 .toast a, .toast form { flex: none; margin-left: auto; color: inherit; font-weight: 800; }
 .toast a { display: flex; align-items: center; min-height: var(--tap); padding: 0 var(--s-2); }
 .toast button.link { min-height: var(--tap); color: inherit; font-weight: 800; background: none; }
 main > .toast, .saved.toast { margin: 0 0 var(--s-3); }
-/* app.js floats a page's toast above the tab bar, then lets it go. */
-main > .toast.float {
+/* app.js floats a page's toast above the tab bar, and a sheet's above its
+   button, then lets it go. */
+main > .toast.float, .sheet > .toast.float {
   position: fixed; z-index: 4; left: var(--s-4); right: var(--s-4); bottom: calc(var(--bar) + var(--s-2));
   max-width: 28rem; margin: 0 auto; transition: opacity 0.2s, translate 0.2s;
 }
-main > .toast.float.gone { opacity: 0; translate: 0 8px; pointer-events: none; }
+.sheet > .toast.float { position: absolute; bottom: calc(2 * var(--tap) + env(safe-area-inset-bottom)); }
+:is(main, .sheet) > .toast.float.gone { opacity: 0; translate: 0 8px; pointer-events: none; }
 
 /* Stats. Charts are inline SVG with presentation attributes and classes:
    the CSP allows no inline styles. Every chart has its numbers in text. */
@@ -1810,6 +1877,8 @@ a.notice.not-this { margin-top: var(--s-6); }
   .sheet, .sheet-menu[open] > .panel {
     inset: 0; margin: auto; height: fit-content; max-width: 34rem; max-height: 85dvh; border-radius: var(--r-sheet);
   }
+  .sheet:has(.picker) { height: 85dvh; }
+  .sheet .picker-foot { padding-bottom: var(--s-4); border-radius: 0 0 var(--r-sheet) var(--r-sheet); }
   .sheet .grab, .sheet-menu .grab { display: none; }
   .sheet-body, .panel-foot { padding-bottom: var(--s-4); }
   /* More covers to a row. */
