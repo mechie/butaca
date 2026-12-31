@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -140,6 +141,138 @@ func TestAlreadyFinishedWholeForm(t *testing.T) {
 	if got, hours := s.date("main", "finished"), s.value(`main input[name=hours]`); got != [3]string{"2025", "3", "4"} || hours != "7" {
 		t.Errorf("one under way: the whole form is dated %q, with %q hours", got, hours)
 	}
+}
+
+// What's typed on the sheet goes along to the whole form, not through its
+// address, and to no other form.
+func TestAllDetailsKeepsWhatWasTyped(t *testing.T) {
+	s := start(t)
+	up := func(sel string) {
+		t.Helper()
+		s.tap(sel)
+		s.eventually("the done sheet", func(context.Context) bool { return s.count(sheet) == 1 })
+	}
+	want := s.wantSent
+
+	s.addByHand("book", "Salt Roads", "none", "")
+	up(doneSheet)
+	s.typeIn(sheet+` textarea[name=notes]`, "Slow start.\nWorth it")
+	s.typeIn(sheet+` input[name=with]`, "Alex, ")
+	s.typeIn(sheet+` input[name=with]`, "Sam")
+	s.typeIn(sheet+` input[name=format_new]`, "Zine")
+	s.tapToLoad(sheet + ` form > a[href]`)
+	want("a new book", map[string]string{"notes": "Slow start.\nWorth it", "companions": "Alex, Sam", "format_new": "Zine"})
+	address := step(s, "its address", chromedp.Location())
+	if strings.Contains(address, "Slow") || strings.Contains(address, "Alex") {
+		t.Errorf("what was typed is in the address: %s", address)
+	}
+	// Gone from the tab once it's there: the same page opened again is new.
+	s.open(strings.TrimPrefix(address, s.base))
+	want("opened by itself", map[string]string{"notes": "", "companions": ""})
+
+	// Picked chips too, and what a playthrough under way had, emptied.
+	s.addByHand("game", "Dune Drift", "start", "")
+	s.typeIn(`main textarea[name=notes]`, "Stuck")
+	s.typeIn(`main input[name=companions]`, "Jordan")
+	s.tapToLoad(saveForm)
+	game := s.path()
+	up(topDone)
+	s.set(sheet+` textarea[name=notes]`, "")
+	s.tap(sheet + ` label:has(input[name=completion][value=beaten]) span`)
+	s.tapToLoad(sheet + ` form > a[href]`)
+	want("one under way", map[string]string{"notes": "", "completion": "beaten", "companions": "Jordan", "status": "done"})
+
+	// Back from there leaves it, and the sheet, unsaved: opened again, what's
+	// typed by then goes along, and not what was.
+	s.history("back", game)
+	up(topDone)
+	if got := s.value(sheet + ` textarea[name=notes]`); got != "Stuck" {
+		t.Errorf("the sheet opened again has %q, want what's saved", got)
+	}
+	s.set(sheet+` textarea[name=notes]`, "Second try")
+	s.tapToLoad(sheet + ` form > a[href]`)
+	want("gone back and in again", map[string]string{"notes": "Second try", "companions": "Jordan", "completion": ""})
+	s.tapToLoad(saveForm)
+	s.wantContains("#watches", "Second try")
+}
+
+// wantSent checks what fields of the page's form would send.
+func (s *session) wantSent(what string, fields map[string]string) {
+	s.t.Helper()
+	for name, v := range fields {
+		if got := step(s, "what "+name+" would send", chromedp.Evaluate[string](`new FormData(document.querySelector("main form[data-task=page]")).get("`+name+`") || ""`)); got != v {
+			s.t.Errorf("%s: %s is %q, want %q", what, name, got, v)
+		}
+	}
+}
+
+// What the sheet left alone is as it is by now on the whole form, though
+// it was changed elsewhere while the sheet was up. Its notes have the line
+// ends a form sent without JavaScript has, which the page doesn't.
+func TestAllDetailsKeepsWhatChangedElsewhere(t *testing.T) {
+	s := start(t)
+	s.addByHand("game", "Dune Drift", "start", "")
+	s.tapToLoad(saveForm)
+	save := func(notes, with string) {
+		t.Helper()
+		args, _ := json.Marshal([]string{notes, with})
+		if status := step(s, "save it elsewhere", chromedp.Evaluate[float64](`(async ([notes, companions]) => {
+			const edit = document.querySelector('#watches a[href^="/passes/"][href$="/edit"]').getAttribute("href");
+			return (await fetch(edit, { method: "POST", body: new URLSearchParams({ status: "in_progress", notes, companions }) })).status;
+		})(`+string(args)+`)`, chromedp.EvalAwaitPromise)); status != 200 {
+			t.Fatalf("saving it elsewhere: %v", status)
+		}
+	}
+	save("One\r\ntwo", "Jordan")
+	s.tap(topDone)
+	s.eventually("the done sheet", func(context.Context) bool { return s.count(sheet) == 1 })
+	save("Three", "Kim")
+	s.tap(sheet + ` label:has(input[name=completion][value=beaten]) span`)
+	s.tapToLoad(sheet + ` form > a[href]`)
+	s.wantSent("changed elsewhere", map[string]string{"notes": "Three", "companions": "Kim", "completion": "beaten"})
+}
+
+// Without a connection, what was typed waits for Try again, unless the
+// tab goes to another page instead.
+func TestAllDetailsOffline(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Velvet Tide", "none", "")
+	other := s.path()
+	s.addByHand("movie", "Paper Moons", "none", "")
+	here := s.path()
+	s.eventually("the service worker", func(ctx context.Context) bool {
+		on, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`!!navigator.serviceWorker.controller`))
+		return err == nil && on
+	})
+	var offline atomic.Bool
+	s.hold(func(*http.Request) bool {
+		if offline.Load() {
+			panic(http.ErrAbortHandler) // hangs up
+		}
+		return false
+	})
+	lose := func() {
+		t.Helper()
+		s.open(here)
+		s.tap(doneSheet)
+		s.eventually("the done sheet", func(context.Context) bool { return s.count(sheet) == 1 })
+		s.typeIn(sheet+` textarea[name=notes]`, "Slow start")
+		offline.Store(true)
+		s.tapToLoad(sheet + ` form > a[href]`)
+		s.wantContains("h1", "can't be reached")
+		offline.Store(false)
+		s.takeProblems() // what couldn't be loaded
+	}
+	lose()
+	s.tapToLoad(`[data-hook=error-page] a`)
+	s.wantSent("tried again", map[string]string{"notes": "Slow start"})
+
+	lose()
+	address := strings.TrimPrefix(step(s, "its address", chromedp.Location()), s.base)
+	s.open(other + "/log?status=done")
+	s.wantSent("another title's", map[string]string{"notes": ""})
+	s.open(address)
+	s.wantSent("opened by itself later", map[string]string{"notes": ""})
 }
 
 // pick changes a field of the sheet, as picking in it would.

@@ -1159,7 +1159,9 @@ saved.
 - **Already finished is the done sheet**, for a pass never started here
   (`/entries/{id}/finish`): most are logged the day they end, and the log
   form asked six things before Save. All details leads there with what's
-  known filled in. What the sheet takes from a store (the service, the
+  known, and what was typed on the sheet, filled in; notes and names go
+  by the tab's storage, so the address (and the browser's history) holds
+  none. What the sheet takes from a store (the service, the
   platform, a start inferred from Steam) it shows, as it can't be changed
   there. A live event needs its place, so it gets the whole form.
 - **A show's sheet asks which season**, unless a season's own button

@@ -65,6 +65,8 @@
 //   data-today="date"  Today switch that fills and locks its date picker   date fields
 //   data-takes="param=field…" link that takes along the fields changed in  done sheet
 //                      its form, each in its query
+//   data-hands="name=field…" … and hands these fields to that page's form  done sheet
+//                      (as name there, if it's another), not in its address
 //   data-ends="value…" status choices that end a pass: picking one turns   pass form
 //                      on Today for its finish date, while that's empty
 //   data-until="name…" a note that goes once one of those fields changes  log sheet
@@ -493,6 +495,50 @@
       });
     });
   });
+  // What was filled in on a form goes along to the whole one its link
+  // (data-hands) opens: kept by this tab until its next page, as it can be
+  // long and private for an address. What's as the form came (was, less
+  // what a browser changes: plain in edit_form.go) isn't, as the page has
+  // it as it is by now.
+  var plain = function (s) { return (s || "").replace(/\r\n/g, "\n").trim(); };
+  document.addEventListener("click", function (ev) {
+    var a = ev.target.closest && ev.target.closest("a[data-hands]");
+    if (!a || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+    var form = a.closest("form"), data = new FormData(form), fields = {};
+    var was = JSON.parse((form.elements.was || {}).value || "{}");
+    a.dataset.hands.split(" ").forEach(function (pair) {
+      var names = pair.split("="), from = names[1] || names[0];
+      if (!form.elements[from]) return;
+      var value = data.get(from) || "";
+      if (!was[from] || plain(value) !== plain(was[from][0])) fields[names[0]] = value;
+    });
+    try {
+      sessionStorage.setItem("handed", JSON.stringify({ to: a.href, fields: fields }));
+    } catch (e) {}
+  }, true);
+  // It's filled in before people.js reads the names. The offline page
+  // shows at the same address, so there it waits for the retry.
+  (function () {
+    var form = document.querySelector('main form[data-task="page"]'), handed;
+    try {
+      handed = JSON.parse(sessionStorage.getItem("handed") || "null");
+      if (!handed || handed.to === location.href && !form) return;
+      sessionStorage.removeItem("handed");
+    } catch (e) {
+      return;
+    }
+    if (handed.to !== location.href) return;
+    var now = new FormData(form);
+    Object.keys(handed.fields).forEach(function (name) {
+      var value = handed.fields[name], fields = form.querySelectorAll('[name="' + name + '"]:not([type=hidden])');
+      if (!fields.length || (now.get(name) || "") === value) return;
+      each(fields, function (f) {
+        if (f.type === "radio") f.checked = f.value === value;
+        else f.value = value;
+      });
+      fields[0].dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  })();
   // A list's search runs as it's typed, redrawing the list under it.
   if (window.fetch) {
     var search = function (i, entered) {

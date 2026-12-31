@@ -57,7 +57,7 @@
       {{template "score_buttons" (dict "Score" .Data.Rating.Score "Declined" .Data.Rating.Declined "Name" "score" "Value" "0" "Label" (t "score.later"))}}
     </div>
   </fieldset>
-  <a class="button link" href="{{.Data.Details}}" data-takes="date=finished hours=hours{{if $new}} season=season{{end}}">{{t "finish.all_details"}} ›</a>
+  <a class="button link" href="{{.Data.Details}}" data-takes="date=finished hours=hours{{if $new}} season=season{{end}}" data-hands="notes companions=with completion format format_new">{{t "finish.all_details"}} ›</a>
 </form>
 {{template "people_list" .Data.People}}
 {{end}}
