@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"mime/multipart"
@@ -11,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -25,14 +27,20 @@ import (
 // fakeAccount is an account at a store that answers as told.
 type fakeAccount struct {
 	service string
-	err     error // what connecting or reading it ends with
+	asked   func() // called as it's looked up, if set
+	err     error  // what connecting or reading it ends with
 	games   []storesync.Game
 	wishes  []storesync.Wish
 	wishErr error
 	endErr  error
 }
 
-func (f *fakeAccount) Service() string { return f.service }
+func (f *fakeAccount) Service() string {
+	if f.asked != nil {
+		f.asked()
+	}
+	return f.service
+}
 
 func (f *fakeAccount) Connect(_ context.Context, input string) (storesync.Credentials, error) {
 	if f.err != nil {
@@ -397,6 +405,53 @@ func TestStoreGamesWithoutIGDB(t *testing.T) {
 	if games, err := s.UntrackedGames(t.Context(), 1, ""); err != nil || len(games) != 0 {
 		t.Errorf("still offered: %+v, %v", games, err)
 	}
+}
+
+// A setting still being saved as its page is left gives way to a newer one
+// (app.js): one that waits for the database isn't saved once the browser
+// has given it up.
+func TestSettingGivenUp(t *testing.T) {
+	c, gog, _, runner := newStoresClient(t)
+	c.post("/settings/stores/gog", form("input", "s3cret-key"))
+	const page, ticked = "/settings/stores/gog", `name="wishlist" value="1" checked`
+	taken := make(chan *sql.Tx, 1)
+	gog.asked = sync.OnceFunc(func() { // the request has got to the save
+		tx, err := runner.Queue.DB.BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Error(err)
+		}
+		taken <- tx
+	})
+	ctx, giveUp := context.WithCancel(t.Context())
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "https://butaca.example.ts.net"+page+"/wishlist", strings.NewReader("wishlist=1"))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	r.Header.Set(loginHeader, c.login)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		c.h.ServeHTTP(httptest.NewRecorder(), r)
+	}()
+	tx := <-taken
+	if tx == nil {
+		t.FailNow()
+	}
+	defer tx.Rollback()
+	select {
+	case <-done:
+		t.Fatal("it didn't wait for the database")
+	case <-time.After(200 * time.Millisecond):
+	}
+	giveUp()
+	select {
+	case <-done: // while the database is still taken
+	case <-time.After(4 * time.Second):
+		t.Error("it still waits for the database")
+	}
+	tx.Rollback()
+	lacks(t, "given up", c.get(page), ticked)
+	c.post(page+"/wishlist", form("wishlist", "1"))
+	contains(t, "saved", c.get(page), ticked)
 }
 
 func TestStoreUnknown(t *testing.T) {

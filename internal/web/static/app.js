@@ -508,10 +508,14 @@
     var form = ev.target.form;
     if (!form || form.dataset.autosave === undefined) return;
     var set = filled(form);
-    setTimeout(function () {
-      if (form.method === "get") delete form.dataset.sent;
+    var waits = function () {
       if (form.dataset.sent) form.again = set !== form.sending;
-      else if (form.reportValidity()) form.requestSubmit();
+      return form.dataset.sent;
+    };
+    if (form.method === "get") delete form.dataset.sent;
+    waits(); // at once, as the page may be left next
+    setTimeout(function () {
+      if (!waits() && form.reportValidity()) form.requestSubmit();
     }, 0);
   });
   // What was typed in one stays after a save that failed: leaving the

@@ -323,6 +323,7 @@ func TestWishlistLeftWhileChanging(t *testing.T) {
 	s.tap(wishBox)
 	s.tap(wishBox)
 	s.tap(wishBox)
+	s.eventually("the last tap", func(context.Context) bool { return s.count(wishBox+":not(:checked)") == 1 })
 	s.open("/library")
 	s.eventually("the last change", func(context.Context) bool { return len(posts()) == 2 })
 	select {
