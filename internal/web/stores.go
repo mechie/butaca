@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/i18n"
+	"github.com/mechie/butaca/internal/steamsync"
 	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/internal/storesync"
 	"golang.org/x/text/encoding"
@@ -50,6 +51,7 @@ const connectTimeout = 30 * time.Second
 type storeLine struct {
 	Service string
 	Class   string // the dot's: status-…; "": none
+	Syncing bool
 	Text    string
 	Action  string // a message ID: what a store not in use offers
 	URL     string // where Action goes
@@ -160,20 +162,27 @@ func (s *server) steamLine(ctx context.Context, p *i18n.Printer, userID int64) (
 	if err != nil {
 		return l, err
 	}
-	state := storesync.OK
-	switch {
-	case st.Pending && st.Problem == "":
-		state = storesync.Syncing
-	case st.Problem == "steam.private":
-		state = storesync.Private
-	case st.Problem != "":
-		state = storesync.Failed
-	}
+	state := steamState(st)
 	l.Class, l.Text = stateWords(p, state)
+	l.Syncing = state == storesync.Syncing
 	if state == storesync.OK {
 		l.Text = p.N("steam.count", counts[store.ServiceSteam].Games)
 	}
 	return l, nil
+}
+
+// steamState is how the Steam account is doing, as at other stores. A sync
+// that failed stays so while it waits to be tried again.
+func steamState(st steamsync.Status) storesync.State {
+	switch {
+	case st.Problem == "steam.private":
+		return storesync.Private
+	case st.Problem != "":
+		return storesync.Failed
+	case st.Pending:
+		return storesync.Syncing
+	}
+	return storesync.OK
 }
 
 func (s *server) storeLine(r *http.Request, st storesync.Status) storeLine {
@@ -191,6 +200,7 @@ func (s *server) storeLine(r *http.Request, st storesync.Status) storeLine {
 		return l
 	}
 	l.Class, l.Text = stateWords(p, st.State)
+	l.Syncing = st.State == storesync.Syncing
 	if st.State == storesync.OK {
 		if st.Account {
 			l.Text = p.N("steam.count", st.Games)

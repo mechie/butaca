@@ -234,7 +234,7 @@ func withProviders(cfg *web.Config) *jobs.Runner {
 	matcher := &match.Matcher{Store: &store.Store{DB: cfg.DB}, Shared: shared, Queue: queue, Sources: cfg.Sources,
 		Refresh: refresher, Log: cfg.Log}
 	stores := &storesync.Syncer{Store: matcher.Store, Shared: shared, Queue: queue, Log: cfg.Log}
-	stores.Accounts, stores.Files = demostores.Connectors()
+	stores.Accounts, stores.Files = demostores.Connectors("")
 	handlers := refresher.Handlers()
 	maps.Copy(handlers, matcher.Handlers())
 	maps.Copy(handlers, stores.Handlers())

@@ -90,7 +90,8 @@ environment:
   BUTACA_WIKIDATA_API_BASE  Wikidata SPARQL endpoint (default https://query.wikidata.org/sparql; for tests)
   BUTACA_LIST_BATCH      rows a long list loads at a time (default 50; for tests)
   BUTACA_DEMO_STORES     1 to answer for the game stores with the demo library's accounts,
-                         and call none of them (for demos and tests)
+                         and call none of them (for demos and tests); an http:// URL
+                         instead is asked first, to hold or fail their syncs (for tests)
 `
 
 type config struct {
@@ -112,6 +113,7 @@ type config struct {
 	MCPRedirectURIs []string
 	ListBatch       int // 0: the app's default
 	DemoStores      bool
+	DemoStoresAsk   string // asked before each of their syncs; "": nothing is
 	// What /healthz holds against: the newest snapshot's age and free
 	// disk space. 0: not checked.
 	HealthBackupAge time.Duration
@@ -195,8 +197,10 @@ func loadConfig(getenv func(string) string) (config, error) {
 	} else if p, err := net.LookupPort("tcp", port); err == nil && p == 0 { // also "", or "00"
 		return c, fmt.Errorf("BUTACA_ADDR %s: it needs a port, or the health check couldn't tell which it got", c.Addr)
 	}
-	if c.DemoStores, err = strconv.ParseBool(get("BUTACA_DEMO_STORES", "false")); err != nil {
-		return c, fmt.Errorf("BUTACA_DEMO_STORES: want 1 or 0")
+	if demo := get("BUTACA_DEMO_STORES", "false"); strings.HasPrefix(demo, "http://") {
+		c.DemoStores, c.DemoStoresAsk = true, demo
+	} else if c.DemoStores, err = strconv.ParseBool(demo); err != nil {
+		return c, fmt.Errorf("BUTACA_DEMO_STORES: want 1, 0 or an http:// URL")
 	}
 	insecure, err := strconv.ParseBool(get("BUTACA_INSECURE_TCP", "false"))
 	if err != nil {

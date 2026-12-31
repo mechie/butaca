@@ -1015,7 +1015,12 @@ wrapping pills, which did three jobs and took several rows on a phone.
 - **A script per feature, no build step**: add.js, people.js, image.js
   and reorder.js load deferred after app.js, which holds what they share
   (`window.butaca`) and the one table of every attribute they read.
-- **Settings save as they change**; Save buttons stay for no-JS.
+- **Settings save as they change**; Save buttons stay for no-JS. A
+  store's page stays as it saves: only its regions are drawn again
+  (`data-autosave="id…"`), by a sync's polls too, and never the form, so
+  what the user set stays put. A change that wasn't saved goes back to
+  what the server has, with a message; text typed stays, marked. One
+  still being saved as the page is left is sent all the same.
 
 ### Long lists grow as you scroll; search replaces find-in-page (2026-12-08)
 Every list the user's own actions grow without limit (Library, the

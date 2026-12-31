@@ -123,7 +123,7 @@ func (s *Syncer) Status(ctx context.Context, userID int64) (Status, error) {
 	}
 	out := Status{Pending: st.Pending, Synced: st.Succeeded}
 	if st.LastError != "" {
-		out.Problem = "steam.sync_failed"
+		out.Problem = "stores.failed"
 		if st.LastError == steam.ErrPrivate.Error() {
 			out.Problem = "steam.private"
 		}

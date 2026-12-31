@@ -155,11 +155,11 @@ func TestSteamWishlistHidden(t *testing.T) {
 	owned.none = true
 	c.post("/settings/steam", form("steam_id", "76561190000000001"))
 	c.post("/settings/steam/wishlist", form("wishlist", "1"))
-	contains(t, "nothing owned, before", c.get("/settings/stores/steam"), "Not synced yet")
+	contains(t, "nothing owned, before", c.get("/settings/stores/steam"), "Syncing…")
 	runJobs(t, r)
-	contains(t, "nothing owned", c.get("/settings/stores/steam"), problem, "Last synced")
+	contains(t, "nothing owned", c.get("/settings/stores/steam"), problem, "Synced ")
 	c.post("/settings/steam/sync", form())
-	contains(t, "syncing again", c.get("/settings/stores/steam"), "Last synced")
+	contains(t, "syncing again", c.get("/settings/stores/steam"), "Syncing…")
 	lacks(t, "syncing again", c.get("/settings/stores/steam"), problem)
 
 	off, _, _, _ := newSteamClient(t, false)

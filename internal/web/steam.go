@@ -12,6 +12,7 @@ import (
 	"github.com/mechie/butaca/internal/provider/steam"
 	"github.com/mechie/butaca/internal/steamsync"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/storesync"
 )
 
 type steamSettings struct {
@@ -24,9 +25,12 @@ type steamSettings struct {
 	OnWishlist    int // games Steam listed on it
 }
 
+// State is how the account is doing, as a store's page has it.
+func (st steamSettings) State() storesync.State { return steamState(st.Status) }
+
 // NoWishlist says that Steam listed no wishlist, though it's wanted.
 func (st steamSettings) NoWishlist() bool {
-	return st.WantsWishlist && st.OnWishlist == 0 && !st.Status.Pending && st.Status.Problem == "" && st.LastSync != ""
+	return st.WantsWishlist && st.OnWishlist == 0 && st.State() == storesync.OK && st.LastSync != ""
 }
 
 func (s *server) steamSettings(ctx context.Context, r *http.Request) (steamSettings, error) {

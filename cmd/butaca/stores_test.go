@@ -39,6 +39,15 @@ func TestSyncStores(t *testing.T) {
 	}
 }
 
+func TestDemoStoresAsk(t *testing.T) {
+	for v, want := range map[string]config{"": {}, "0": {}, "1": {DemoStores: true}, "http://127.0.0.1:9": {DemoStores: true, DemoStoresAsk: "http://127.0.0.1:9"}} {
+		c, err := loadConfig(func(k string) string { return map[string]string{"BUTACA_DEMO_STORES": v}[k] })
+		if err != nil || c.DemoStores != want.DemoStores || c.DemoStoresAsk != want.DemoStoresAsk {
+			t.Errorf("%q: %v, asking %q, %v", v, c.DemoStores, c.DemoStoresAsk, err)
+		}
+	}
+}
+
 // The demo library's accounts hold no one's credentials: with it, no
 // store is ever asked.
 func TestDemoStoresAreNeverCalled(t *testing.T) {
@@ -47,7 +56,7 @@ func TestDemoStoresAreNeverCalled(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := storeSyncer(c, nil, nil, nil, nil, slog.New(slog.DiscardHandler))
-	accounts, files := demostores.Connectors()
+	accounts, files := demostores.Connectors("")
 	if !reflect.DeepEqual(s.Accounts, accounts) || !reflect.DeepEqual(s.Files, files) {
 		t.Errorf("connectors besides the demo's: %v, %v", s.Accounts, s.Files)
 	}

@@ -147,13 +147,15 @@ func TestSteamSettings(t *testing.T) {
 		t.Errorf("saved to %q", to)
 	}
 	page = c.get("/settings/stores/steam")
-	contains(t, "settings with an ID", page, `value="76561190000000001"`, `action="/settings/steam/sync"`)
+	contains(t, "settings with an ID", page, `value="76561190000000001"`, "Syncing…", `data-poll="steam-status steam-games"`)
+	lacks(t, "a sync under way", page, `action="/settings/steam/sync"`, "Not synced yet")
 	runJobs(t, r)
 	if owned.calls != 1 {
 		t.Errorf("%d syncs after saving the ID", owned.calls)
 	}
 	page = c.get("/settings/stores/steam")
-	contains(t, "settings after a sync", page, `href="/inbox?show=played"`, "2 played games to sort")
+	contains(t, "settings after a sync", page, `href="/inbox?show=played"`, "2 played games to sort", `action="/settings/steam/sync"`)
+	lacks(t, "settings after a sync", page, "data-poll", "Syncing…")
 
 	if to := c.post("/settings/steam/sync", form("back", "/inbox")); to != "/inbox" {
 		t.Errorf("Sync now went to %q", to)
@@ -174,12 +176,12 @@ func TestSteamRow(t *testing.T) {
 	contains(t, "not connected", c.storeRow("steam"), ">Connect<")
 	c.post("/settings/steam", form("steam_id", "76561190000000001"))
 	row := c.storeRow("steam")
-	contains(t, "syncing", row, "status-backlog", "Syncing…")
+	contains(t, "syncing", row, "status-backlog", "Syncing…", `data-poll="store-list"`)
 	lacks(t, "syncing", row, ">Connect<", " games")
 	runJobs(t, r)
 	row = c.storeRow("steam")
 	contains(t, "synced", row, "status-done", "3 games")
-	lacks(t, "synced", row, ">Connect<")
+	lacks(t, "synced", row, ">Connect<", "data-poll")
 	for _, tc := range []struct {
 		name        string
 		err         error
@@ -195,6 +197,11 @@ func TestSteamRow(t *testing.T) {
 		row := c.storeRow("steam")
 		contains(t, tc.name, row, tc.class, tc.says)
 		lacks(t, tc.name, row, " games")
+		page := c.get("/settings/stores/steam")
+		contains(t, tc.name, page, `class="status `+tc.class+`">`+tc.says, "Synced ", `action="/settings/steam/sync"`)
+		if says := strings.Contains(page, "Steam returned no games"); says != (tc.err == steam.ErrPrivate) {
+			t.Errorf("%s: says what to do: %v", tc.name, says)
+		}
 	}
 }
 

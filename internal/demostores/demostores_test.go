@@ -2,6 +2,9 @@ package demostores
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -10,7 +13,7 @@ import (
 )
 
 func TestConnectors(t *testing.T) {
-	accounts, files := Connectors()
+	accounts, files := Connectors("")
 	if len(accounts)+len(files) != len(All) || len(files) == 0 {
 		t.Fatalf("%d accounts and %d files for %d stores", len(accounts), len(files), len(All))
 	}
@@ -63,7 +66,7 @@ func TestWished(t *testing.T) {
 			}
 		}
 	}
-	accounts, _ := Connectors()
+	accounts, _ := Connectors("")
 	for _, a := range accounts {
 		if w, ok := a.(storesync.Wisher); ok != (a.Service() == "gog" || a.Service() == "epic") {
 			t.Errorf("%s has a wishlist: %v", a.Service(), ok)
@@ -72,6 +75,39 @@ func TestWished(t *testing.T) {
 				t.Errorf("%s wishes for %v, %v", a.Service(), l, err)
 			}
 		}
+	}
+}
+
+// A sync asks first, when there's someone to ask.
+func TestAsked(t *testing.T) {
+	answer := http.StatusOK
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Path)
+		w.WriteHeader(answer)
+	}))
+	defer srv.Close()
+	accounts, _ := Connectors(srv.URL)
+	gog := accounts[slices.IndexFunc(accounts, func(a storesync.Account) bool { return a.Service() == "gog" })]
+	if games, err := gog.Games(t.Context(), Secret, nil); err != nil || len(games) == 0 {
+		t.Errorf("told to go on: %d games, %v", len(games), err)
+	}
+	for code, want := range map[int]error{http.StatusUnauthorized: storesync.ErrSignedOut, http.StatusForbidden: storesync.ErrPrivate} {
+		answer = code
+		if _, err := gog.Games(t.Context(), Secret, nil); !errors.Is(err, want) {
+			t.Errorf("%d: %v, want %v", code, err, want)
+		}
+	}
+	answer = http.StatusBadGateway
+	if _, err := gog.Games(t.Context(), Secret, nil); err == nil || errors.Is(err, storesync.ErrSignedOut) || errors.Is(err, storesync.ErrPrivate) {
+		t.Errorf("a store that's down: %v", err)
+	}
+	srv.Close()
+	if _, err := gog.Games(t.Context(), Secret, nil); err == nil {
+		t.Error("nobody there, and it went on")
+	}
+	if len(asked) != 4 || asked[0] != "/gog" {
+		t.Errorf("asked %q", asked)
 	}
 }
 

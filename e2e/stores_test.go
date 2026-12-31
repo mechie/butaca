@@ -39,6 +39,9 @@ func TestStoreConnect(t *testing.T) {
 	s.tap(form + " button")
 	s.eventually("why it failed", func(context.Context) bool { return s.count(`[data-hook=toast][role=alert]`) == 1 })
 	s.wantContains("[data-hook=toast]", "Nobody home")
+	if s.count("main > .error") != 0 {
+		t.Error("what was wrong with the paste before is still there")
+	}
 	if v := s.value(field); v != "a code" {
 		t.Errorf("the form lost what was typed: %q", v)
 	}

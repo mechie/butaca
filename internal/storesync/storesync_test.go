@@ -517,6 +517,10 @@ func TestFailures(t *testing.T) {
 
 	again(fmt.Errorf("renewing: %w", ErrSignedOut))
 	w.state("signed out", SignedOut)
+	w.ok(w.SyncNow(ctx, w.u, "gog"))
+	w.state("signed out, and asked for", SignedOut)
+	w.run()
+	w.gog.secrets = w.gog.secrets[1:]
 	w.clock = w.clock.Add(48 * time.Hour)
 	w.ok(w.Schedule(ctx))
 	w.clock = w.clock.Add(spread)
