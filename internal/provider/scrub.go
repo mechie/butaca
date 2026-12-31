@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/net/idna"
 )
@@ -37,7 +38,7 @@ func feedAddress(h string) *regexp.Regexp {
 	// are written without spaces. \b knows only A to Z.
 	// A "-" or "." does go, though "not-example.com" is another host too: a
 	// title can end in one, and what follows can be a token.
-	return regexp.MustCompile(`(?i)(?:^|\s)(?:` + login + `()(?:www\.)?` + host + `|(?:\S*[^\p{Lu}\p{Ll}\pN\s])?()` + address + `)\S*`)
+	return regexp.MustCompile(`(?i)(?:^|\s)(?:` + login + `()(?:www\.)?` + host + `|(?:\S*?[^\p{Lu}\p{Ll}\pN\s])??()` + address + `)\S*`)
 }
 
 // ScrubTitle takes out of a title bound for a provider the email addresses
@@ -78,33 +79,59 @@ func lessURLs(title, feedURL string) string {
 // the address is the title's, as in "(Who Owns Example.com?)A Story", and then
 // it's all the title's.
 func cut(s string, re *regexp.Regexp) string {
-	matches := re.FindAllStringSubmatchIndex(s, -1)
-	if matches == nil {
-		return s
-	}
+	var cuts [][2]int
 	pairs := bracketPairs(s)
-	var out strings.Builder
-	end := 0 // of what was cut last
-	for _, m := range matches {
+	for pos := 0; ; {
+		m := re.FindStringSubmatchIndex(s[pos:])
+		if m == nil {
+			break
+		}
+		for i := range m {
+			if m[i] >= 0 {
+				m[i] += pos
+			}
+		}
 		from, to, at := m[0], m[1], m[2]
 		if at < 0 {
 			at = m[4]
 			if slices.ContainsFunc(pairs, func(p [2]int) bool {
 				return p[0] < at && m[6] < p[1] && p[1] <= m[7] || m[6] <= p[0] && p[0] < m[7] && m[1] < p[1]
 			}) {
+				pos = m[7]
 				continue
 			}
 		}
+		pos = to
 		if i := slices.IndexFunc(pairs, func(p [2]int) bool { return p[0] < at && at < p[1] }); i >= 0 {
 			from = min(from, pairs[i][0])
 			if closed := pairs[i][1]; closed > to || !strings.ContainsFunc(s[closed:to], isWord) {
 				to = closed
 			}
 		}
-		if from > end {
-			out.WriteString(strings.TrimRight(s[end:from], " "))
+		cuts = append(cuts, [2]int{from, to})
+	}
+	if cuts == nil {
+		return s
+	}
+	// The brackets around one can hold others.
+	slices.SortFunc(cuts, func(a, b [2]int) int { return a[0] - b[0] })
+	apart := cuts[:1]
+	for _, c := range cuts[1:] {
+		if last := &apart[len(apart)-1]; c[0] < last[1] {
+			last[1] = max(last[1], c[1])
+		} else {
+			apart = append(apart, c)
 		}
-		end = max(end, to)
+	}
+	var out strings.Builder
+	end := 0
+	for _, c := range apart {
+		out.WriteString(strings.TrimRight(s[end:c[0]], " "))
+		end = c[1]
+		// What's left on both sides stays apart, or it'd read as one word.
+		if next, _ := utf8.DecodeRuneInString(s[end:]); !strings.ContainsRune(" ,.;:!?)]}>\uFFFD", next) {
+			out.WriteByte(' ')
+		}
 	}
 	return out.String() + s[end:]
 }
