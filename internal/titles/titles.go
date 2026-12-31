@@ -130,10 +130,18 @@ func Same(q string) func(title string) bool {
 	return func(title string) bool { return q != "" && plainTyped(title) == q }
 }
 
-// typed is lower, and a Greek word's last σ, which capitals don't tell
-// from the others, written as those: "ΛΌΓΟΣ" is "λόγος". lower leaves it,
-// as what Library health was told is no problem is kept by Plain's form.
-func typed(s string) string { return strings.ReplaceAll(lower(s), "ς", "σ") }
+// typed is lower, with letters that have one capital made one: "ΛΌΓΟΣ" is
+// "λόγος", whose last σ is another, and "SHADOW" is "ſhadow". lower leaves
+// them, as what Library health was told is no problem is kept by Plain's
+// form.
+func typed(s string) string {
+	return lower(strings.Map(func(r rune) rune {
+		if unicode.IsMark(r) {
+			return r // the iota under a Greek letter has the letter's capital
+		}
+		return unicode.ToLower(unicode.ToUpper(r))
+	}, s))
+}
 
 func plainTyped(s string) string { return strings.Join(strings.Fields(fold(typed(s), false)), " ") }
 

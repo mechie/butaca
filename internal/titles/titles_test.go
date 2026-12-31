@@ -93,6 +93,7 @@ func TestSearch(t *testing.T) {
 		{"Мой Дом", []string{"дом", "МОЙ"}, []string{"мои"}},
 		{"Λόγος της νύχτας", []string{"ΛΌΓΟΣ", "λόγος", "ΝΎΧΤΑΣ λόγοσ"}, []string{"λογος"}},
 		{"ΟΔΟΣ", []string{"οδος", "ΟΔΟΣ"}, nil},
+		{"The ſhadow", []string{"SHADOW", "shadow"}, nil},
 		{"", []string{""}, []string{"a", "!"}},
 	} {
 		for _, q := range c.in {
@@ -147,6 +148,31 @@ func TestCaseless(t *testing.T) {
 		if got := Caseless(c.a) == Caseless(c.b); got != c.want {
 			t.Errorf("%q and %q but for capitals: %v", c.a, c.b, got)
 		}
+	}
+}
+
+// Every letter is found by any other that Unicode says is it in another
+// case, and a title with one is the same title.
+func TestSearchCases(t *testing.T) {
+	t.Parallel()
+	pairs := 0
+	for r := rune(1); r <= unicode.MaxRune; r++ {
+		for o := unicode.SimpleFold(r); o != r; o = unicode.SimpleFold(o) {
+			if unicode.IsMark(r) || unicode.IsMark(o) || r == 'ﬅ' || r == 'ﬆ' {
+				continue // the iota under a Greek letter isn't a letter by itself, and the "st" ligatures have no capital
+			}
+			pairs++
+			a, b := "x"+string(r)+"x", "x"+string(o)+"x"
+			if !NewSearch(a).In(b) || !NewPhrase(a).In(b) || !Same(a)(b) {
+				t.Errorf("%q (%U) isn't %q (%U)", r, r, o, o)
+			}
+		}
+	}
+	if pairs < 2000 {
+		t.Errorf("%d pairs of letters checked", pairs)
+	}
+	if !NewSearch("ᾼδης").In("α\u0345δης") {
+		t.Error("the iota under a letter differs when it's written apart")
 	}
 }
 
