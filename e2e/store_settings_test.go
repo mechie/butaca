@@ -2,11 +2,13 @@ package e2e
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/chromedp/chromedp"
 )
@@ -242,6 +244,77 @@ func TestWishlistSavedAfterReload(t *testing.T) {
 	s.eventually("the box to say so", func(context.Context) bool {
 		return s.numbers(`[+document.querySelector("` + wishBox + `").checked]`)[0] == 1
 	})
+}
+
+// What a poll asked for before a change was saved says is out of date once
+// it is: it doesn't undo it.
+func TestPollFromBeforeSaving(t *testing.T) {
+	_, gated := gateStores(t)
+	s := start(t, gated)
+	s.connectGOG()
+	step(s, "hold what the page reads", chromedp.Evaluate[bool](`(was => {
+		window.held = [];
+		window.landed = 0;
+		window.fetch = (u, o) => o && o.method === "POST" ? was(u, o) : was(u, o).then(r => new Promise(done => window.held.push(() => {
+			r.text = () => Response.prototype.text.call(r).then(t => (setTimeout(() => window.landed++), t));
+			done(r);
+		})));
+		return true;
+	})(window.fetch)`))
+	reads := func(n float64) {
+		t.Helper()
+		s.eventually("a read", func(context.Context) bool { return s.numbers(`[window.held.length]`)[0] == n })
+	}
+	reads(1)
+	s.tapWish()
+	reads(2)
+	for i, what := range []string{"read before it was saved", "read after"} {
+		step(s, what, chromedp.Evaluate[bool](fmt.Sprintf(`(window.held[%d](), true)`, i)))
+		s.eventually(what, func(context.Context) bool { return s.numbers(`[window.landed]`)[0] == float64(i+1) })
+		s.box(what, true)
+	}
+}
+
+// A store that no longer takes the sign-in, found out by the sync a change
+// starts: the page asks for it again.
+func TestSignedOutBySaving(t *testing.T) {
+	gate, gated := gateStores(t)
+	gate.answer("gog", http.StatusOK)
+	s := start(t, gated)
+	s.connectGOG()
+	const connect = `form[action="` + gogPage + `"]`
+	s.eventually("the sync to end", func(context.Context) bool { return s.count(syncNow) == 1 })
+	gate.answer("gog", http.StatusUnauthorized)
+	release := s.hold(func(r *http.Request) bool { return r.Method == http.MethodGet && r.URL.Path == gogPage })
+	s.tapWish()
+	time.Sleep(time.Second) // the sync ends before the page asks
+	release()
+	s.eventually("the sign-in", func(context.Context) bool { return s.count(connect) == 1 })
+	s.wantContains("#store-connect", "GOG")
+	s.box("signed out", true)
+}
+
+// Going back to a store's page shows what's saved, not what the box was
+// when the page was left.
+func TestWishlistGoingBack(t *testing.T) {
+	gate, gated := gateStores(t)
+	gate.answer("gog", http.StatusOK)
+	s := start(t, gated)
+	s.connectGOG()
+	settled := func() {
+		t.Helper()
+		s.eventually("the sync to end", func(context.Context) bool { return s.count(syncNow) == 1 && s.count("html.polling") == 0 })
+	}
+	settled()
+	s.tapWish()
+	settled()
+	s.open("/library")
+	s.open(gogPage)
+	s.tapWish()
+	settled()
+	s.history("back", "/library")
+	s.history("back", gogPage)
+	s.box("gone back", false)
 }
 
 // Disconnecting takes a while when the sign-in is ended at the store, and

@@ -285,6 +285,22 @@ func TestAutosaveAfterFailure(t *testing.T) {
 	s.tap(theme("light"))
 	s.savedTheme("light")
 
+	// Saved, and only the answer lost.
+	back := s.loseAnswers(func(r *http.Request) bool { return r.Method == http.MethodPost })
+	step(s, "mark the page", chromedp.Evaluate[bool](`window.same = true`))
+	s.tap(theme("dark"))
+	s.eventually("the page to be loaded again", func(ctx context.Context) bool {
+		again, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`!window.same && document.readyState === "complete"`))
+		return err == nil && again
+	})
+	back()
+	s.savedTheme("dark")
+	if n := s.count(`[data-hook=toast]`); n != 0 {
+		t.Errorf("saved, and %d messages", n)
+	}
+	s.tap(theme("light"))
+	s.savedTheme("light")
+
 	// Put back before a save that gets no answer fails: still Settings.
 	release := s.hold(func(r *http.Request) bool { return r.Method == http.MethodPost })
 	s.loseAnswers(func(r *http.Request) bool { return r.URL.Path == "/settings" })
@@ -293,6 +309,7 @@ func TestAutosaveAfterFailure(t *testing.T) {
 	s.tap(theme("light"))
 	release()
 	s.eventually("the message", func(context.Context) bool { return s.count(`[data-hook=toast][role=alert]`) == 1 })
+	s.wantContains(`[data-hook=toast]`, "Not saved")
 	if s.count(`input[name=theme][value=light]:checked`) != 1 {
 		t.Error("it doesn't show what's saved")
 	}

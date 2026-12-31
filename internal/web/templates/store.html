@@ -60,7 +60,7 @@
       {{else if and $d.Status.Account (ne $d.Status.State "signed_out")}}<form method="post" action="/settings/stores/{{$d.Service}}/sync"><button class="small">{{t "steam.sync_now"}}</button></form>{{end}}
     </div>
   </div>
-  {{if $d.Status.CanWish}}<form method="post" action="/settings/stores/{{$d.Service}}/wishlist" class="stack" data-autosave="store-status store-games">
+  {{if $d.Status.CanWish}}<form method="post" action="/settings/stores/{{$d.Service}}/wishlist" class="stack" autocomplete="off" data-autosave="store-connect store-status store-games">
     <label class="check"><input type="checkbox" name="wishlist" value="1"{{if $d.Status.Wishlist}} checked{{end}}> {{t "wish.setting"}}</label>
     <button data-save>{{t "action.save"}}</button>
   </form>{{end}}
@@ -104,7 +104,7 @@
   {{end -}}
   </div>
   <div id="steam-wishlist" class="part">
-  {{- if .SteamID}}<form method="post" action="/settings/steam/wishlist" class="stack" data-autosave="steam-status steam-games">
+  {{- if .SteamID}}<form method="post" action="/settings/steam/wishlist" class="stack" autocomplete="off" data-autosave="steam-status steam-games">
     <label class="check"><input type="checkbox" name="wishlist" value="1"{{if .WantsWishlist}} checked{{end}}> {{t "wish.setting"}}</label>
     <button data-save>{{t "action.save"}}</button>
   </form>{{end -}}
