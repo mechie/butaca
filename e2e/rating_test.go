@@ -141,13 +141,14 @@ func TestQuickRatingShortWindow(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := start(t, seeded, withViewport(size.w, size.h))
-			// Each corner and the middle can be tapped: on screen, under nothing.
+			// Each corner and the middle can be tapped: on screen, under
+			// nothing but the title's link, whose tap area reaches past it.
 			covered := func(sel string) []float64 {
 				return s.numbers(`[...document.querySelectorAll("` + sel + `")].map(e => {
 					const r = e.getBoundingClientRect();
 					return [[1, 1], [r.width - 1, 1], [1, r.height - 1], [r.width - 1, r.height - 1], [r.width / 2, r.height / 2]].filter(([x, y]) => {
 						const on = document.elementFromPoint(r.left + x, r.top + y);
-						return !on || !e.parentElement.contains(on);
+						return !on || !(e.contains(on) || on.contains(e) || on.matches("h2 a"));
 					}).length;
 				})`)
 			}

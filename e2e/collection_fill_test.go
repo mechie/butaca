@@ -287,6 +287,39 @@ func TestFillCollectionShut(t *testing.T) {
 	}
 }
 
+// A search the sheet was shut on, answered late, leaves the list of the
+// sheet opened since looking busy while its own search is under way.
+func TestFillCollectionLate(t *testing.T) {
+	s := start(t, seeded)
+	here := s.ownCollection("Rainy")
+	search := func(q string) (release func()) {
+		t.Helper()
+		s.tap(`a[href="` + here + `/add"]`)
+		s.reach(pickRow)
+		release = s.hold(func(r *http.Request) bool { return r.URL.Query().Get("q") == q })
+		s.set(`form.picker input[name=q]`, q)
+		s.eventually("the search under way", func(context.Context) bool { return s.count(`#picker-list[aria-busy]`) == 1 })
+		return release
+	}
+	first := search("lantern")
+	step(s, "shut", chromedp.Evaluate[bool](`(document.querySelector(".sheet > .close").click(), true)`))
+	second := search("harbour")
+	first()
+	s.eventually("the first search answered", func(ctx context.Context) bool {
+		ok, _ := chromedp.Run(ctx, chromedp.Evaluate[bool](`performance.getEntriesByType("resource").some(e => e.name.includes("q=lantern"))`))
+		return ok
+	})
+	time.Sleep(200 * time.Millisecond) // the page reads it
+	if s.count(`#picker-list[aria-busy]`) != 1 {
+		t.Error("the list stopped looking busy with its search still under way")
+	}
+	second()
+	s.eventually("the second search", func(context.Context) bool { return s.count(`#picker-list[aria-busy]`) == 0 })
+	if got := s.text(pickRow + ` [data-hook=title], ` + pickRow + ` .title`); !strings.Contains(got, "Harbour") {
+		t.Errorf("the list starts with %q, want what the second search found", got)
+	}
+}
+
 // Without JavaScript it's a page: searching and showing more keep what's
 // ticked.
 func TestFillCollectionNoJS(t *testing.T) {

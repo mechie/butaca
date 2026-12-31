@@ -1548,7 +1548,7 @@
       if (err.message !== "moved" && form.isConnected) location.assign(url.href);
     }).finally(function () {
       busy(button, false);
-      if (mine !== form.asked) return; // another is under way
+      if (mine !== form.asked || !form.isConnected) return; // another is under way, or its sheet was shut
       delete form.dataset.sent;
       ids.forEach(function (id) {
         var r = document.getElementById(id);
