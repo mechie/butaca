@@ -52,7 +52,7 @@ func TestQuickRating(t *testing.T) {
 
 	// Filters: no books finished, so nothing to rate.
 	s.open("/rate")
-	s.setToLoad(`form[action="/rate"] select[name=type]`, "book")
+	s.setToLoad(`form[action='/rate'] select[name=type]`, "book")
 	if p := s.path(); !strings.Contains(p, "type=book") {
 		t.Errorf("filtered to %s", p)
 	}
@@ -90,12 +90,12 @@ func TestQuickRatingInReach(t *testing.T) {
 					s.tapToLoad("input[name=locale][value=" + lang + "] + span")
 				}
 				s.open("/rate?type=live_event&unscored=0")
-				rows := s.numbers(`[...new Set([...document.querySelectorAll("form.rate-filters select")].map(e => e.getBoundingClientRect().top))]`)
+				rows := s.numbers(`[...new Set([...document.querySelectorAll("form[action='/rate'] select")].map(e => e.getBoundingClientRect().top))]`)
 				if len(rows) != 1 {
 					t.Errorf("%s: the filters are in %d rows", lang, len(rows))
 				}
 				s.open("/rate")
-				cut := s.numbers(`[...document.querySelectorAll("form.rate-filters select")].map(e => {
+				cut := s.numbers(`[...document.querySelectorAll("form[action='/rate'] select")].map(e => {
 					const has = e.getBoundingClientRect().width;
 					e.style.width = "max-content";
 					const wants = e.getBoundingClientRect().width;
@@ -148,15 +148,15 @@ func TestQuickRatingShortWindow(t *testing.T) {
 					const r = e.getBoundingClientRect();
 					return [[1, 1], [r.width - 1, 1], [1, r.height - 1], [r.width - 1, r.height - 1], [r.width / 2, r.height / 2]].filter(([x, y]) => {
 						const on = document.elementFromPoint(r.left + x, r.top + y);
-						return !on || !(e.contains(on) || on.contains(e) || e.closest(".rate-card") && on.matches("h2 a"));
+						return !on || !(e.contains(on) || on.contains(e) || e.closest("article") && on.matches("h2 a"));
 					}).length;
 				})`)
 			}
 			check := func(when string) {
 				t.Helper()
 				for sel, needed := range map[string]bool{
-					".rate-card h2, .rate-card .meta": true,
-					".score-buttons button":           size.beside,
+					"main article :is(h2, [data-hook=meta])": true,
+					"#rate-form button":                      size.beside,
 				} {
 					got := covered(sel)
 					if len(got) == 0 {

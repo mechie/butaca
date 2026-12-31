@@ -272,13 +272,14 @@
   document.addEventListener("submit", function (ev) {
     var form = ev.target;
     if (ev.defaultPrevented) return;
-    if (form.dataset.sent) {
+    var searches = form.dataset.swap && (form.method === "get" || (ev.submitter && ev.submitter.formMethod === "get")) && window.fetch;
+    if (form.dataset.sent && (searches || form.dataset.sent !== "search")) {
       ev.preventDefault();
       return;
     }
-    form.dataset.sent = "1";
+    form.dataset.sent = searches ? "search" : "1"; // swap clears only its own
     busy(ev.submitter, true);
-    if (form.dataset.swap && (form.method === "get" || (ev.submitter && ev.submitter.formMethod === "get")) && window.fetch) {
+    if (searches) {
       ev.preventDefault();
       swap(form, ev.submitter, form.dataset.swap.split(" "), true);
       return;
@@ -847,6 +848,7 @@
       var close = document.createElement("button");
       close.type = "button";
       close.className = "close";
+      close.dataset.hook = "close";
       close.setAttribute("aria-label", document.body.dataset.close || "Close");
       close.appendChild(icon(paths.close));
       var body = document.createElement("div");
@@ -992,6 +994,7 @@
     }).catch(function (err) {
       if (auto === undefined) {
         ready();
+        if (form.missed) form.missed();
         return failed(err, document.body.dataset.offline);
       }
       return asKept(form).then(function (asked) {
@@ -1521,7 +1524,8 @@
   // swap runs a search form's query and redraws its regions (ids); the
   // address follows, so a reload shows the same, but for a sheet's, which
   // isn't the page's. Should anything fail, the form loads the page as it
-  // would without JavaScript.
+  // would without JavaScript; while it's being saved, which leads on by
+  // itself, that waits (missed), and only a save that fails searches again.
   function swap(form, button, ids, entered) {
     if (!form.isConnected) return; // its sheet was shut
     var url = new URL(searched(form, button));
@@ -1530,6 +1534,7 @@
       if (r) r.setAttribute("aria-busy", "true");
     });
     var mine = form.asked = (form.asked || 0) + 1;
+    form.missed = null;
     var had = Object.keys(ticked(form)).sort().join();
     fetchPage(url.href).then(function (doc) {
       if (mine !== form.asked || !form.isConnected) return;
@@ -1538,6 +1543,7 @@
         return;
       }
       if (!redraw(doc, ids, false)) throw new Error("no region");
+      each(form.querySelectorAll("button[data-tally]"), tally); // one ticked may be gone
       announce(ids, entered);
       if (!form.closest(".sheet")) {
         history.replaceState(null, "", url.href);
@@ -1545,11 +1551,16 @@
       }
       poll();
     }).catch(function (err) {
-      if (err.message !== "moved" && form.isConnected) location.assign(url.href);
+      if (err.message === "moved" || mine !== form.asked || !form.isConnected) return;
+      if (form.dataset.sent === "1") {
+        form.missed = function () { swap(form, null, ids, entered); };
+        return;
+      }
+      location.assign(searched(form, button)); // with what's ticked by now
     }).finally(function () {
       busy(button, false);
       if (mine !== form.asked || !form.isConnected) return; // another is under way, or its sheet was shut
-      delete form.dataset.sent;
+      if (form.dataset.sent === "search") delete form.dataset.sent;
       ids.forEach(function (id) {
         var r = document.getElementById(id);
         if (r) r.removeAttribute("aria-busy");
