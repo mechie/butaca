@@ -32,6 +32,10 @@ the client sent**. Not set for traffic from tagged devices or Funnel; set
 for users a device has been shared with. Non-ASCII values may be RFC 2047
 encoded (the app decodes them).
 
+In front of a Unix socket, Serve sends `Host: localhost`; the address the
+browser used is in `X-Forwarded-Host` and `X-Forwarded-Proto`, which it
+sets itself (`ipn/ipnlocal/serve.go`, v1.106.6).
+
 How the app uses them: [security.md](../security.md).
 
 ## Docker Desktop and SQLite
@@ -60,9 +64,10 @@ How the app uses them: [security.md](../security.md).
 - `net/http.CrossOriginProtection` exists since Go 1.25. Verified:
   same-origin POST allowed; cross-site and same-site-other-port POST
   rejected (so another app on the same host's :443 can't post into Butaca);
-  GET always allowed; header-less clients (curl, CLI) allowed. Behind Serve
-  the `Host` stays the ts.net name and modern browsers send
-  `Sec-Fetch-Site`, so the Origin/Host fallback rarely matters.
+  GET always allowed; header-less clients (curl, CLI) allowed. Modern
+  browsers send `Sec-Fetch-Site`, which decides alone. The fallback for
+  those that don't compares `Origin`, when sent, with `Host`; behind
+  Serve's socket that's `localhost`, so their posts are refused.
 - Both pure-Go drivers (`ncruces/go-sqlite3`, `modernc.org/sqlite`) passed
   a test of everything Butaca needs (WAL, STRICT tables, generated columns,
   JSON, `VACUUM INTO`, read-only connections, concurrent writers with
