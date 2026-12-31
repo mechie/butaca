@@ -198,6 +198,9 @@ field's autocomplete, but without it Firefox fills a reloaded page's with
 the last one's, here and in "was": a key used already, and a new save lost. */}}
 {{define "once"}}<input type="hidden" name="once" value="{{newKey}}" autocomplete="off">{{end}}
 
+{{/* The time before the one being logged. */}}
+{{define "previous_pass"}}<p class="muted previous-pass" data-hook="previous-pass">{{if .Date}}{{t (printf "pass.previous.%s" .Type) (date .Date)}}{{else}}{{t (printf "pass.previous_undated.%s" .Type)}}{{end}}</p>{{end}}
+
 {{define "date_fields"}}
   <label><span class="sr">{{t "date.year"}}</span>
     <input name="{{.Name}}_y" value="{{.Form.Get (printf "%s_y" .Name)}}" inputmode="numeric" pattern="[12][0-9]{3}" title="{{t "error.date"}}" maxlength="4" size="4" placeholder="{{t "date.year"}}"></label>
@@ -456,7 +459,7 @@ is the way without JavaScript. dict or page data: Pending, Again. */}}
       {{range $k, $v := $.Fields}}<input type="hidden" name="{{$k}}" value="{{$v}}">
       {{end}}<button class="primary" name="then" value="start">{{t "add.then_start"}}</button>
       <div class="pair">
-        <button name="then" value="done">{{t "add.then_done"}}</button>
+        <button name="then" value="done" data-sheet>{{t "add.then_done"}}</button>
         <button name="then" value="backlog">{{t "add.then_backlog"}}</button>
       </div>
       <button class="link" name="then" value="none">{{t "add.then_none"}}</button>
@@ -717,8 +720,9 @@ URL, Value, Meta, and bar's N, Max, Track, Class */}}
 <div class="actions">
   {{if eq $kind "none"}}
   <form method="post" action="/inbox/steam/{{$o.AppID}}/track">
+    {{with .Show}}<input type="hidden" name="show" value="{{.}}">{{end}}
     <button class="small primary" name="then" value="start">{{t "steam.track_start"}}</button>
-    <button class="small" name="then" value="done">{{t "steam.track_done"}}</button>
+    <button class="small" name="then" value="done" data-sheet>{{t "steam.track_done"}}</button>
   </form>
   {{else if eq $kind "choose"}}
   <a class="button small primary" href="/entries/{{pid $o.EntryID}}/play{{with .Show}}?show={{.}}{{end}}">{{t "play.choose"}}</a>

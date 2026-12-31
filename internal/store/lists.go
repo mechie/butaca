@@ -502,7 +502,8 @@ type RecentPass struct {
 }
 
 // Recent returns the user's most recently dated passes, of type typ
-// unless "".
+// unless "". A board game's score is the game's, or the pass's if that
+// has none.
 func (s *Store) Recent(ctx context.Context, userID int64, typ string, limit int) ([]RecentPass, error) {
 	return queryList(ctx, s.q(ctx), func(r scanner) (RecentPass, error) {
 		var rp RecentPass
@@ -511,8 +512,9 @@ func (s *Store) Recent(ctx context.Context, userID int64, typ string, limit int)
 		rp.Started, rp.Finished = fuzzy.Date(started), fuzzy.Date(finished)
 		return rp, err
 	}, `SELECT p.id, p.entry_id, coalesce(s.title, ''), p.status, coalesce(p.started, ''), coalesce(p.finished, ''),
-		coalesce(p.score, 0), p.score_declined, `+shownTitle(ctx, "w")+`, w.type, coalesce(s.cover_path, w.cover_path, '')
-		FROM v_passes p JOIN works w ON w.id = p.work_id LEFT JOIN works s ON s.id = p.season_work_id
+		coalesce(iif(w.type = 'board_game', e.score, NULL), p.score, 0), iif(w.type = 'board_game', e.score_declined, p.score_declined),
+		`+shownTitle(ctx, "w")+`, w.type, coalesce(s.cover_path, w.cover_path, '')
+		FROM v_passes p JOIN library_entries e ON e.id = p.entry_id JOIN works w ON w.id = p.work_id LEFT JOIN works s ON s.id = p.season_work_id
 		WHERE p.user_id = ?1 AND p.status IN ('done', 'dropped') AND (?2 = '' OR w.type = ?2)`+passOrder+` LIMIT ?3`, userID, typ, limit)
 }
 

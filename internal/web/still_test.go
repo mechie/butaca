@@ -23,7 +23,10 @@ func TestStillPlaying(t *testing.T) {
 	}
 
 	body := c.get(page)
-	contains(t, "unplayed for months", body, note, "Not played since 3 Aug 2026", `value="paused">Pause`, `value="dropped">Give up`, ">Still playing<")
+	contains(t, "unplayed for months", body, note, "Not played since 3 Aug 2026", `value="paused">Pause`, ">Still playing<")
+	if n := len(regexp.MustCompile(`/finish\?status=dropped&amp;back=[^"]+" data-sheet>Give up</a>`).FindAllString(body, -1)); n != 2 {
+		t.Errorf("%d Give ups on the dated sheet, want the menu's and this one", n)
+	}
 	c.checkCatalan(page)
 	stats := c.get("/stats/all")
 	contains(t, "stats", stats, `id="stalled"`, "last played 3 Aug 2026", `value="paused">Pause`)

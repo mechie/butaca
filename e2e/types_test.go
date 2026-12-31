@@ -22,9 +22,9 @@ func TestShowSeasons(t *testing.T) {
 	}
 
 	// Log the first season as done; the second stays unstarted.
-	log := seasons + `:nth-child(1) a[href^="/entries/` + id + `/log?season="]`
-	season := strings.TrimPrefix(s.attr(log, "href"), "/entries/"+id+"/log?season=")
-	s.tapToLoad(log)
+	log := seasons + `:nth-child(1) a[href^="/entries/` + id + `/finish?season="]`
+	season := strings.TrimPrefix(s.attr(log, "href"), "/entries/"+id+"/finish?season=")
+	s.allDetails(log)
 	if got := s.value(`select[name=season]`); got != season {
 		t.Errorf("log sheet season = %q, want %q", got, season)
 	}
@@ -40,7 +40,7 @@ func TestShowSeasons(t *testing.T) {
 		t.Errorf("passes %q, want one naming its season", got)
 	}
 	// A finished season's row leads to its pass, and offers no Log.
-	if n := s.count(seasons + `:nth-child(1) a[href*="/log?season="]`); n != 0 {
+	if n := s.count(seasons + `:nth-child(1) a[href*="/finish?season="]`); n != 0 {
 		t.Errorf("the finished season still ends in Log (%d)", n)
 	}
 	if target := strings.TrimPrefix(s.attr(seasons+`:nth-child(1) a[href^="#pass-"]`, "href"), "#"); s.count(`article[id^=pass-][id="`+target+`"]`) != 1 {
@@ -52,7 +52,7 @@ func TestShowSeasons(t *testing.T) {
 	// Start the second season: its row ends in a tick that opens the done
 	// sheet, where a score finishes it.
 	s.open("/entries/" + id)
-	s.tapToLoad(seasons + `:nth-child(2) a[href^="/entries/` + id + `/log?season="]`)
+	s.allDetails(seasons + `:nth-child(2) a[href^="/entries/` + id + `/finish?season="]`)
 	s.tap(`label:has(input[name=status][value=in_progress]) span`)
 	s.tapToLoad(saveForm)
 	s.tap(seasons + `:nth-child(2) a[href^="/passes/"][href*="/finish"]`)
@@ -73,8 +73,8 @@ func TestSplitWholeShowPass(t *testing.T) {
 	s.tapToLoad(`form[action="` + here + `/seasons"] button`)
 	seasons := `section:has(form[action$="/seasons"]) li[data-hook=season]`
 	seasonID := func(n int) string {
-		href := s.attr(fmt.Sprintf(`%s:nth-child(%d) a[href^="%s/log?season="]`, seasons, n, here), "href")
-		return strings.TrimPrefix(href, here+"/log?season=")
+		href := s.attr(fmt.Sprintf(`%s:nth-child(%d) a[href^="%s/finish?season="]`, seasons, n, here), "href")
+		return strings.TrimPrefix(href, here+"/finish?season=")
 	}
 	first, second := seasonID(1), seasonID(2)
 

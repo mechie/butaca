@@ -165,7 +165,7 @@
   <li class="row">
     {{if $d.Ranked}}<span class="rank">{{add $i $g.Start}}</span>{{end}}
     {{template "row_head" $r}}
-    {{if and (not $r.Score) (not $r.NoScore) (eq (or $r.Status $d.Fixed) "done")}}<span class="trail rate-pill">{{t "home.rate"}}</span>{{end}}
+    {{if and (not $r.Score) (not $r.NoScore) (eq (or $r.Status $d.Fixed) "done")}}<a class="trail rate-pill" href="/entries/{{pid $r.EntryID}}?rate=1" aria-label="{{t "action.rate" $r.Title}}">{{t "home.rate"}}</a>{{end}}
   </li>
   {{end}}
 </ul>

@@ -25,6 +25,9 @@ type toast struct {
 	Entry, From, To int64
 	// Wish is the wishlist game it skipped, which Undo brings back.
 	Wish wishRef
+	// Waits says it's for the page under a sheet, once that's closed: it's
+	// kept for an hour rather than a minute.
+	Waits bool
 }
 
 // wishRef names a wishlist game by its row or, on Steam, its app.
@@ -38,7 +41,7 @@ var toastsThatStay = []string{"toast.store_not_ended", "toast.store_not_revoked"
 
 const toastCookie = "toast"
 
-var toastMessages = []string{"toast.owned", "toast.store_filled", "toast.stores_filled", "toast.started_owned", "toast.started_owned_physical", "toast.logged_owned", "toast.logged_owned_physical", "toast.done", "toast.moved", "toast.played", "toast.split", "toast.rematched", "toast.backlogged", "toast.added", "toast.skipped", "toast.series_skipped", "toast.unfollowed", "toast.refreshed", "toast.refresh_same", "toast.refresh_failed", "toast.refresh_gone", "toast.merged_person", "toast.merged_entry", "toast.recommended_already", "toast.collection_new", "toast.collected", "toast.collected_already", "toast.already_have", "toast.removed", "toast.untagged", "toast.still", "toast.still_counted", "toast.followed", "toast.imported", "toast.health_dismissed", "toast.health_restored", "toast.play_added", "toast.play_new", "toast.play_skipped", "toast.hours_filled", "toast.steam_dates", "toast.play_split", "toast.steam_changed", "toast.wish_skipped", "toast.store_disconnected", "toast.store_not_ended", "toast.store_not_revoked", "toast.saved_before"}
+var toastMessages = []string{"toast.owned", "toast.store_filled", "toast.stores_filled", "toast.started_owned", "toast.started_owned_physical", "toast.logged_owned", "toast.logged_owned_physical", "toast.done", "toast.gave_up", "toast.rated", "toast.rated_none", "toast.moved", "toast.played", "toast.split", "toast.rematched", "toast.backlogged", "toast.added", "toast.skipped", "toast.series_skipped", "toast.unfollowed", "toast.refreshed", "toast.refresh_same", "toast.refresh_failed", "toast.refresh_gone", "toast.merged_person", "toast.merged_entry", "toast.recommended_already", "toast.collection_new", "toast.collected", "toast.collected_already", "toast.already_have", "toast.removed", "toast.untagged", "toast.still", "toast.still_counted", "toast.followed", "toast.imported", "toast.health_dismissed", "toast.health_restored", "toast.play_added", "toast.play_new", "toast.play_skipped", "toast.hours_filled", "toast.steam_dates", "toast.play_split", "toast.steam_changed", "toast.wish_skipped", "toast.store_disconnected", "toast.store_not_ended", "toast.store_not_revoked", "toast.saved_before"}
 
 func (s *server) setToast(w http.ResponseWriter, t toast) {
 	v := url.Values{"m": {t.Msg}, "t": {t.Title}}
@@ -58,8 +61,19 @@ func (s *server) setToast(w http.ResponseWriter, t toast) {
 	if t.Wish.ID != 0 {
 		v.Set("wi", s.IDs.Encode(t.Wish.ID))
 	}
+	age := 60
+	if t.Waits {
+		age = 60 * 60
+	}
 	http.SetCookie(w, &http.Cookie{Name: toastCookie, Value: base64.RawURLEncoding.EncodeToString([]byte(v.Encode())),
-		Path: "/", MaxAge: 60, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+		Path: "/", MaxAge: age, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+}
+
+// fetched says whether app.js asked for the page, to show some of it in
+// the one that's up.
+func fetched(r *http.Request) bool {
+	m := r.Header.Get("Sec-Fetch-Mode")
+	return m == "cors" || m == "same-origin"
 }
 
 // takeToast reads the toast left for this page and clears it. Only a
@@ -69,7 +83,7 @@ func (s *server) takeToast(w http.ResponseWriter, r *http.Request) *toast {
 	if err != nil {
 		return nil
 	}
-	if m := r.Header.Get("Sec-Fetch-Mode"); m == "cors" || m == "same-origin" {
+	if fetched(r) {
 		return nil
 	}
 	http.SetCookie(w, &http.Cookie{Name: toastCookie, Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})

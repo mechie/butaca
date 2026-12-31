@@ -115,7 +115,7 @@ func TestNoScoreKeptByEnter(t *testing.T) {
 	s := start(t)
 	s.addByHand("movie", "Paper Moons", "none", "")
 	id := s.entryID()
-	s.tapToLoad(`main a[href^="/entries/` + id + `/log"]`)
+	s.allDetails(doneSheet)
 	s.tap(`label:has(input[name=status][value=in_progress]) span`)
 	s.setDate("main", "started", "2025", "6", "")
 	s.tapToLoad(saveForm)

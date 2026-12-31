@@ -21,6 +21,7 @@ var (
 // with a message rather than a form.
 var taps = map[string]bool{
 	"POST /entries/{id}/score":                true,
+	"POST /passes/{id}/score":                 true,
 	"POST /passes/{id}/status":                true,
 	"POST /year/{year}/rank/{type}/{id}/move": true,
 }

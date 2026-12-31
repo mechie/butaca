@@ -1144,12 +1144,43 @@ saved.
 - **Each date has a Today switch** that greys the picker in place. The
   server never reads it: what the picker shows is saved, even for a
   sheet left open past midnight.
+- **Picking Done or Gave up turns it on** for a finish date still empty,
+  and off again if the status goes back. Not from one of those to the
+  other: a pass that had ended already didn't end today. A day of the
+  user's own stays, whatever is picked.
 - **"Today" is the phone's date**: travel, around New Year especially,
   would put things in the wrong year. Without JavaScript, the server's
   `TZ`.
 - **Start is its own sheet** asking only what's known at the start; the
   done sheet has the notes, since finishing is when most get written.
 - **Live events are logged, never started.**
+
+### Finishing, giving up and rating are sheets where a tap saves (2026-12-28)
+- **Already finished is the done sheet**, for a pass never started here
+  (`/entries/{id}/finish`): most are logged the day they end, and the log
+  form asked six things before Save. All details leads there with what's
+  known, and what was typed on the sheet, filled in; notes and names go
+  by the tab's storage, so the address (and the browser's history) holds
+  none. What the sheet takes from a store (the service, the
+  platform, a start inferred from Steam) it shows, as it can't be changed
+  there. A live event needs its place, so it gets the whole form.
+- **A show's sheet asks which season**, unless a season's own button
+  opened it.
+- **Log another keeps the whole form**: past times rarely ended today, and
+  the sheet takes only whole days.
+- **It comes back to the inbox or collection it was opened from.** An
+  inbox row goes once its title is added, even if the sheet is closed, so
+  a toast says so. From Add's search, saving goes to the title and
+  closing back to the results; from adding by hand or sharing, both go to
+  the title, which was added.
+- **A wishlist's Finished names no store**: a game still wished for there
+  was played somewhere else.
+- **Give up is in the title's menu**, not beside Done: it's rare, and next
+  to it would be tapped by mistake. It opens the same sheet, so it's
+  dated, and so does Give up on a game not played for long.
+- **A Rate badge opens the title with the score sheet up** (`?rate=`),
+  drawn open by the server so it works without JavaScript; app.js then
+  drops the query, so Back and a reload don't bring the sheet up again.
 
 ### Searching several providers at once (2026-11-07)
 Where a type has two providers, "Search in" chips are checkboxes.

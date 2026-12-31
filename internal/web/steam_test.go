@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"html"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -330,6 +331,26 @@ func TestSteamInbox(t *testing.T) {
 		contains(t, "refused, "+x.status+" "+x.completion, sheet, x.has)
 		lacks(t, "refused, "+x.status+" "+x.completion, sheet, x.lacks)
 	}
+	// The done sheet has it all too, and hands it on to the whole form.
+	sheet = c.get(entry + "/finish?date=2026-10-20&service=steam&platform=PC&steam=10")
+	contains(t, "done sheet", sheet, `name="started" value="2026-06-14"`, `name="steam" value="10"`, inferred, unlocked, `value="100%" checked`)
+	link := regexp.MustCompile(`href="(` + entry + `/log\?[^"]+)"`).FindStringSubmatch(sheet)
+	if link == nil {
+		t.Fatal("no All details on the done sheet")
+	}
+	contains(t, "its whole form", c.get(html.UnescapeString(link[1])), `name="started_d" value="14"`, `name="finished_d" value="20"`,
+		`name="completion" value="100%" checked`, inferred, unlocked)
+	for _, x := range []struct{ started, completion, has, lacks string }{
+		{"2026-06-14", "beaten", inferred, unlocked},
+		{"2026-06-15", "100%", unlocked, inferred},
+	} {
+		w := c.req(http.MethodPost, entry+"/finish", form("steam", "10", "started", x.started, "completion", x.completion, "finished", "2026-06-01"))
+		if w.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("a finish before its start: %d", w.Code)
+		}
+		contains(t, "done sheet refused, "+x.started+" "+x.completion, w.Body.String(), x.has)
+		lacks(t, "done sheet refused, "+x.started+" "+x.completion, w.Body.String(), x.lacks)
+	}
 	lacks(t, "given up", c.get(entry+"/log?status=dropped&date=2026-10-20&steam=10"), "achievements unlocked", `value="100%" checked`)
 	// Not past the finish, nor from a game that isn't this entry's.
 	lacks(t, "finished before the first achievement", c.get(entry+"/log?status=done&date=2026-06-13&steam=10"), "Inferred from")
@@ -377,8 +398,8 @@ func TestSteamInbox(t *testing.T) {
 	to = c.post("/inbox/steam/20/track", form("then", "done"))
 	contains(t, "track", to, "&steam=20")
 	done := c.get(to)
-	contains(t, "finish sheet", done, `name="finished_y" value="2026"`, `name="finished_d" value="18"`)
-	lacks(t, "finish sheet", done, `name="finished_today" value="1" data-today="2026-10-24" checked`,
+	contains(t, "done sheet", done, `name="finished" value="2026-10-18"`, `name="service" value="steam"`, `name="platform" value="PC"`)
+	lacks(t, "done sheet", done,
 		"Inferred from" /* one of its achievements has no date */, "achievements unlocked", `value="100%" checked`)
 
 	if w := c.req(http.MethodPost, "/inbox/steam/20/track", form("then", "nonsense")); w.Code != http.StatusNotFound {

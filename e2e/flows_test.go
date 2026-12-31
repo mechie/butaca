@@ -47,7 +47,24 @@ func (s *session) addByHand(typ, title, then, release string) {
 	if release != "" {
 		s.typeIn(addForm+` input[name=release_y]`, release)
 	}
-	s.tapToLoad(addForm + ` button[name=then][value=` + then + `]`)
+	button := addForm + ` button[name=then][value=` + then + `]`
+	if then == "done" && typ != "live_event" && typ != "board_game" {
+		s.allDetails(button)
+		return
+	}
+	s.tapToLoad(button)
+}
+
+// allDetails taps what opens the done sheet, and goes on to its whole form.
+func (s *session) allDetails(sel string) {
+	s.t.Helper()
+	if s.c.noJS {
+		s.tapToLoad(sel)
+		s.tapToLoad(`main form.done > a[href]`)
+		return
+	}
+	s.tap(sel)
+	s.tapToLoad(`[role=dialog] form > a[href]`)
 }
 
 // scoreChip is the log sheet's score n.
@@ -136,8 +153,8 @@ func TestAddByHandAndLogFinished(t *testing.T) {
 	s := start(t)
 	const title = "The Paper Lantern"
 	s.addByHand("movie", title, "done", "2019")
-	if p := s.path(); !strings.HasSuffix(p, "/log?status=done") {
-		t.Fatalf("after adding: %s, want the log sheet", p)
+	if p := s.path(); !strings.Contains(p, "/log?") {
+		t.Fatalf("after adding: %s, want the log form", p)
 	}
 	if got := s.value(`input[name=status]:checked`); got != "done" {
 		t.Errorf("log sheet status = %q, want done", got)

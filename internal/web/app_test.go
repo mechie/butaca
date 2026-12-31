@@ -35,6 +35,7 @@ type client struct {
 	tz     string     // the tz cookie app.js would set
 	screen string     // and the screen cookie
 	ids    *pid.Codec // the app's, for IDs a test knows by number
+	mode   string     // the Sec-Fetch-Mode it sends: "cors" as app.js fetching
 }
 
 const robin = "robin@example.com"
@@ -94,6 +95,9 @@ func (c *client) req(method, path string, form url.Values) *httptest.ResponseRec
 	r.Header.Set("Sec-Fetch-Site", "same-origin")
 	if c.lang != "" {
 		r.Header.Set("Accept-Language", c.lang)
+	}
+	if c.mode != "" {
+		r.Header.Set("Sec-Fetch-Mode", c.mode)
 	}
 	if c.tz != "" {
 		r.AddCookie(&http.Cookie{Name: tzCookie, Value: url.QueryEscape(c.tz)})
@@ -568,7 +572,7 @@ func TestPeoplePages(t *testing.T) {
 func TestBadHours(t *testing.T) {
 	t.Parallel()
 	c := newClient(t)
-	e := strings.TrimSuffix(c.post("/add", form("type", "game", "title", "Dune Drift", "then", "done")), "/log?status=done")
+	e := strings.TrimSuffix(c.post("/add", form("type", "game", "title", "Dune Drift", "then", "done")), "/finish")
 	for _, h := range []string{"lots", "nan", "inf", "-1", "1e7"} {
 		w := c.req(http.MethodPost, e+"/log", form("status", "done", "hours", h))
 		if w.Code != http.StatusUnprocessableEntity {
@@ -612,7 +616,7 @@ func TestDoneSheet(t *testing.T) {
 		"You&#39;re on this now — finish it")
 	contains(t, "done sheet", c.get(finish+"?back=/"), `data-people="with" value="Sam"`, `value="7" aria-pressed="true"`,
 		`placeholder="Hours" value="3"`, `name="completion" value="beaten" checked`, `name="completion" value=""`,
-		`href="`+edit+`?back=%2f"`)
+		`href="`+edit+`?back=%2F&amp;status=done"`)
 
 	w := c.req(http.MethodPost, finish, form("finished", "2026-10-19", "score", "8"))
 	if w.Code != http.StatusUnprocessableEntity {
@@ -658,7 +662,7 @@ func TestLocale(t *testing.T) {
 	c.lang = "ca-ES,ca;q=0.9"
 	page := c.get("/")
 	contains(t, "Catalan home", page, `<html lang="ca"`, "No tens res en curs.", `<span>Pendents</span>`)
-	e := strings.TrimSuffix(c.post("/add", form("type", "game", "title", "Dune Drift", "then", "done")), "/log?status=done")
+	e := strings.TrimSuffix(c.post("/add", form("type", "game", "title", "Dune Drift", "then", "done")), "/finish")
 	c.post(e+"/log", form("status", "done", "finished_y", "2026", "finished_m", "10", "finished_d", "12", "hours", "12,5"))
 	contains(t, "Catalan item", c.get(e), "Jugat: 12 d&#39;oct. 2026", "13h", "Acabat")
 	settings := c.get("/settings")
@@ -913,7 +917,7 @@ func TestStartSheet(t *testing.T) {
 func TestLiveEvent(t *testing.T) {
 	t.Parallel()
 	c := newClient(t)
-	e := strings.TrimSuffix(c.post("/add", form("type", "live_event", "title", "The Glass Opera", "then", "done")), "/log?status=done")
+	e := strings.TrimSuffix(c.post("/add", form("type", "live_event", "title", "The Glass Opera", "then", "done")), "/finish")
 	// Never started: logged on one date, with no status to pick.
 	sheet := c.get(e + "/start")
 	contains(t, "log sheet", sheet, `name="venue"`, `name="city"`, `name="performers"`, `action="`+e+`/log"`,

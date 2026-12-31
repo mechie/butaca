@@ -9,6 +9,7 @@ import (
 const (
 	topActions = `[data-hook=main-actions]`
 	startLink  = topActions + ` a[href$="/start"]`
+	doneSheet  = topActions + ` a[href^="/entries/"][href$="/finish"]`
 	logDone    = topActions + ` a[href$="/log?status=done"]`
 	logPast    = `#watches a[href$="/log?status=done"]`
 	topDone    = topActions + ` a[href^="/passes/"][href*="/finish?back="]`
@@ -25,11 +26,11 @@ func TestActionsFollowStateAndRepeats(t *testing.T) {
 	here := "/entries/" + id
 
 	// Never started: start it, or log it as already finished.
-	if s.count(startLink) != 1 || s.count(logDone) != 1 || s.count(topDone) != 0 {
-		t.Errorf("not started: start %d, log done %d, done %d; want 1, 1, 0", s.count(startLink), s.count(logDone), s.count(topDone))
+	if s.count(startLink) != 1 || s.count(doneSheet) != 1 || s.count(topDone) != 0 {
+		t.Errorf("not started: start %d, already finished %d, done %d; want 1, 1, 0", s.count(startLink), s.count(doneSheet), s.count(topDone))
 	}
 	// The first time can be marked as seen before (not logged here).
-	s.tapToLoad(logDone)
+	s.allDetails(doneSheet)
 	if s.count(repeatBox) != 1 || s.count(previous) != 0 {
 		t.Errorf("first log: repeat box %d, previous %d; want 1, 0", s.count(repeatBox), s.count(previous))
 	}

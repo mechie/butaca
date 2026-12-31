@@ -61,7 +61,7 @@ func TestFormsLeaveHistory(t *testing.T) {
 	s.wantPlace("back from the form", here, home+1)
 
 	// A form with something to fix stays, and is one step still.
-	s.tapToLoad(logDone)
+	s.allDetails(doneSheet)
 	s.setDate("main", "started", "2025", "5", "")
 	s.setDate("main", "finished", "2025", "4", "")
 	s.tapToLoad(saveForm)
@@ -168,6 +168,23 @@ func TestLostAnswer(t *testing.T) {
 	if got := s.texts(`main li [data-hook=title]`); len(got) != 1 {
 		t.Errorf("the library after adding one title: %q", got)
 	}
+
+	// Changed after the first try, it goes where that one led, and says so.
+	s.open("/add")
+	s.tap(`form[action="/add"] label:has(input[name=type][value=movie])`)
+	s.tap(`details:has(> ` + addForm + `) > summary`)
+	s.typeIn(addForm+` input[name=title]`, "Velvet Tide")
+	back := s.loseAnswers(func(r *http.Request) bool { return r.Method == http.MethodPost })
+	s.tap(addForm + ` button[name=then][value=none]`)
+	s.eventually("the message", func(context.Context) bool { return s.count(`[data-hook=toast][role=alert]`) == 1 })
+	step(s, "put the message away", chromedp.Evaluate[bool](`(document.querySelector("[data-hook=toast]").remove(), true)`))
+	back()
+	s.tapToLoad(addForm + ` button[name=then][value=done]`)
+	s.wantText("h1", "Velvet Tide")
+	if n := s.count(`[data-toast]`); n != 1 || s.count(sheet) != 0 {
+		t.Errorf("changed and sent again: %d messages, %d sheets", n, s.count(sheet))
+	}
+	s.takeProblems()
 
 	// A film watched, then watched again.
 	s.open(here + "/log?status=done")
@@ -467,7 +484,7 @@ func TestProviderMenu(t *testing.T) {
 func TestUntouchedCompanions(t *testing.T) {
 	s := start(t)
 	s.addByHand("movie", "Glass Orchard", "none", "")
-	s.tapToLoad(logDone)
+	s.allDetails(doneSheet)
 	s.typeIn(`main input[name=companions]`, "Alex\r")
 	s.tapToLoad(saveForm)
 	if status := step(s, "give someone the alias", chromedp.Evaluate[float64](`(async () => {
@@ -503,7 +520,7 @@ func TestUntouchedCompanions(t *testing.T) {
 func TestStaleForm(t *testing.T) {
 	s := start(t)
 	s.addByHand("movie", "Glass Orchard", "none", "")
-	s.tapToLoad(logDone)
+	s.allDetails(doneSheet)
 	s.setDate("main", "finished", "2025", "4", "")
 	s.typeIn(`main input[name=companions]`, "Alex\rSam\r")
 	s.tapToLoad(saveForm)

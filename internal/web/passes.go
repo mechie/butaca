@@ -38,14 +38,24 @@ type passData struct {
 	AllUnlocked int
 }
 
-// finishData is the done sheet's page.
+// finishData is the done sheet's page: for a pass under way, or New, one
+// logged as it's finished.
 type finishData struct {
-	Pass                 store.Pass
+	Pass                 store.Pass // New: only its season, when that's known, and start
 	Entry                store.Entry
 	Back                 string
 	People               store.PeopleChoices
 	Completions, Formats []string
 	Rating               store.Rating
+	Dropped              bool   // given up rather than finished
+	Action, Details      string // where it posts, and the form with every field
+	New                  bool
+	Seasons              []store.Work // New: to say which, unless that's known
+	OnIt                 *store.Pass  // New: as passData's, like the rest
+	Previous             *store.PreviousPass
+	Inferred             bool
+	AllUnlocked          int
+	Have                 bool // New: it was in the library when Add tried to add it
 }
 
 func (s *server) passPage(r *http.Request, e store.Entry, title string) (*page, *passData, error) {
@@ -168,10 +178,6 @@ func (s *server) logSheet(w http.ResponseWriter, r *http.Request, start bool) {
 		s.fail(w, r, err)
 		return
 	}
-	// Defaults: today (or a date known elsewhere, such as the Steam
-	// inbox's last played), as a start or a finish depending on why the
-	// sheet was opened.
-	f := url.Values{}
 	status := r.URL.Query().Get("status")
 	switch {
 	case live:
@@ -179,18 +185,36 @@ func (s *server) logSheet(w http.ResponseWriter, r *http.Request, start bool) {
 	case start || !slices.Contains(store.Statuses, status):
 		status = "in_progress"
 	}
-	f.Set("status", status)
+	if p.Form, err = s.newPass(r, data, status); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.previousPass(r, data, id, s.formID(p.Form, "season"), 0, ""); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.renderPage(w, r, http.StatusOK, "pass_form", p)
+}
+
+// newPass is what a sheet logging a new pass starts with: today (or a
+// date the query knows from elsewhere, such as the Steam inbox's last
+// played), as a start or a finish depending on status, the season it's
+// probably on, and what else the query says. On data it notes what comes
+// from Steam and a pass already under way.
+func (s *server) newPass(r *http.Request, data *passData, status string) (url.Values, error) {
+	e := data.Entry
+	f := url.Values{"status": {status}}
 	// Hours and platform known elsewhere (the Steam inbox) come in the query.
-	if h, err := strconv.ParseFloat(r.URL.Query().Get("hours"), 64); err == nil && h > 0 && h < 1e6 {
+	if h, err := formHours(r.URL.Query(), "hours"); err == nil && h > 0 {
 		f.Set("hours", reqCtx(r.Context()).printer.Number(h))
 	}
 	if p := strings.TrimSpace(r.URL.Query().Get("platform")); p != "" && len(p) <= 40 {
 		f.Set("platform", p)
 	}
-	// On Steam from its inbox; started, where they own it.
-	if r.URL.Query().Get("service") == store.ServiceSteam {
-		f.Set("service", store.ServiceSteam)
-	} else if on := startsOn(data.owned); start && on.Service != "" {
+	// On the store whose inbox it's from; started, where they own it.
+	if on := r.URL.Query().Get("service"); slices.Contains(store.Services, on) {
+		f.Set("service", on)
+	} else if on := startsOn(data.owned); data.Start && on.Service != "" {
 		f.Set("service", on.Service)
 		if f.Get("platform") == "" {
 			f.Set("platform", on.Platform)
@@ -210,18 +234,16 @@ func (s *server) logSheet(w http.ResponseWriter, r *http.Request, start bool) {
 	}
 	dateForm(f, date, d)
 	if err := s.fromSteam(r, f, data, d); err != nil {
-		s.fail(w, r, err)
-		return
+		return nil, err
 	}
-	if season := r.URL.Query().Get("season"); season != "" {
-		f.Set("season", season)
+	if q := r.URL.Query(); q.Has("season") { // empty is the whole show
+		f.Set("season", q.Get("season"))
 	} else if len(e.Seasons) == 1 {
 		f.Set("season", s.IDs.Encode(e.Seasons[0].ID))
 	}
-	passes, err := s.store.Passes(r.Context(), userID(r), id)
+	passes, err := s.store.Passes(r.Context(), userID(r), e.ID)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return nil, err
 	}
 	if !f.Has("season") && len(e.Seasons) > 1 {
 		if next := nextSeason(seasonsOf(e.Seasons, passes, fuzzy.DayOf(s.today(r))), passes); next != 0 {
@@ -234,12 +256,7 @@ func (s *server) logSheet(w http.ResponseWriter, r *http.Request, start bool) {
 	if i := slices.IndexFunc(passes, func(ps store.Pass) bool { return ps.Status == "in_progress" && ps.SeasonID == season }); i >= 0 {
 		data.OnIt = &passes[i]
 	}
-	p.Form = f
-	if err := s.previousPass(r, data, id, s.formID(f, "season"), 0, ""); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.renderPage(w, r, http.StatusOK, "pass_form", p)
+	return f, nil
 }
 
 // previousPass puts the pass before this one (passID, 0 for a new one)
@@ -327,7 +344,8 @@ func (s *server) logPass(w http.ResponseWriter, r *http.Request, start bool) {
 			s.fail(w, r, perr)
 			return
 		}
-		if perr := s.stillFromSteam(r, d); perr != nil {
+		started, _ := formDate(r.PostForm, "started")
+		if perr := s.stillFromSteam(r, d, started, r.PostForm.Get("status") == "done"); perr != nil {
 			s.fail(w, r, perr)
 			return
 		}
@@ -365,6 +383,29 @@ func (s *server) passEditForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.Form = filled(s.passValues(r, ps))
+	// From the done sheet's All details, it's still about to end: on the
+	// day picked there, or today, with the hours typed there.
+	if status := r.URL.Query().Get("status"); status == "done" || status == "dropped" {
+		p.Form.Set("status", status)
+		p.Form.Del("ongoing")
+		today := fuzzy.DayOf(s.today(r))
+		on, err := fuzzy.Parse(r.URL.Query().Get("date"))
+		if err != nil || today.Before(on) {
+			on = ""
+		}
+		if on = cmp.Or(on, ps.Finished, today); on != ps.Finished {
+			dateForm(p.Form, "finished", on)
+		}
+		if on == today && ps.Finished == "" {
+			p.Form.Set("finished_today", "1")
+		}
+		if h, err := formHours(r.URL.Query(), "hours"); err == nil && r.URL.Query().Has("hours") {
+			p.Form.Del("hours") // emptied there
+			if h > 0 {
+				p.Form.Set("hours", reqCtx(ctx).printer.Number(h))
+			}
+		}
+	}
 	d.Pass = &ps
 	d.Back = queryBack(r, "")
 	key := store.PassInput{Started: ps.Started, Finished: ps.Finished}
@@ -547,9 +588,25 @@ func (s *server) finishPage(r *http.Request) (*page, store.Pass, error) {
 	if b := r.PostFormValue("back"); localPath(b) {
 		back = b
 	}
+	dropped := r.FormValue("status") == "dropped"
+	q := url.Values{"status": {"done"}}
+	if dropped {
+		q.Set("status", "dropped")
+	}
+	if back != "" {
+		q.Set("back", back)
+	}
+	// Sent back, the day and hours changed on it go along.
+	for field, param := range map[string]string{"finished": "date", "hours": "hours"} {
+		if r.PostForm.Has(field) && r.PostForm.Get(field) != filledWith(r.PostForm).Get(field) {
+			q.Set(param, r.PostForm.Get(field))
+		}
+	}
+	here := "/passes/" + s.IDs.Encode(id)
 	return &page{Data: &finishData{
-		Pass: ps, Entry: e, Back: back, People: names,
+		Pass: ps, Entry: e, Back: back, People: names, Dropped: dropped,
 		Completions: store.Completions, Formats: suggestions(defaultFormats["book"], formats),
+		Action: here + "/finish", Details: here + "/edit?" + q.Encode(),
 	}}, ps, nil
 }
 
@@ -575,7 +632,7 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		p.Form = finishFields.merged(r.PostForm, now)
-		if in, err = finishInput(p.Form, ps, s.today(r)); err != nil {
+		if in, err = finishInput(p.Form, ps.Input(), s.today(r)); err != nil {
 			return err
 		}
 		// Finished elsewhere since the sheet opened, the day it opened on
@@ -587,7 +644,11 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 		if in.KeepCompanions = !p.Form.Has("with") || p.Form.Get("with") == now.Get("with"); in.KeepCompanions {
 			in.Companions = ps.Input().Companions
 		}
-		t, err = s.undoToast(r.WithContext(ctx), ps.EntryID, "toast.done", func(ctx context.Context) error { return s.store.UpdatePass(ctx, u, ps.ID, in) })
+		msg := "toast.done"
+		if in.Status == "dropped" {
+			msg = "toast.gave_up"
+		}
+		t, err = s.undoToast(r.WithContext(ctx), ps.EntryID, msg, func(ctx context.Context) error { return s.store.UpdatePass(ctx, u, ps.ID, in) })
 		return err
 	})
 	if err != nil {
@@ -604,10 +665,12 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 	redirect(w, r, "/")
 }
 
-// finishInput is ps finished as the done sheet says.
-func finishInput(f url.Values, ps store.Pass, today time.Time) (store.PassInput, error) {
-	in := ps.Input()
+// finishInput is the pass in, finished or given up as the done sheet says.
+func finishInput(f url.Values, in store.PassInput, today time.Time) (store.PassInput, error) {
 	in.Status, in.Ongoing, in.Finished = "done", false, fuzzy.MonthOf(today)
+	if f.Get("status") == "dropped" {
+		in.Status = "dropped"
+	}
 	if f.Has("score") {
 		rating := formRating(f, "score")
 		in.Score, in.ScoreDeclined = rating.Score, rating.Declined
@@ -634,6 +697,185 @@ func finishInput(f url.Values, ps store.Pass, today time.Time) (store.PassInput,
 		in.Hours, err = formHours(f, "hours")
 	}
 	return in, err
+}
+
+// finishNewForm is the done sheet for a pass that was never started here:
+// saving it logs it, finished. What needs the whole form (a live event's
+// place, a board game) gets that instead.
+func (s *server) finishNewForm(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	e, err := s.store.Entry(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if e.Work.Type == "live_event" || e.Work.Type == "board_game" {
+		seeOther(w, r, s.logURL(id, r.URL.Query()))
+		return
+	}
+	_, d, err := s.logPage(r, e, false)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	f, err := s.newPass(r, d, "done")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.previousPass(r, d, id, s.formID(f, "season"), 0, ""); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// Its dates as the sheet has them, one field each; the finish is a day.
+	started, _ := formDate(f, "started")
+	finished, _ := formDate(f, "finished")
+	if finished.Day() == 0 {
+		finished = fuzzy.DayOf(s.today(r))
+	}
+	f.Set("started", string(started))
+	f.Set("finished", string(finished))
+	f.Set("score", "0")
+	if d.Steam != 0 {
+		f.Set("steam", strconv.FormatInt(d.Steam, 10))
+	}
+	if r.URL.Query().Get("season") != "" {
+		f.Set("known", "1")
+	}
+	p := s.finishNewPage(d, f)
+	// On a page of its own the toast says it.
+	p.Data.(*finishData).Have = r.URL.Query().Has("have") && fetched(r)
+	s.renderPage(w, r, http.StatusOK, "finish", p)
+}
+
+// logURL is the whole log form for something finished, with what q (a
+// query, or the done sheet's fields) says of it.
+func (s *server) logURL(entryID int64, q url.Values) string {
+	to := url.Values{"status": {"done"}}
+	for _, k := range []string{"season", "service", "platform", "hours", "date", "steam", "back"} {
+		if v := q.Get(k); v != "" || k == "season" && q.Has(k) { // none is the whole show
+			to.Set(k, v)
+		}
+	}
+	return s.entryURL(entryID) + "/log?" + to.Encode()
+}
+
+// finishNewPage is the done sheet's page for a new pass, showing f. Its
+// known says the season was given (a season's own button), so the sheet
+// names it rather than asking.
+func (s *server) finishNewPage(d *passData, f url.Values) *page {
+	known := url.Values{"back": {d.Back}, "date": {f.Get("finished")}}
+	for _, k := range []string{"service", "platform", "steam"} {
+		known.Set(k, f.Get(k))
+	}
+	if len(d.Entry.Seasons) > 0 {
+		known.Set("season", f.Get("season"))
+	}
+	if h, err := formHours(f, "hours"); err == nil && h != 0 {
+		known.Set("hours", strconv.FormatFloat(h, 'f', -1, 64))
+	}
+	data := &finishData{
+		Entry: d.Entry, Back: d.Back, People: d.People, Completions: d.Completions, Formats: d.Formats, Rating: formRating(f, "score"),
+		New: true, Action: s.entryURL(d.Entry.ID) + "/finish", Details: s.logURL(d.Entry.ID, known),
+		OnIt: d.OnIt, Previous: d.Previous, Inferred: d.Inferred, AllUnlocked: d.AllUnlocked,
+	}
+	data.Pass.Started, _ = fuzzy.Parse(f.Get("started"))
+	seasons, of := d.Entry.Seasons, s.formID(f, "season")
+	if i := slices.IndexFunc(seasons, func(w store.Work) bool { return w.ID == of }); i >= 0 && (len(seasons) == 1 || f.Get("known") == "1") {
+		data.Pass.SeasonID, data.Pass.SeasonTitle = of, seasons[i].Title
+	} else {
+		data.Seasons = seasons
+	}
+	return &page{Form: f, Data: data}
+}
+
+// finishNew saves the done sheet of a new pass: it logs it.
+func (s *server) finishNew(w http.ResponseWriter, r *http.Request) {
+	ctx, u, f := r.Context(), userID(r), r.PostForm
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	e, err := s.store.Entry(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	_, d, err := s.logPage(r, e, false)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	in := store.PassInput{SeasonID: s.formID(f, "season"), Service: f.Get("service"), Platform: f.Get("platform")}
+	started, err := fuzzy.Parse(f.Get("started"))
+	if in.Started = started; err != nil {
+		err = &store.ValidationError{Field: "started", Msg: "error.date"}
+	} else {
+		in, err = finishInput(f, in, s.today(r))
+	}
+	var t toast
+	if err == nil {
+		t, err = s.undoToast(r, id, "toast.done", func(ctx context.Context) error {
+			_, err := s.store.AddPass(ctx, u, id, in)
+			return err
+		})
+	}
+	if err != nil {
+		perr := s.previousPass(r, d, id, in.SeasonID, 0, "")
+		if perr == nil {
+			perr = s.stillFromSteam(r, d, started, true)
+		}
+		if perr != nil {
+			s.fail(w, r, perr)
+			return
+		}
+		s.formError(w, r, err, "finish", s.finishNewPage(d, f))
+		return
+	}
+	pr := reqCtx(ctx).printer
+	t.Summary = finishSummary(pr, store.Pass{}, in)
+	if msg, title := nowOwned(pr, d.owned, in.Service, false); msg != "" {
+		t.Msg, t.Title, t.Summary = msg, title, "" // a sentence of its own
+	}
+	s.setToast(w, t)
+	redirect(w, r, s.entryURL(id))
+}
+
+// passScore rates one pass, from its Rate button on the entry's page.
+func (s *server) passScore(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	ps, err := s.store.Pass(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	rating := formRating(r.PostForm, "score")
+	if rating != (store.Rating{}) { // Rate later
+		msg, summary := "toast.rated", strconv.Itoa(rating.Score)
+		if rating.Declined {
+			msg, summary = "toast.rated_none", ""
+		}
+		t, err := s.undoToast(r, ps.EntryID, msg, func(ctx context.Context) error {
+			return s.store.RatePass(ctx, u, id, rating, "", "")
+		})
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		t.Summary = summary
+		s.setToast(w, t)
+	}
+	redirect(w, r, s.entryURL(ps.EntryID))
 }
 
 // finishSummary is what the done toast adds to the title: who it was

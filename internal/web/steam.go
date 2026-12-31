@@ -147,17 +147,15 @@ func (s *server) fromSteam(r *http.Request, f url.Values, d *passData, latest fu
 	return nil
 }
 
-// stillFromSteam says again, on a sheet sent back, what in it is as Steam
-// had it.
-func (s *server) stillFromSteam(r *http.Request, d *passData) error {
+// stillFromSteam says again, on a sheet sent back with that start, for a
+// playthrough done or not, what in it is as Steam had it.
+func (s *server) stillFromSteam(r *http.Request, d *passData, sent fuzzy.Date, done bool) error {
 	started, all, err := s.steamInfers(r, r.PostForm.Get("steam"), d)
 	if err != nil {
 		return err
 	}
-	if sent, err := formDate(r.PostForm, "started"); err == nil && started != "" {
-		d.Inferred = sent == started
-	}
-	if r.PostForm.Get("completion") == "100%" && r.PostForm.Get("status") == "done" {
+	d.Inferred = started != "" && sent == started
+	if done && r.PostForm.Get("completion") == "100%" {
 		d.AllUnlocked = all
 	}
 	return nil
