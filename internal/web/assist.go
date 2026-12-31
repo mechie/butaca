@@ -233,10 +233,19 @@ func (t *toolset) id(s, what string) (int64, error) {
 // What else it spends (an import's titles) is spent with the write, or
 // not at all.
 func (t *toolset) record(ctx context.Context, tool string, fn func(ctx context.Context) (string, error), also ...spend) (string, error) {
+	return t.recordAs(ctx, func(ctx context.Context) (string, string, error) {
+		subject, err := fn(ctx)
+		return tool, subject, err
+	}, also...)
+}
+
+// recordAs is record for a write that says itself which tool tells what it
+// did (store.RecordAs).
+func (t *toolset) recordAs(ctx context.Context, fn func(ctx context.Context) (tool, subject string, err error), also ...spend) (string, error) {
 	if err := t.a.budgets.takeAll(t.g.ID, append([]spend{{writesLimit, 1}}, also...)...); err != nil {
 		return "", err
 	}
-	id, err := t.st().Record(ctx, t.g.UserID, t.g.ID, tool, fn)
+	id, err := t.st().RecordAs(ctx, t.g.UserID, t.g.ID, fn)
 	if err != nil {
 		return "", t.explain(err)
 	}
@@ -279,7 +288,8 @@ func (t *toolset) told(ctx context.Context, id int64) (string, error) {
 	for _, e := range entries {
 		fmt.Fprintf(&b, "%s (entry %s):\n", e.Title, t.a.s.IDs.Encode(e.EntryID))
 		for _, c := range slices.Backward(e.Changes) {
-			if !c.Shown() {
+			// What a work the user had gets from its provider isn't undone.
+			if !c.Shown() || c.Table == "works" && !e.Added {
 				continue
 			}
 			h := describeChange(t.p, c)

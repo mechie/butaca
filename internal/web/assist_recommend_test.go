@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
@@ -184,26 +185,126 @@ func TestAssistantAddWorkMeanwhile(t *testing.T) {
 	rig := newAssistantRig(t)
 	ctx := t.Context()
 	rig.person(t, "Sam")
+	count := func(from string) (n int) {
+		t.Helper()
+		if err := rig.d.QueryRow(`SELECT count(*) FROM ` + from).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
 	var entry int64
 	rig.a.s.Sources = []provider.Source{racedSource{&fakeSource{}, func() {
 		w, err := (&fakeSource{}).Fetch(ctx, "show", "201")
 		if err != nil {
 			t.Fatal(err)
 		}
+		w.Seasons = nil // which the assistant's call then fills in
 		added, err := rig.st.AddFromCatalog(ctx, rig.u.ID, store.CatalogFrom("show", "tmdb", w), false)
 		if err != nil {
 			t.Fatal(err)
 		}
 		entry = added.EntryID
 	}}}
+	// Refused, it keeps nothing, the seasons it brings included.
+	if out, err := rig.call("add_work", `{"source":"tmdb","type":"show","id":"201","recommended_by":["Sam"],"recommendation_note":"`+strings.Repeat("a", store.MaxNotes+1)+`"}`); err == nil {
+		t.Fatalf("a note too long went through:\n%s", out)
+	}
+	if n, actions := count(`works WHERE parent_id IS NOT NULL`), count(`agent_actions`); n != 0 || actions != 0 {
+		t.Errorf("refused, but kept %d seasons and %d actions", n, actions)
+	}
+	if err := rig.st.TrashEntry(ctx, rig.u.ID, entry); err != nil {
+		t.Fatal(err)
+	}
+	// One write, for all of it: the last one left this minute, after the
+	// one refused.
+	if err := rig.a.budgets.take(rig.grant, writesLimit, writesLimit.perMinute-2); err != nil {
+		t.Fatal(err)
+	}
 	out := rig.ok("add_work", `{"source":"tmdb","type":"show","id":"201","recommended_by":["Sam"]}`,
 		"Already in the library", "Put in the backlog", "Recommended by Sam")
 	if got := rig.recommended(t, entry); !slices.Equal(got, []string{"Sam"}) || strings.Count(out, "Action ") != 1 {
 		t.Errorf("recommended by %q:\n%s", got, out)
 	}
-	rig.ok("undo_action", `{"action_id":"`+actionID(out)+`"}`, "Undone")
+	if n, actions := count(`works WHERE parent_id IS NOT NULL`), count(`agent_actions`); n == 0 || actions != 1 {
+		t.Errorf("%d seasons and %d actions, want some and 1", n, actions)
+	}
+	action, _ := rig.a.s.IDs.Decode(actionID(out))
+	if err := rig.st.UndoAction(ctx, rig.u.ID, action, store.UndoneByUser); err != nil {
+		t.Errorf("undoing it: %v", err)
+	}
 	if e, err := rig.st.Entry(ctx, rig.u.ID, entry); err != nil || e.InBacklog || len(rig.recommended(t, entry)) != 0 {
 		t.Errorf("after the undo: %+v, %v", e, err)
+	}
+}
+
+// What a call finds done already isn't told as its own: neither the
+// seasons the work brings, nor what the user changes while it runs.
+func TestAssistantTellsOnlyWhatItDid(t *testing.T) {
+	t.Parallel()
+	const call = `{"source":"tmdb","type":"show","id":"201"`
+	for _, c := range []struct {
+		name      string
+		here      bool // added before the call and put on the backlog during it; else added while it looks the work up
+		backlog   bool // added on the backlog
+		noted     bool // Sam's recommendation is there
+		by        string
+		tool      string // what it records
+		says, not []string
+	}{
+		{"nothing new", false, true, true, `,"recommended_by":["Sam"]`, "", []string{"Already recommended by Sam:", "Nothing changed"}, []string{"Noted", "Added"}},
+		{"nothing asked but the work", false, true, false, ``, "", []string{"Nothing changed"}, []string{"Added"}},
+		{"only Sam new", false, true, false, `,"recommended_by":["Sam"]`, "add_recommender", []string{"Noted who recommended Paper Moons", "Recommended by Sam"}, []string{"Added", "Season"}},
+		{"put on the backlog by the user just before", true, false, false, `,"recommended_by":["Sam"]`, "add_recommender", []string{"Noted who recommended Paper Moons"}, []string{"Added"}},
+		{"only the backlog new", false, false, false, ``, "add_work", []string{"Added Paper Moons", "Put in the backlog"}, []string{"Season", "Nothing changed"}},
+		{"the backlog and Sam new", false, false, false, `,"recommended_by":["Sam"]`, "add_work", []string{"Added Paper Moons", "Put in the backlog", "Recommended by Sam"}, []string{"Season"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			rig := newAssistantRig(t)
+			ctx := t.Context()
+			rig.person(t, "Sam")
+			add := func() {
+				w, err := (&fakeSource{}).Fetch(ctx, "show", "201")
+				if err != nil {
+					t.Fatal(err)
+				}
+				w.Seasons = nil // which the assistant's call then fills in
+				added, err := rig.st.AddFromCatalog(ctx, rig.u.ID, store.CatalogFrom("show", "tmdb", w), c.backlog)
+				if err == nil && c.noted {
+					err = rig.st.AddRecommendation(ctx, rig.u.ID, added.EntryID, "Sam", "", "", "")
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				if c.here {
+					// The write's budget is taken after the entry is read.
+					taken := 0
+					rig.a.budgets.now = func() time.Time {
+						if taken++; taken == 2 {
+							if err := rig.st.SetBacklog(ctx, rig.u.ID, added.EntryID, true); err != nil {
+								t.Error(err)
+							}
+						}
+						return testNow()
+					}
+				}
+			}
+			if c.here {
+				add()
+			} else {
+				rig.a.s.Sources = []provider.Source{racedSource{&fakeSource{}, add}}
+			}
+			out := rig.ok("add_work", call+c.by+`}`, append(c.says, "Already in the library")...)
+			for _, n := range c.not {
+				if strings.Contains(out, n) {
+					t.Errorf("says %q:\n%s", n, out)
+				}
+			}
+			actions, _, err := rig.st.Actions(ctx, rig.u.ID, rig.grant, store.Window{})
+			if err != nil || len(actions) > 1 || (len(actions) == 1) != (c.tool != "") || len(actions) == 1 && actions[0].Tool != c.tool {
+				t.Errorf("recorded %+v (%v), want %q", actions, err, c.tool)
+			}
+		})
 	}
 }
 
@@ -250,7 +351,7 @@ func TestCalled(t *testing.T) {
 	p := func(id int64, name string, aliases ...string) store.PersonSummary {
 		return store.PersonSummary{Person: store.Person{ID: id, Name: name, Aliases: aliases}}
 	}
-	all := []store.PersonSummary{p(1, "Alex", "Café crew"), p(2, "José", "Pep"), p(3, "Josè"), p(4, "Martí", "Màrti"), p(5, "Sam", "Café crew"), p(6, "sam", "Sammy"), p(7, "Zoë"), p(8, "Zoe Hart", "zoë")}
+	all := []store.PersonSummary{p(1, "Alex", "Café crew"), p(2, "José", "Pep"), p(3, "Josè"), p(4, "Martí", "Màrti"), p(5, "Sam", "Café crew"), p(6, "sam", "Sammy"), p(7, "Zoë"), p(8, "Zoe Hart", "zoë"), p(9, "Jean-Luc")}
 	for _, c := range []struct {
 		name    string
 		ids     []int64
@@ -267,6 +368,8 @@ func TestCalled(t *testing.T) {
 		{"marti", []int64{4}, nil}, // two ways to write one person
 		{"jose", nil, []string{"José", "Josè"}},
 		{"Zoe Har", nil, nil},
+		{"jean luc", []int64{9}, nil}, // a hyphen is a space
+		{"jeanluc", nil, nil},
 		{"?", nil, nil},
 		{"", nil, nil},
 	} {

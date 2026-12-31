@@ -138,19 +138,26 @@ func (t *toolset) addWork(ctx context.Context, raw json.RawMessage) (string, err
 		}
 	}
 	var added store.Added
-	out, err := t.record(ctx, "add_work", func(ctx context.Context) (string, error) {
+	var title string // the entry's
+	out, err := t.recordAs(ctx, func(ctx context.Context) (string, string, error) {
 		var err error
 		added, err = s.store.AddFromCatalog(ctx, u, store.CatalogFrom(typ, src.ID(), work), backlog)
-		if err != nil || added.Existed {
-			return work.Title, err
+		if err != nil {
+			return "", "", err
 		}
-		return work.Title, t.recommend(ctx, added.EntryID, &rec)
+		if !added.Existed {
+			return "add_work", work.Title, t.recommend(ctx, added.EntryID, &rec)
+		}
+		// Added meanwhile, by someone else's tap, or as another season.
+		tool, shown, err := t.keep(ctx, added.EntryID, backlog, &rec)
+		title = shown
+		return tool, shown, err
 	})
 	if err != nil {
 		return "", err
 	}
-	if added.Existed { // meanwhile, by someone else's tap, or as another season
-		return t.already(ctx, added.EntryID, backlog, rec)
+	if added.Existed {
+		return t.inLibrary(added.EntryID, title) + "\n" + rec.skipped() + out, nil
 	}
 	if added.Created && s.Refresh != nil {
 		// Added: queued even if the call has ended meanwhile.
@@ -175,27 +182,45 @@ func (t *toolset) already(ctx context.Context, entryID int64, backlog bool, rec 
 	if err != nil {
 		return "", err
 	}
-	note := fmt.Sprintf("Already in the library as entry %s (%s).", t.a.s.IDs.Encode(e.ID), e.Work.Shown())
-	backlog = backlog && !e.InBacklog
-	if !backlog && len(rec.by) == 0 {
-		return note, nil
+	if (!backlog || e.InBacklog) && len(rec.by) == 0 {
+		return t.inLibrary(e.ID, e.Work.Shown()), nil
 	}
-	tool := "add_work"
-	if !backlog {
-		tool = "add_recommender" // nothing is added but them
-	}
-	out, err := t.record(ctx, tool, func(ctx context.Context) (string, error) {
-		if backlog {
-			if err := t.st().SetBacklog(ctx, t.g.UserID, e.ID, true); err != nil {
-				return "", err
-			}
-		}
-		return e.Work.Shown(), t.recommend(ctx, e.ID, &rec)
+	out, err := t.recordAs(ctx, func(ctx context.Context) (string, string, error) {
+		return t.keep(ctx, e.ID, backlog, &rec)
 	})
 	if err != nil {
 		return "", err
 	}
-	return note + "\n" + rec.skipped() + out, nil
+	return t.inLibrary(e.ID, e.Work.Shown()) + "\n" + rec.skipped() + out, nil
+}
+
+// inLibrary says the library has a work already, as an entry.
+func (t *toolset) inLibrary(entryID int64, title string) string {
+	return fmt.Sprintf("Already in the library as entry %s (%s).", t.a.s.IDs.Encode(entryID), title)
+}
+
+// keep writes what adding a work the library has changes in its entry:
+// it goes on the backlog, if asked, and who recommended it is noted. The
+// tool is the one that tells what that did: add_recommender when nothing
+// but them is new, none when nothing is.
+func (t *toolset) keep(ctx context.Context, entryID int64, backlog bool, rec *recommendation) (tool, subject string, err error) {
+	e, err := t.st().Entry(ctx, t.g.UserID, entryID) // as it is in the write
+	if err != nil {
+		return "", "", err
+	}
+	if err := t.recommend(ctx, e.ID, rec); err != nil {
+		return "", "", err
+	}
+	if len(rec.already) < len(rec.by) {
+		tool = "add_recommender"
+	}
+	if backlog && !e.InBacklog {
+		if err := t.st().SetBacklog(ctx, t.g.UserID, e.ID, true); err != nil {
+			return "", "", err
+		}
+		tool = "add_work"
+	}
+	return tool, e.Work.Shown(), nil
 }
 
 // recommendation is who a call says recommended an entry, and what they

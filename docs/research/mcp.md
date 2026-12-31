@@ -209,7 +209,8 @@ finds it by id, or by title (and season number), and refuses an
 ambiguous title, listing the candidates with the ids to retry with;
 passes and actions are named by id. Companions and recommenders must be
 people already in the library, by alias (which may be a group's) or
-name, whatever their accents and punctuation; a name nobody has is
+name, as `titles.Plain` folds them: accents don't count, and a hyphen is
+a space ("jean luc" is "Jean-Luc", "jeanluc" isn't). A name nobody has is
 refused with those there are, and one several could have with those. Each answers with what
 it changed, in words, as an entry's history tells it, and the action's
 id. Dates default to today in UTC (the server knows no time zone), but a
@@ -232,7 +233,8 @@ transaction, which every store method called with its context joins and
 which first checks the connection is still live, so a revoke stops a
 write that hasn't committed; it ends by inserting an `agent_actions` row: user, grant, tool, what it
 acted on, and the first and last `change_log` IDs the transaction wrote.
-A call that changed nothing leaves no row. Provider fetches happen before
+A call that changed nothing leaves no row, nor one that only filled in
+the catalog (`store.RecordAs`). Provider fetches happen before
 the transaction, never inside it. Entry history marks the changes inside
 an action's range with the connection's name. A write connection's row
 in Settings → Assistant connections links its activity: its actions,

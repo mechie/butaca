@@ -46,6 +46,18 @@ var ErrGrantEnded = errors.New("the connection was revoked or has expired")
 // everything back.
 func (s *Store) Record(ctx context.Context, userID, grantID int64, tool string,
 	fn func(ctx context.Context) (subject string, err error)) (int64, error) {
+	return s.RecordAs(ctx, userID, grantID, func(ctx context.Context) (string, string, error) {
+		subject, err := fn(ctx)
+		return tool, subject, err
+	})
+}
+
+// RecordAs is Record for a call that knows only in the write which tool
+// tells what it did: adding a work the user has by then may only note who
+// recommended it. With no tool, what it changed is only the catalog's (a
+// show's new season): kept, but no action of the user's to undo.
+func (s *Store) RecordAs(ctx context.Context, userID, grantID int64,
+	fn func(ctx context.Context) (tool, subject string, err error)) (int64, error) {
 	var id int64
 	err := withTx(ctx, s.DB, func(ctx context.Context, tx *sql.Tx) error {
 		// Checked in the write: a revoke before it commits stops it.
@@ -56,7 +68,7 @@ func (s *Store) Record(ctx context.Context, userID, grantID int64, tool string,
 		if err != nil {
 			return err
 		}
-		subject, err := fn(ctx)
+		tool, subject, err := fn(ctx)
 		if err != nil {
 			return err
 		}
@@ -66,7 +78,7 @@ func (s *Store) Record(ctx context.Context, userID, grantID int64, tool string,
 			FROM change_log WHERE id > ?`, userID, before).Scan(&first, &last, &count); err != nil {
 			return err
 		}
-		if !first.Valid {
+		if !first.Valid || tool == "" {
 			return nil
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO agent_actions (user_id, grant_id, tool, subject, count, first_change, last_change, at)
