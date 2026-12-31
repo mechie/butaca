@@ -11,53 +11,33 @@ import (
 	"golang.org/x/net/idna"
 )
 
-var (
-	bracketedURL = regexp.MustCompile(bracketed(inBrackets + `://`))
-	bareURL      = regexp.MustCompile(`()[\w+.-]*://\S*`)
-)
-
-// inBrackets is a pattern for text with no bracket in it.
-const inBrackets = `[^()\[\]{}<>]*`
-
-// bracketed is a pattern for text in brackets, them included, that starts
-// with the pattern start.
-func bracketed(start string) string {
-	return `\s*[(\[{<]` + start + inBrackets + `[)\]}>]`
-}
+// anyURL matches a URL of any scheme. Its group is cut's.
+var anyURL = regexp.MustCompile(`()[\w+.-]*://\S*`)
 
 // feedAddress matches the feed's address at host h in a title, with or
-// without a scheme, and the rest of its word or brackets. The host alone
-// can be the show's name, so it needs a path, a query, a fragment or a
-// login. For an address not alone in its brackets, an empty group marks
-// where the host starts.
+// without a scheme, and the rest of its word. The host alone can be the
+// show's name, so it needs a path, a query, a fragment or a login. Its
+// groups are cut's.
 func feedAddress(h string) *regexp.Regexp {
 	host := regexp.QuoteMeta(h)
 	// address is the host and what follows it, which in a query or fragment
 	// goes up to a letter or digit, or it's punctuation: "Who Owns
-	// Example.com?". Bare, that can have brackets too, opened and closed
-	// again in it, as in "?[]=1". Others are the title's, as in "(Who Owns
-	// Example.com?)A Story".
-	address := func(brackets string) string {
-		return host + `\.?(?::\d*)?(?:/|[?#][!#-'*-/:;=?@\\^_|~\x60]*(?:[\pL\pN_]` + brackets + `))`
-	}
+	// Example.com?". Brackets can be either's (cut).
+	address := host + `\.?(?::\d*)?(?:/|[?#]([!#-/:;=?@\\^_|~\x60\[\]{}<>]*)[\pL\pN_])`
 	// A login has a character that ends an email address, as the ":" of a
 	// password; ScrubEmail takes out the others, but for those at a host
 	// with no dot. A word set right against a login goes with it, as
 	// nothing tells it from a user name.
-	not := `[@:,;'"]`
-	login, bareLogin := not+`[^\s()\[\]{}<>]*@`, `\S*(?:`+not+`|[)\]}>])\S*@`
+	login := `\S*[@:,;'")\]}>]\S*@`
 	if !strings.Contains(h, ".") {
-		login, bareLogin = `[^\s()\[\]{}<>]@`, `\S+@`
+		login = `\S+@`
 	}
-	// What's before it in the word or brackets doesn't end in a letter or
-	// digit, or it's another host, but for the letters of scripts with no
-	// capitals, as some are written without spaces. \b knows only A to Z.
+	// What's before it in the word doesn't end in a letter or digit, or it's
+	// another host, but for the letters of scripts with no capitals, as some
+	// are written without spaces. \b knows only A to Z.
 	// A "-" or "." does go, though "not-example.com" is another host too: a
 	// title can end in one, and what follows can be a token.
-	bare := address(`|[(\[{<]\S*(?:[\pL\pN_]\S*[)\]}>]|[)\]}>]\S*[\pL\pN_])`)
-	return regexp.MustCompile(`(?i)` +
-		bracketed(`(?:(?:`+inBrackets+`[^\p{Lu}\p{Ll}\pN()\[\]{}<>])?`+address("")+`|`+inBrackets+login+`(?:www\.)?`+host+`)`) +
-		`|(?:^|\s)(?:(?:\S*[^\p{Lu}\p{Ll}\pN\s])?()` + bare + `|` + bareLogin + `()(?:www\.)?` + host + `)\S*`)
+	return regexp.MustCompile(`(?i)(?:^|\s)(?:` + login + `()(?:www\.)?` + host + `|(?:\S*[^\p{Lu}\p{Ll}\pN\s])?()` + address + `)\S*`)
 }
 
 // ScrubTitle takes out of a title bound for a provider the email addresses
@@ -81,20 +61,23 @@ func HoldsURL(title, feedURL string) bool { return lessURLs(title, feedURL) != t
 
 // lessURLs takes the URLs and the feed's address out of a title.
 func lessURLs(title, feedURL string) string {
-	out := cutBare(bracketedURL.ReplaceAllString(title, ""), bareURL)
+	out := cut(title, anyURL)
 	for _, h := range slices.Compact(FeedHosts(feedURL)) {
 		// Most titles don't name it, and feedAddress is slow to compile.
 		if regexp.MustCompile(`(?i)` + regexp.QuoteMeta(h)).MatchString(out) {
-			out = cutBare(out, feedAddress(h))
+			out = cut(out, feedAddress(h))
 		}
 	}
 	return out
 }
 
-// cutBare takes re's matches out of s. One with an empty group can still be
-// inside brackets that have others in them, as an address can: those around
-// the group go too.
-func cutBare(s string, re *regexp.Regexp) string {
+// cut takes re's matches out of s, with the brackets around them if they're
+// in some, and what's right after those when it can still be the address's.
+// re's first group, or its second, is where the address starts. The third is
+// the marks its query starts with: a bracket there whose other half is outside
+// the address is the title's, as in "(Who Owns Example.com?)A Story", and then
+// it's all the title's.
+func cut(s string, re *regexp.Regexp) string {
 	matches := re.FindAllStringSubmatchIndex(s, -1)
 	if matches == nil {
 		return s
@@ -103,10 +86,19 @@ func cutBare(s string, re *regexp.Regexp) string {
 	var out strings.Builder
 	end := 0 // of what was cut last
 	for _, m := range matches {
-		from, to := m[0], m[1]
-		if at := slices.Max(m[2:]); at >= 0 {
-			if i := slices.IndexFunc(pairs, func(p [2]int) bool { return p[0] < at && at < p[1] }); i >= 0 {
-				from, to = min(from, pairs[i][0]), max(to, pairs[i][1])
+		from, to, at := m[0], m[1], m[2]
+		if at < 0 {
+			at = m[4]
+			if slices.ContainsFunc(pairs, func(p [2]int) bool {
+				return p[0] < at && m[6] < p[1] && p[1] <= m[7] || m[6] <= p[0] && p[0] < m[7] && m[1] < p[1]
+			}) {
+				continue
+			}
+		}
+		if i := slices.IndexFunc(pairs, func(p [2]int) bool { return p[0] < at && at < p[1] }); i >= 0 {
+			from = min(from, pairs[i][0])
+			if closed := pairs[i][1]; closed > to || !strings.ContainsFunc(s[closed:to], isWord) {
+				to = closed
 			}
 		}
 		if from > end {
@@ -116,6 +108,8 @@ func cutBare(s string, re *regexp.Regexp) string {
 	}
 	return out.String() + s[end:]
 }
+
+func isWord(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }
 
 // bracketPairs are where each pair of brackets starts and ends in s, the
 // inner ones first. One that was never closed is left out ("I <3 this").
