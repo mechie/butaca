@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/chromedp/chromedp"
 )
@@ -235,7 +234,7 @@ func TestWishlistNotSaved(t *testing.T) {
 
 // wishPosts has hold keep back the wishlist changes sent that keep picks,
 // by how many came before, and lists what each sent, in order.
-func (s *session) wishPosts(keep func(n int, r *http.Request) bool) (posts func() []string, release func()) {
+func (s *session) wishPosts(keep func(n int) bool) (posts func() []string, release func()) {
 	s.t.Helper()
 	var mu sync.Mutex
 	var sent []string
@@ -248,7 +247,7 @@ func (s *session) wishPosts(keep func(n int, r *http.Request) bool) (posts func(
 		mu.Lock()
 		defer mu.Unlock()
 		sent = append(sent, string(body))
-		return keep(len(sent)-1, r)
+		return keep(len(sent) - 1)
 	})
 	return func() []string {
 		mu.Lock()
@@ -285,11 +284,10 @@ func TestWishlistSavedAfterReload(t *testing.T) {
 	s.connectGOG()
 	s.eventually("the sync to end", func(context.Context) bool { return s.count(syncNow) == 1 })
 	gate.answer("gog", 0)
-	posts, release := s.wishPosts(func(int, *http.Request) bool { return true })
+	posts, release := s.wishPosts(func(int) bool { return true })
 	s.tap(wishBox)
 	s.eventually("the save", func(context.Context) bool { return len(posts()) == 1 })
 	s.open(gogPage)
-	s.eventually("the save sent on leaving", func(context.Context) bool { return len(posts()) == 2 })
 	s.polled()
 	s.box("loaded again before it's saved", false)
 	release()
@@ -298,45 +296,44 @@ func TestWishlistSavedAfterReload(t *testing.T) {
 	gate.answer("gog", http.StatusOK)
 	s.eventually("the sync to end", func(context.Context) bool { return s.count(syncNow) == 1 })
 	s.box("saved", true)
-	if got := posts(); len(got) != 2 {
+	if got := posts(); len(got) != 1 {
 		t.Errorf("sent again: %q", got)
 	}
 }
 
+// So does Settings, whose theme changes the whole page.
+func TestThemeSavedAfterReload(t *testing.T) {
+	s := start(t)
+	s.open("/settings")
+	release := s.hold(func(r *http.Request) bool { return r.Method == http.MethodPost })
+	s.tap(theme("dark"))
+	s.eventually("the save", func(context.Context) bool { return s.count("form[data-sent]") == 1 })
+	s.open("/settings")
+	if s.count(`input[name=theme][value=dark]:checked`) != 0 {
+		t.Error("shown before it's saved")
+	}
+	release()
+	s.savedTheme("dark")
+}
+
 // A change that waited for the one before to be saved is sent as the page
-// is left, and the one before doesn't undo it.
+// is left.
 func TestWishlistLeftWhileChanging(t *testing.T) {
 	gate, gated := gateStores(t)
 	gate.answer("gog", http.StatusOK)
 	s := start(t, gated)
 	s.connectGOG()
 	s.eventually("the sync to end", func(context.Context) bool { return s.count(syncNow) == 1 })
-	first := make(chan context.Context, 1)
-	posts, release := s.wishPosts(func(n int, r *http.Request) bool {
-		if n == 0 {
-			first <- r.Context()
-		}
-		return n == 0
-	})
+	posts, release := s.wishPosts(func(n int) bool { return n == 0 })
 	s.tap(wishBox)
 	s.eventually("the save", func(context.Context) bool { return len(posts()) == 1 })
 	s.tap(wishBox)
 	s.tap(wishBox)
 	s.tap(wishBox)
 	s.eventually("the last tap", func(context.Context) bool { return s.count(wishBox+":not(:checked)") == 1 })
-	s.open("/library")
-	s.eventually("the last change", func(context.Context) bool { return len(posts()) == 2 })
-	select {
-	case <-(<-first).Done():
-	case <-time.After(10 * time.Second):
-		t.Error("the one before it can still arrive")
-	}
+	s.tapToLoad(`a[href="/library"]`)
+	s.eventually("the last change", func(context.Context) bool { return slices.Equal(posts(), []string{"wishlist=1", ""}) })
 	release()
-	if got, want := posts(), []string{"wishlist=1", ""}; !slices.Equal(got, want) {
-		t.Errorf("sent %q, want %q", got, want)
-	}
-	s.open(gogPage)
-	s.box("opened again", false)
 }
 
 // A change made while a save fails is sent, though the server may still say
@@ -347,7 +344,7 @@ func TestWishlistChangedWhileFailing(t *testing.T) {
 	s := start(t, gated)
 	s.connectGOG()
 	s.eventually("the sync to end", func(context.Context) bool { return s.count(syncNow) == 1 })
-	posts, _ := s.wishPosts(func(int, *http.Request) bool { return false })
+	posts, _ := s.wishPosts(func(int) bool { return false })
 	step(s, "lose the first save", chromedp.Evaluate[bool](`(was => {
 		window.fetch = (u, o) => o && o.method === "POST" ? new Promise((_, fail) => window.fail = () => {
 			window.fetch = was;

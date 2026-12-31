@@ -74,6 +74,9 @@ const fresh = (url) => new Request(url, { cache: "reload" });
 let refreshed = Promise.resolve();
 
 self.addEventListener("install", (e) => {
+  // What a form sends goes straight to the app: by way of here, one sent as
+  // its page is left is often lost.
+  if (e.addRoutes) e.addRoutes({ condition: { requestMethod: "POST" }, source: "network" });
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map(fresh))).then(() => self.skipWaiting()));
 });
 

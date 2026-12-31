@@ -336,25 +336,33 @@
   });
   poll();
   // A setting still being saved as its page was left may get there after
-  // this one was drawn: it's read again for a while.
+  // this one was drawn: it's read again for a while, and one with no
+  // regions of its own is loaded again once it's in.
   var arriving = 0;
   try {
     arriving = Number(sessionStorage.getItem("left")) + 30000;
   } catch (e) {}
-  if (Date.now() < arriving) each(document.querySelectorAll('form[data-autosave]:not([data-autosave=""])'), function (f) {
-    poll(f.dataset.autosave.split(" "));
+  var arrive = function (f) {
+    var drawn = savedOf(f);
+    setTimeout(function () {
+      asKept(f).then(function () {
+        var now = filled(f);
+        if (f.dataset.sent || now !== drawn && now !== f.saved) return; // changed since
+        if (f.saved !== drawn) location.reload();
+        else if (Date.now() < arriving) arrive(f);
+      });
+    }, 1000);
+  };
+  if (Date.now() < arriving) each(document.querySelectorAll("form[method=post][data-autosave]"), function (f) {
+    if (f.dataset.autosave) poll(f.dataset.autosave.split(" "));
+    else arrive(f);
   });
-  // Leaving gives up a save under way: what the setting is by now goes in
-  // a request that outlives the page, and that no older one can follow (a
-  // browser doesn't take back one sent with keepalive).
+  // A save goes on after its page is left (post); a change that waited for
+  // it goes then.
   window.addEventListener("pagehide", function () {
-    each(document.querySelectorAll("form[data-autosave][data-sent]"), function (f) {
-      var values = f.again && f.checkValidity() ? filled(f) : f.sending;
-      if (typeof values !== "string") return; // a search's, or saved
-      f.sent.abort();
-      fetch(f.getAttribute("action"), {
-        keepalive: true, method: "POST", body: new URLSearchParams(values), credentials: "same-origin", headers: { "Butaca-Go": "1" },
-      }).catch(function () {});
+    each(document.querySelectorAll("form[method=post][data-autosave][data-sent]"), function (f) {
+      if (f.again && f.checkValidity()) send(f, new FormData(f)).catch(function () {});
+      else if (typeof f.sending !== "string") return; // saved
       try {
         sessionStorage.setItem("changed", String(Date.now()));
         sessionStorage.setItem("left", String(Date.now()));
@@ -739,8 +747,8 @@
   // field to fix, something gone) is a page, shown in place, but for a
   // server's error, which says why if it can, or an answer that isn't a
   // page: the form stays, as it holds the only copy of what was typed.
-  // Settings (data-autosave), once saved, redraw only their regions, if
-  // they name them.
+  // Settings (data-autosave) are sent even if the page is left meanwhile,
+  // and once saved redraw only their regions, if they name them.
   function post(form, button) {
     var auto = form.dataset.autosave;
     var task = form.dataset.task !== undefined && !form.closest(".sheet");
@@ -773,10 +781,7 @@
       unsent(form, false);
       poll(auto.split(" "));
     };
-    form.sent = new AbortController();
-    fetch(form.getAttribute("action"), {
-      method: "POST", body: form.enctype === "multipart/form-data" ? data : new URLSearchParams(data), credentials: "same-origin", headers: { "Butaca-Go": "1" }, signal: form.sent.signal,
-    }).then(function (r) {
+    send(form, data).then(function (r) {
       try {
         sessionStorage.setItem("changed", String(Date.now()));
       } catch (e) {}
@@ -820,6 +825,12 @@
         if (!asked && auto) poll(auto.split(" ")); // until it answers
         return failed(err, document.body.dataset.offlineSetting);
       });
+    });
+  }
+
+  function send(form, data) {
+    return fetch(form.getAttribute("action"), {
+      keepalive: form.dataset.autosave !== undefined, method: "POST", body: form.enctype === "multipart/form-data" ? data : new URLSearchParams(data), credentials: "same-origin", headers: { "Butaca-Go": "1" },
     });
   }
 
