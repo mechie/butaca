@@ -35,7 +35,7 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 	case len(rows) == 0:
 		return "", errors.New("no such entry; try search_library")
 	case len(rows) > 1:
-		return l.ambiguousEntries(rows), nil
+		return l.ambiguousEntries(rows, exact), nil
 	}
 	e := rows[0]
 	var b strings.Builder
@@ -92,8 +92,11 @@ func (l *Library) findEntry(ctx context.Context, rawID json.RawMessage, title st
 	return nil, false, errors.New("give id or title")
 }
 
-func (l *Library) ambiguousEntries(rows []entryRow) string {
+func (l *Library) ambiguousEntries(rows []entryRow, exact bool) string {
 	var b strings.Builder
+	if !exact {
+		b.WriteString("No entry is titled exactly that; the closest:\n")
+	}
 	b.WriteString("Several entries match; call entry again with an id.\n")
 	out := make([][]string, 0, len(rows))
 	for _, r := range rows[:min(len(rows), 20)] {

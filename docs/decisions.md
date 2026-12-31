@@ -1046,7 +1046,8 @@ either apostrophe (`titles.Search`).
   original, not some in each.
 - **What's typed without a space stays together**: "x-men" isn't an "x"
   and a "men". Punctuation folds away as in matching; a search of nothing
-  else ("?") looks for it as typed.
+  else ("?") looks for it as typed. Marks on letters that aren't Latin
+  count, as in matching: they can tell two words apart.
 - **The assistants' `entry` and `person` want the words together, in
   order** (`titles.NewPhrase`): they answer with the one match they find,
   and "The Thing" would have been "Something in the Water". The same title

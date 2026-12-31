@@ -71,7 +71,7 @@ type Search struct {
 }
 
 // NewSearch reads a search as typed. Its words are what stands between
-// spaces, each folded as Plain folds a title, but for a space at an end
+// spaces, each folded as a title is (plainTyped), but for a space at an end
 // where it has punctuation: "C++" ends a word there, as it does in a title.
 func NewSearch(q string) Search { return search(q, strings.Fields(q)) }
 
@@ -124,7 +124,7 @@ func Caseless(s string) string {
 }
 
 // Same reports, for each title, whether it's q but for case, accents and
-// punctuation (Plain). Nothing is the same as only punctuation.
+// punctuation (plainTyped). Nothing is the same as only punctuation.
 func Same(q string) func(title string) bool {
 	q = plainTyped(q)
 	return func(title string) bool { return q != "" && plainTyped(title) == q }
@@ -143,6 +143,7 @@ func typed(s string) string {
 	}, s))
 }
 
+// plainTyped is Plain, from typed.
 func plainTyped(s string) string { return strings.Join(strings.Fields(fold(typed(s), false)), " ") }
 
 // Names folds a list of people's names ("Ana Ruiz, Kim and Lee Ortega")

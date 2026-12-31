@@ -209,7 +209,7 @@ func (l *Library) Tools() []mcp.Tool {
 				"Returns one line per entry: entry id, title, type, release year, status, score, the years it was consumed in, whether it's in the backlog, and minutes (a film's runtime; a show's aired episodes in all; empty when unknown), and the stores a game is owned on. " +
 				"year means consumed in that year (started, finished, in progress, or logged activity). status none = never started.",
 			InputSchema: mcp.Schema(map[string]any{
-				"title":       map[string]any{"type": "string", "description": "Words from any one of its titles (as shown, original, or in another language), in any order; case and accents don't matter."},
+				"title":       map[string]any{"type": "string", "description": "Words from any one of its titles (as shown, original, or in another language), in any order; case and the accents on Latin letters don't matter."},
 				"type":        typeProp,
 				"status":      map[string]any{"type": "string", "enum": statuses, "description": "Latest status; none = no passes."},
 				"year":        map[string]any{"type": "integer", "description": "Consumed in this year."},
@@ -231,7 +231,7 @@ func (l *Library) Tools() []mcp.Tool {
 				"Give id (from another tool) or title; an ambiguous title lists the matches.",
 			InputSchema: mcp.Schema(map[string]any{
 				"id":    map[string]any{"type": "string", "description": "Entry id, as another tool showed it."},
-				"title": map[string]any{"type": "string", "description": "Exact title, or part of it; case and accents don't matter."},
+				"title": map[string]any{"type": "string", "description": "Exact title, or part of it; case and the accents on Latin letters don't matter."},
 			}),
 			Call: l.entry,
 		},
@@ -252,7 +252,7 @@ func (l *Library) Tools() []mcp.Tool {
 			Name:  "person",
 			Title: "A person's recommendations and shared passes",
 			Description: "What a person recommended (with the user's scores and their average) and what the user watched, read or played with them (and in which years). " +
-				"name matches a person's name or alias, or part of one; case and accents don't matter; an alias can name a group. Unknown names list the people known.",
+				"name matches a person's name or alias, or part of one; case and the accents on Latin letters don't matter; an alias can name a group. Unknown names list the people known.",
 			InputSchema: mcp.Schema(map[string]any{
 				"name": map[string]any{"type": "string"},
 				"type": typeProp,

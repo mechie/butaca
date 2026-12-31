@@ -202,7 +202,7 @@ func TestEntry(t *testing.T) {
 	}
 
 	got = call(t, l, "entry", `{"title":"lantern"}`, false)
-	wantLines(t, got, "Several entries match; call entry again with an id.", "4\tHollow Lanterns\tgame\t2020", "19\tLanterns at Sea\tbook\t")
+	wantLines(t, got, "No entry is titled exactly that; the closest:", "Several entries match; call entry again with an id.", "4\tHollow Lanterns\tgame\t2020", "19\tLanterns at Sea\tbook\t")
 
 	call(t, l, "entry", `{}`, true)
 	call(t, l, "entry", `{"title":"Nothing Like It"}`, true)
@@ -222,6 +222,10 @@ func TestEntry(t *testing.T) {
 		if got := call(t, library(t, accented, "alex@example.com"), "entry", `{"title":"`+title+`"}`, false); !strings.HasPrefix(got, want) {
 			t.Errorf("%s:\n%s", title, got)
 		}
+	}
+	_, twice := seededWith(t, `UPDATE works SET title = 'Twice Told' WHERE id IN (1, 2)`)
+	if got := call(t, library(t, twice, "alex@example.com"), "entry", `{"title":"twice told"}`, false); !strings.HasPrefix(got, "Several entries match") {
+		t.Errorf("two titled exactly so:\n%s", got)
 	}
 	// One title with the words apart isn't taken for the one asked for.
 	call(t, l, "entry", `{"title":"orbit long"}`, true)
