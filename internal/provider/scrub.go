@@ -143,16 +143,19 @@ func isWord(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }
 func bracketPairs(s string) [][2]int {
 	const opens, closes = "([{<", ")]}>"
 	var open []int
+	var count [len(opens)]int // of each kind open
 	var pairs [][2]int
 	for i, r := range s {
-		if strings.ContainsRune(opens, r) {
+		if k := strings.IndexRune(opens, r); k >= 0 {
 			open = append(open, i)
-		} else if k := strings.IndexRune(closes, r); k >= 0 {
-			for j := len(open) - 1; j >= 0; j-- {
-				if s[open[j]] == opens[k] {
-					pairs = append(pairs, [2]int{open[j], i + 1})
-					open = open[:j]
-					break
+			count[k]++
+		} else if k := strings.IndexRune(closes, r); k >= 0 && count[k] > 0 {
+			for closed := false; !closed; {
+				last := open[len(open)-1]
+				open = open[:len(open)-1]
+				count[strings.IndexByte(opens, s[last])]--
+				if closed = s[last] == opens[k]; closed {
+					pairs = append(pairs, [2]int{last, i + 1})
 				}
 			}
 		}
