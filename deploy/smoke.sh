@@ -7,13 +7,15 @@ set -eu
 image=${1:?usage: sh deploy/smoke.sh IMAGE}
 name=butaca-smoke-$$
 vols="-v $name-data:/data -v $name-backups:/backups -v $name-run:/run/butaca -v $name-mcp:/run/butaca-mcp"
+copy=$(mktemp)
 # As compose.example.yml runs it.
-flags="--network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true"
+flags="--network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true --memory 128m -e GOMEMLIMIT=100MiB"
 # As compose.mcp.example.yml sets it.
 mcp="-e BUTACA_MCP_ADDR=unix:/run/butaca-mcp/mcp.sock -e BUTACA_MCP_URL=https://butaca-mcp.example.ts.net -e BUTACA_APP_URL=https://butaca.example.ts.net"
 migrations=$(ls "$(dirname "$0")/../internal/db/migrations" | grep -c '\.sql$')
 
 cleanup() {
+	rm -f "$copy"
 	docker rm -f "$name" >/dev/null 2>&1 || true
 	docker volume rm "$name-data" "$name-backups" "$name-run" "$name-mcp" >/dev/null 2>&1 || true
 }
@@ -64,6 +66,17 @@ echo "smoke: migrated to $migrations, remote MCP on, TZ applied"
 out=$(docker exec "$name" butaca snapshot) || fail "snapshot"
 snap=$(echo "$out" | head -n 1)
 case "$snap" in /backups/butaca-*.sqlite3) ;; *) fail "snapshot: $snap" ;; esac
+# The snapshot gets something that the database doesn't have, to tell them
+# apart once it's restored.
+docker cp -q "$name:$snap" "$copy"
+python3 -c 'import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("CREATE TABLE smoke(x)")
+db.execute("INSERT INTO smoke VALUES (?)", ("from the snapshot",))
+db.commit()
+db.close()' "$copy"
+chmod 644 "$copy"
+docker cp -q "$copy" "$name:$snap"
 
 # SIGTERM stops it cleanly.
 docker stop -t 20 "$name" >/dev/null
@@ -75,5 +88,6 @@ docker stop -t 20 "$name" >/dev/null
 docker run --rm $vols $flags "$image" restore "$(basename "$snap")" || fail "restore"
 docker start "$name" >/dev/null
 healthy
+docker exec "$name" butaca sql "SELECT x FROM smoke" | grep -qx "from the snapshot" || fail "the database isn't the snapshot's"
 version=$(docker exec "$name" butaca version) || fail "version"
 echo "smoke: snapshot, clean stop, restore and restart ok ($version)"
