@@ -224,27 +224,34 @@ func TestCollections(t *testing.T) {
 	s.wantText("[data-hook=meta]", "Collection · 0 of 0 done")
 }
 
+// isMove says whether a request moves a row of a list.
+func isMove(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/move") }
+
+// rowOrder is the data-id of each row of the list that drags, in order.
+func (s *session) rowOrder() []string {
+	s.t.Helper()
+	return s.attrs(`ol[data-reorder] > li`, "data-id")
+}
+
+// dropRow drags a row to just above another, both by data-id.
+func (s *session) dropRow(id, onto string) {
+	s.t.Helper()
+	at := func(id string) string { return `li[data-id="` + id + `"]` }
+	s.dragOnto(at(id), at(onto), 0.25)
+}
+
 // Beside a form, a drop that isn't saved leaves what's typed alone, and
 // the page the form is left for shows the drops made just before.
 func TestCollectionDrops(t *testing.T) {
 	s := start(t, seeded)
 	here := s.ownCollection("Rainy")
 	s.open(here + "?edit=1")
-	order := func() []string {
-		t.Helper()
-		return s.attrs(`ol[data-reorder] > li`, "data-id")
-	}
 	becomes := func(what string, want ...string) {
 		t.Helper()
 		s.eventually(what, func(ctx context.Context) bool {
 			ids, _ := chromedp.Run(ctx, chromedp.Evaluate[[]string](`[...document.querySelectorAll("ol[data-reorder] > li")].map(e => e.dataset.id)`))
 			return slices.Equal(ids, want)
 		})
-	}
-	drop := func(id, onto string) {
-		t.Helper()
-		at := func(id string) string { return `li[data-id="` + id + `"]` }
-		s.dragOnto(at(id), at(onto), 0.25)
 	}
 	const (
 		notes   = `textarea[name=notes]`
@@ -260,14 +267,13 @@ func TestCollectionDrops(t *testing.T) {
 			t.Errorf("after %q, the notes typed are %q", want, v)
 		}
 	}
-	isMove := func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/move") }
-	ids := order()
+	ids := s.rowOrder()
 	a, b, c := ids[0], ids[1], ids[2]
 	s.set(notes, typed)
 
 	// Refused: the row goes back.
 	step(s, "point a row at no work", chromedp.Evaluate[any](`document.querySelector('li[data-id="`+c+`"]').dataset.move += "/none"`))
-	drop(c, a)
+	s.dropRow(c, a)
 	said("Something went wrong, please retry")
 	becomes("the order saved", a, b, c)
 	s.wantStatus(http.StatusNotFound)
@@ -275,7 +281,7 @@ func TestCollectionDrops(t *testing.T) {
 	// Saved, but its answer lost: it stays, and there's nothing to say.
 	back := s.loseAnswers(isMove)
 	step(s, "mark the rows", chromedp.Evaluate[any](`document.querySelectorAll("ol[data-reorder] > li").forEach(li => { li.dataset.old = ""; })`))
-	drop(c, a)
+	s.dropRow(c, a)
 	s.eventually("the list drawn again", func(context.Context) bool {
 		return s.count(`ol[data-reorder] > li`) == len(ids) && s.count(`li[data-old]`) == 0
 	})
@@ -295,7 +301,7 @@ func TestCollectionDrops(t *testing.T) {
 		}));
 	})()`))
 	back = s.loseAnswers(isMove)
-	drop(a, c)
+	s.dropRow(a, c)
 	ready := func(what, js string) {
 		t.Helper()
 		s.eventually(what, func(ctx context.Context) bool {
@@ -305,7 +311,7 @@ func TestCollectionDrops(t *testing.T) {
 	}
 	ready("the page answered", `!!window.release`)
 	back()
-	drop(b, a)
+	s.dropRow(b, a)
 	ready("the second drop saved", `!window.butaca.drops`)
 	step(s, "let the page come", chromedp.Evaluate[any](`window.release()`))
 	s.eventually("the list drawn again", func(context.Context) bool {
@@ -315,8 +321,8 @@ func TestCollectionDrops(t *testing.T) {
 	if s.count(message) != 0 {
 		t.Error("a drop that was saved is said not to be")
 	}
-	drop(a, b)
-	drop(c, a)
+	s.dropRow(a, b)
+	s.dropRow(c, a)
 	becomes("back as it was", c, a, b)
 	ready("both saved", `!window.butaca.drops`)
 	// Come back to, the page the browser kept shows them already.
@@ -328,7 +334,7 @@ func TestCollectionDrops(t *testing.T) {
 
 	// No connection at all.
 	back = s.loseAnswers(func(*http.Request) bool { return true })
-	drop(b, a)
+	s.dropRow(b, a)
 	said("Couldn't reach Butaca. Nothing was lost: try again.")
 	becomes("the order last saved", c, a, b)
 	back()
@@ -337,6 +343,27 @@ func TestCollectionDrops(t *testing.T) {
 			t.Errorf("browser: %s", p)
 		}
 	}
+
+	// That one was saved, though the page couldn't tell: it finds out with
+	// the next drop that is.
+	s.dropRow(c, b)
+	becomes("the order the server has", c, b, a)
+	said("Something went wrong, please retry")
+	s.dropRow(a, b)
+	becomes("back as it was", c, a, b)
+	ready("it saved", `!window.butaca.drops`)
+
+	// Refused, and the page to draw the list from never comes: the row goes
+	// back all the same.
+	step(s, "point a row at no work", chromedp.Evaluate[any](`document.querySelector('li[data-id="`+b+`"]').dataset.move += "/none"`))
+	release := s.hold(func(r *http.Request) bool { return r.Method == http.MethodGet && r.URL.Path == here })
+	s.dropRow(b, c)
+	said("Couldn't reach Butaca. Nothing was lost: try again.")
+	becomes("the order last saved", c, a, b)
+	release()
+	s.wantStatus(http.StatusNotFound)
+	s.open(here + "?edit=1")
+	s.set(notes, typed)
 
 	// One refused, the next saved, and only then no connection: the list is
 	// left as the server has it, without the first and with the second.
@@ -351,9 +378,9 @@ func TestCollectionDrops(t *testing.T) {
 			window.online = () => { window.fetch = send; };
 		});
 	})()`))
-	drop(b, c)
+	s.dropRow(b, c)
 	ready("the page asked for", `!!window.cut`)
-	drop(a, c)
+	s.dropRow(a, c)
 	ready("the second drop saved", `!window.butaca.drops`)
 	step(s, "lose the connection", chromedp.Evaluate[any](`window.cut()`))
 	said("Couldn't reach Butaca. Nothing was lost: try again.")
@@ -369,9 +396,9 @@ func TestCollectionDrops(t *testing.T) {
 		if i > 0 {
 			s.tapToLoad(`a[href="` + here + `?edit=1"]`)
 		}
-		ids = order()
+		ids = s.rowOrder()
 		release := s.hold(isMove)
-		drop(ids[2], ids[0])
+		s.dropRow(ids[2], ids[0])
 		s.tap(`form[data-task] ` + leave)
 		s.settle()
 		if p := s.path(); p != here+"?edit=1" {
@@ -393,7 +420,7 @@ func TestCollectionDrops(t *testing.T) {
 		"on its way": func(string) string { return here + "/edit" },
 	} {
 		s.tapToLoad(`a[href="` + here + `?edit=1"]`)
-		ids = order()
+		ids = s.rowOrder()
 		var asked atomic.Int32
 		path := first(ids[2])
 		release := s.hold(func(r *http.Request) bool {
@@ -404,12 +431,12 @@ func TestCollectionDrops(t *testing.T) {
 			return ok
 		})
 		if name == "waiting" {
-			drop(ids[2], ids[1])
+			s.dropRow(ids[2], ids[1])
 		}
 		s.tap(`form[data-task] [data-hook=save]`)
 		s.eventually("the first request", func(context.Context) bool { return asked.Load() == 1 })
 		last := s.hold(isMove)
-		drop(ids[1], ids[0])
+		s.dropRow(ids[1], ids[0])
 		titles := s.texts(`ol[data-reorder] [data-hook=title]`)
 		release()
 		time.Sleep(500 * time.Millisecond) // time to leave too early
@@ -424,17 +451,93 @@ func TestCollectionDrops(t *testing.T) {
 		}
 	}
 
-	// A drop that's never answered is given up on once, not again after the
-	// form is sent.
+}
+
+// A drop that's never answered is given up on by Save.
+func TestCollectionDropUnanswered(t *testing.T) {
+	s := start(t, seeded)
+	here := s.ownCollection("Rainy")
+
+	// Once, not again after the form is sent.
 	s.tapToLoad(`a[href="` + here + `?edit=1"]`)
-	ids = order()
+	ids := s.rowOrder()
 	s.hold(isMove)
-	drop(ids[2], ids[0])
+	s.dropRow(ids[2], ids[0])
 	s.tap(`form[data-task] [data-hook=save]`)
 	from := time.Now()
 	s.eventually("the collection", func(context.Context) bool { return s.path() == here && s.count(`ol[data-reorder]`) == 0 })
 	if took := time.Since(from); took > 8*time.Second {
 		t.Errorf("Save took %v with a drop unanswered, want about 5s", took)
+	}
+
+	// Nor does it hold back one made once it's been given up on.
+	s.tapToLoad(`a[href="` + here + `?edit=1"]`)
+	ids = s.rowOrder()
+	var moved, sent atomic.Bool
+	s.hold(func(r *http.Request) bool {
+		if isMove(r) {
+			moved.Store(true)
+		}
+		return isMove(r)
+	})
+	s.dropRow(ids[2], ids[0])
+	s.eventually("the drop sent", func(context.Context) bool { return moved.Load() })
+	release := s.hold(func(r *http.Request) bool {
+		ok := r.Method == http.MethodPost && r.URL.Path == here+"/edit"
+		if ok {
+			sent.Store(true)
+		}
+		return ok
+	})
+	s.tap(`form[data-task] [data-hook=save]`)
+	s.eventually("the form sent", func(context.Context) bool { return sent.Load() })
+	title := s.text(`li[data-id="` + ids[1] + `"] [data-hook=title]`)
+	s.dropRow(ids[1], ids[0])
+	release()
+	from = time.Now()
+	s.eventually("the collection", func(context.Context) bool { return s.path() == here && s.count(`ol[data-reorder]`) == 0 })
+	if took := time.Since(from); took > 3*time.Second {
+		t.Errorf("the page took %v to be left, waiting for the drop given up on", took)
+	}
+	s.settle()
+	if got := s.texts(`main ol [data-hook=title]`); got[0] != title {
+		t.Errorf("the collection starts with %q, want %q, dropped there last", got[0], title)
+	}
+
+	// Those behind it still go one at a time, though it's answered after all.
+	s.tapToLoad(`a[href="` + here + `?edit=1"]`)
+	ids = s.rowOrder()
+	moved.Store(false)
+	late := s.hold(func(r *http.Request) bool {
+		if isMove(r) {
+			moved.Store(true)
+		}
+		return isMove(r)
+	})
+	s.dropRow(ids[2], ids[0])
+	s.eventually("the drop sent", func(context.Context) bool { return moved.Load() })
+	var behind atomic.Int32
+	release = s.hold(func(r *http.Request) bool {
+		if isMove(r) {
+			behind.Add(1)
+		}
+		return isMove(r)
+	})
+	s.dropRow(ids[1], ids[2])
+	s.dropRow(ids[0], ids[2])
+	titles := s.texts(`ol[data-reorder] [data-hook=title]`)
+	s.tap(`form[data-task] [data-hook=save]`)
+	s.eventually("the next drop sent", func(context.Context) bool { return behind.Load() > 0 })
+	late()
+	time.Sleep(500 * time.Millisecond) // time to send the last too early
+	if n := behind.Load(); n != 1 {
+		t.Errorf("%d drops sent at once, want them one at a time", n)
+	}
+	release()
+	s.eventually("the collection", func(context.Context) bool { return s.path() == here && s.count(`ol[data-reorder]`) == 0 })
+	s.settle()
+	if got := s.texts(`main ol [data-hook=title]`); !slices.Equal(got, titles) {
+		t.Errorf("the collection shows %q, want %q", got, titles)
 	}
 }
 

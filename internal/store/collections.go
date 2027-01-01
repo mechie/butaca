@@ -459,18 +459,25 @@ func (s *Store) PlaceInCollection(ctx context.Context, userID, collectionID, wor
 // placeInCollection moves a work where where says, as reorder does.
 // Positions are renumbered 1, 2, 3…, so ties and gaps (from an import's
 // series numbers) don't get in the way. Deleted works, which the page
-// doesn't show, go last.
+// doesn't show, stay last.
 func (s *Store) placeInCollection(ctx context.Context, userID, collectionID, workID int64,
 	where func(others []ordered, pos int) (int, bool)) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if err := ownCollection(ctx, tx, userID, collectionID); err != nil {
 			return err
 		}
-		works, err := queryList(ctx, tx, func(r scanner) (ordered, error) {
-			var x ordered
-			return x, r.Scan(&x.id)
-		}, `SELECT cw.work_id FROM collection_works cw JOIN works w ON w.id = cw.work_id
-			WHERE cw.collection_id = ? ORDER BY w.deleted_at IS NOT NULL, `+collectionOrder(ctx), collectionID)
+		list := func(deleted string) ([]ordered, error) {
+			return queryList(ctx, tx, func(r scanner) (ordered, error) {
+				var x ordered
+				return x, r.Scan(&x.id)
+			}, `SELECT cw.work_id FROM collection_works cw JOIN works w ON w.id = cw.work_id
+				WHERE cw.collection_id = ? AND w.deleted_at IS `+deleted+` ORDER BY `+collectionOrder(ctx), collectionID)
+		}
+		works, err := list("NULL")
+		if err != nil {
+			return err
+		}
+		gone, err := list("NOT NULL")
 		if err != nil {
 			return err
 		}
@@ -483,7 +490,7 @@ func (s *Store) placeInCollection(ctx context.Context, userID, collectionID, wor
 		if !ok {
 			return ErrNotFound
 		}
-		for i, w := range slices.Insert(works, to, ordered{id: workID}) {
+		for i, w := range append(slices.Insert(works, to, ordered{id: workID}), gone...) {
 			if _, err := tx.ExecContext(ctx, `UPDATE collection_works SET position = ? WHERE collection_id = ? AND work_id = ? AND position IS NOT ?`,
 				i+1, collectionID, w.id, i+1); err != nil {
 				return err

@@ -19,7 +19,9 @@
     var waiting = [];
     var unsaved = 0; // those waiting and those on their way
     var made = 0; // all of them so far
-    var stale = false; // one failed, so the list isn't as it's saved
+    var skips = 0; // times one was given up on
+    var stale = false; // one failed, so the list may not be as it's saved
+    var asks = 0; // times asSaved has asked for the page
     var leaving = false;
     function save(move) {
       return fetch(move.url, {
@@ -44,14 +46,14 @@
         if (stale) setTimeout(function () {
           if (unsaved) return;
           if (!beside) return location.reload();
-          stale = false;
           asSaved();
         }, leaving ? 5000 : 0);
       });
     }
     // asSaved draws the list alone as the server has it, or if it can't be
-    // reached as it last was, once no row is being dragged or saved; and
-    // says so, if a drop wasn't saved after all.
+    // reached as it last was (until the next drop that's saved, which asks
+    // again), once no row is being dragged or saved; and says so, if a drop
+    // wasn't saved after all.
     function asSaved() {
       var moving = function () {
         return unsaved || list.querySelector(".dragging");
@@ -64,11 +66,13 @@
         return;
       }
       // A drop made meanwhile isn't in the page that comes.
-      var before = made;
-      B.fetchPage(location.href).then(function (doc) {
+      var before = made, mine = ++asks;
+      B.fetchPage(location.href, 5000).then(function (doc) {
+        if (mine !== asks) return;
         var there = doc.querySelector("ol[data-reorder]");
         if (!there) throw new Error("no list");
         if (moving() || made !== before) return asSaved();
+        stale = false;
         var shown = order();
         list.textContent = "";
         B.each(there.children, function (li) {
@@ -77,7 +81,7 @@
         saved = rows();
         if (order() !== shown) B.say(document.body.dataset.failed);
       }).catch(function (err) {
-        if (err.message === "moved") return;
+        if (err.message === "moved" || mine !== asks) return;
         if (moving() || made !== before) return asSaved();
         saved.forEach(function (li) {
           list.appendChild(li);
@@ -104,6 +108,23 @@
       dropped = Promise.all([dropped].concat(waiting.splice(0).map(save)));
     }
     window.addEventListener("pagehide", leave);
+    // queue sends a drop once those before it are answered, unless it has
+    // been queued again meanwhile (skipDrop).
+    function queue(drop) {
+      var mine = skips;
+      dropped = dropped.then(function () {
+        return mine === skips && waiting[0] === drop ? save(waiting.shift()) : null; // or leave sent it
+      });
+      if (beside) B.drops = dropped;
+    }
+    // One that's never answered is given up on: those behind it, and those
+    // to come, don't wait for it.
+    if (beside) B.skipDrop = function () {
+      skips++;
+      dropped = Promise.resolve();
+      B.drops = null;
+      waiting.forEach(queue);
+    };
     var rows = function () {
       return Array.prototype.slice.call(list.querySelectorAll("li[data-id]"));
     };
@@ -188,10 +209,7 @@
         unsaved++;
         made++;
         window.addEventListener("beforeunload", leave);
-        dropped = dropped.then(function () {
-          return waiting[0] === drop ? save(waiting.shift()) : null; // or leave sent it
-        });
-        if (beside) B.drops = dropped;
+        queue(drop);
       }
       list.addEventListener("pointermove", move);
       list.addEventListener("pointerup", end);

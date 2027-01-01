@@ -1046,7 +1046,7 @@
       if (!drops || drops === last) return f();
       return Promise.race([drops, late]).then(function (over) {
         if (over !== true) return wait(drops);
-        window.butaca.drops = null; // given up on, by what comes next too
+        window.butaca.skipDrop(); // given up on, by what comes next too
         return f();
       });
     };

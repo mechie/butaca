@@ -198,6 +198,19 @@ func TestMoveInCollection(t *testing.T) {
 	check(t, err)
 	move(1, MoveUp)
 	want(2, 1, 3)
+	// Nor does the bottom come after it.
+	move(1, MoveBottom)
+	want(1, 2, 3)
+	place(0, 0)
+	want(2, 1, 3)
+	for name, err := range map[string]error{
+		"moving a deleted work": s.MoveInCollection(ctx, u, c, works[2], MoveTop),
+		"placing one above it":  s.PlaceInCollection(ctx, u, c, works[0], works[2]),
+	} {
+		if !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: %v, want ErrNotFound", name, err)
+		}
+	}
 
 	stranger := must[Entry](t)(s.Entry(ctx, u, must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: "Delta"})))).Work.ID
 	other := user(t, s, "robin@example.com")
