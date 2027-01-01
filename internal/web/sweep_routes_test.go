@@ -8,6 +8,7 @@ type sweepRoute struct {
 	// ids selects one row of the user's IDs (?1 is the user ID): a column
 	// per path wildcard and per {placeholder} in form. Columns in rawCols
 	// are used as they are; the rest are row IDs, encoded and swapped.
+	// {plan} is no column: it's what merging entry id with from would do.
 	ids string
 	// form is the POST body, or the GET query, with {column} placeholders.
 	form string
@@ -292,9 +293,9 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /entries/{id}/split", ids: brokenPlay},
 
 	{pattern: "GET /entries/{id}/merge", ids: twoTitles, form: "from={from}"},
-	{pattern: "POST /entries/{id}/merge", ids: twoTitles, form: "from={from}&pass={pass}&with_{pass}={with}&same={pass}&score_{pass}=8", invalid: "from={from}&pass={from}&same={from}"},
+	{pattern: "POST /entries/{id}/merge", ids: twoTitles, form: "from={from}&plan={plan}&pass={pass}&with_{pass}={with}&same={pass}&score_{pass}=8", invalid: "from={from}&pass={from}&same={from}"},
 	{pattern: "GET /entries/{id}/merge", ids: twoAnime, form: "from={from}&season_{h1}={k2}", common: "k1 k2 k3 k4", again: "an anime's seasons are asked about"},
-	{pattern: "POST /entries/{id}/merge", ids: twoAnime, form: "from={from}&kept_season={k1}&kept_season={k2}&kept_season={k3}&kept_season={k4}&season_{h1}={k1}&season_{h2}={k2}&season_{h5}=0&pass={pass}&with_{pass}={with}&same={pass}&score_{pass}=8",
+	{pattern: "POST /entries/{id}/merge", ids: twoAnime, form: "from={from}&plan={plan}&kept_season={k1}&kept_season={k2}&kept_season={k3}&kept_season={k4}&season_{h1}={k1}&season_{h2}={k2}&season_{h5}=0&pass={pass}&with_{pass}={with}&same={pass}&score_{pass}=8",
 		invalid: "from={from}&kept_season={k1}&season_{h1}={k2}", common: "k1 k2 k3 k4", again: "an anime's seasons move"},
 
 	{pattern: "GET /trash", form: "n=2&from=1"},

@@ -97,18 +97,18 @@ func TestMergeEntries(t *testing.T) {
 		"one not asked about": {}, "one too many": {Once: map[int64]int{theirs: 8}, Apart: []int64{earlier}},
 		"a score for the entry": {Score: 7, Apart: []int64{theirs}},
 	} {
-		if _, err := s.MergeEntries(ctx, u, kept, hand, in); !errors.As(err, &v) || v.Msg != "error.merge_changed" {
+		if _, err := mergeShown(t, s, u, kept, hand, in); !errors.As(err, &v) || v.Msg != "error.merge_changed" {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, err := s.MergeEntries(ctx, u, hand, kept, MergeChoices{}); !errors.Is(err, ErrNotFound) {
+	if _, err := mergeShown(t, s, u, hand, kept, MergeChoices{}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("the provider's into the one by hand: %v", err)
 	}
 	if counts(t, s) != rows {
 		t.Error("a refused merge wrote")
 	}
 
-	res := must[EntriesMerged](t)(s.MergeEntries(ctx, u, kept, hand, MergeChoices{Once: map[int64]int{theirs: 8}, Source: "tmdb"}))
+	res := must[EntriesMerged](t)(mergeShown(t, s, u, kept, hand, MergeChoices{Once: map[int64]int{theirs: 8}, Source: "tmdb"}))
 	if res.Entry.ID != kept || res.Moved != 1 || res.Once != 1 || res.DroppedCover != "mine.jpg" || res.Entry.Notes != "The lighthouse." || !res.Entry.InBacklog {
 		t.Errorf("merged %+v", res)
 	}
@@ -163,7 +163,7 @@ func TestMergeEntriesApart(t *testing.T) {
 	as := must[int64](t)(s.AddPass(ctx, u, a, PassInput{Status: "done", Finished: "2023-09-17"}))
 	must[int64](t)(s.AddPass(ctx, u, b, PassInput{Status: "done", Finished: "2023-09-17"}))
 	for name, pair := range map[string][2]int64{"another's": {a, robins}, "not alike": {a, elsewhere}, "itself": {a, a}} {
-		if _, err := s.MergeEntries(ctx, u, pair[0], pair[1], MergeChoices{}); !errors.Is(err, ErrNotFound) {
+		if _, err := mergeShown(t, s, u, pair[0], pair[1], MergeChoices{}); !errors.Is(err, ErrNotFound) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -178,7 +178,7 @@ func TestMergeEntriesApart(t *testing.T) {
 	if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, b, a, nil)); m.Cover || m.DropsCover || m.Backlog || !m.Either || !slices.Equal(m.Collections, []string{"Rainy days"}) {
 		t.Errorf("preview %+v", m)
 	}
-	res := must[EntriesMerged](t)(s.MergeEntries(ctx, u, b, a, MergeChoices{Apart: []int64{as}, Source: "tmdb"}))
+	res := must[EntriesMerged](t)(mergeShown(t, s, u, b, a, MergeChoices{Apart: []int64{as}, Source: "tmdb"}))
 	var in int64
 	check(t, s.DB.QueryRowContext(ctx, `SELECT work_id FROM collection_works WHERE collection_id = 900`).Scan(&in))
 	if in != res.Entry.Work.ID {
@@ -215,7 +215,7 @@ func TestMergeEntriesByHand(t *testing.T) {
 	if !m.Either || !m.Cover || m.DropsCover || m.Backlog {
 		t.Errorf("preview %+v", m)
 	}
-	res := must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, b, MergeChoices{}))
+	res := must[EntriesMerged](t)(mergeShown(t, s, u, a, b, MergeChoices{}))
 	w := res.Entry.Work
 	if res.DroppedCover != "" || w.CoverPath != "mine.jpg" || w.ReleaseDate != "2001" || w.OriginalTitle != "Marea baixa" || !slices.Equal(w.Genres, []string{"mystery"}) || res.Entry.InBacklog {
 		t.Errorf("merged %+v", res)
@@ -234,7 +234,7 @@ func TestMergeEntriesByHand(t *testing.T) {
 	if _, err := shared(s).SetCover(ctx, must[Entry](t)(s.Entry(ctx, u, c)).Work.ID, "other.jpg"); err != nil {
 		t.Fatal(err)
 	}
-	res = must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, c, MergeChoices{}))
+	res = must[EntriesMerged](t)(mergeShown(t, s, u, a, c, MergeChoices{}))
 	if res.DroppedCover != "other.jpg" || res.Entry.Work.CoverPath != "mine.jpg" || res.Entry.Work.ReleaseDate != "2001" {
 		t.Errorf("merged %+v", res)
 	}
@@ -261,11 +261,11 @@ func TestMergeEntriesBoardGames(t *testing.T) {
 	}
 	var v *ValidationError
 	for _, score := range []int{0, 8} {
-		if _, err := s.MergeEntries(ctx, u, a, b, MergeChoices{Score: score}); !errors.As(err, &v) {
+		if _, err := mergeShown(t, s, u, a, b, MergeChoices{Score: score}); !errors.As(err, &v) {
 			t.Errorf("score %d: %v", score, err)
 		}
 	}
-	res := must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, b, MergeChoices{Score: 9}))
+	res := must[EntriesMerged](t)(mergeShown(t, s, u, a, b, MergeChoices{Score: 9}))
 	if res.Entry.Score != 9 || res.Moved != 1 {
 		t.Errorf("merged %+v", res)
 	}
@@ -275,7 +275,7 @@ func TestMergeEntriesBoardGames(t *testing.T) {
 	if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, c, nil)); m.Scores || m.Score != 0 || m.Cover || m.DropsCover {
 		t.Errorf("preview of one with no score %+v", m)
 	}
-	if res := must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, game(4), MergeChoices{Score: 9})); res.Entry.Score != 9 {
+	if res := must[EntriesMerged](t)(mergeShown(t, s, u, a, game(4), MergeChoices{Score: 9})); res.Entry.Score != 9 {
 		t.Errorf("keeping its own score %+v", res)
 	}
 }
@@ -328,14 +328,14 @@ func TestMergeEntriesSeasons(t *testing.T) {
 
 	var v *ValidationError
 	for name, in := range map[string]map[int64]int64{"unsaid": nil, "one with nothing on it": {second: 0, seasonOf(t, s, u, long, 1): 0}, "to one of its own": {second: second}} {
-		if _, err := s.MergeEntries(ctx, u, short, long, MergeChoices{Seasons: in, KeepSeasons: seasonsOf(t, s, u, short), Source: "tmdb"}); !errors.As(err, &v) || v.Msg != "error.merge_changed" {
+		if _, err := mergeShown(t, s, u, short, long, MergeChoices{Seasons: in, KeepSeasons: seasonsOf(t, s, u, short), Source: "tmdb"}); !errors.As(err, &v) || v.Msg != "error.merge_changed" {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, err := s.MergeEntries(ctx, u, long, short, MergeChoices{Seasons: map[int64]int64{seasonOf(t, s, u, short, 1): seasonOf(t, s, u, long, 1)}, Source: "tmdb"}); !errors.As(err, &v) {
+	if _, err := mergeShown(t, s, u, long, short, MergeChoices{Seasons: map[int64]int64{seasonOf(t, s, u, short, 1): seasonOf(t, s, u, long, 1)}, Source: "tmdb"}); !errors.As(err, &v) {
 		t.Errorf("said where it wasn't asked: %v", err)
 	}
-	if _, err := s.MergeEntries(ctx, u, short, long, MergeChoices{Seasons: map[int64]int64{second: 0}, Source: "tmdb"}); !errors.As(err, &v) {
+	if _, err := mergeShown(t, s, u, short, long, MergeChoices{Seasons: map[int64]int64{second: 0}, Source: "tmdb"}); !errors.As(err, &v) {
 		t.Errorf("with other seasons to pick from than it showed: %v", err)
 	}
 	// One in the Trash, on a season nothing else is logged on, goes along.
@@ -343,7 +343,7 @@ func TestMergeEntriesSeasons(t *testing.T) {
 	check(t, s.TrashPass(ctx, u, gone))
 	// The provider's season stays, for its other users: the kept show gets
 	// one by hand.
-	e := must[EntriesMerged](t)(s.MergeEntries(ctx, u, short, long, MergeChoices{Seasons: map[int64]int64{second: 0}, KeepSeasons: seasonsOf(t, s, u, short), Source: "tmdb"})).Entry
+	e := must[EntriesMerged](t)(mergeShown(t, s, u, short, long, MergeChoices{Seasons: map[int64]int64{second: 0}, KeepSeasons: seasonsOf(t, s, u, short), Source: "tmdb"})).Entry
 	if len(e.Seasons) != 2 || !e.Seasons[1].IsCustom || e.Seasons[1].SortIndex != 2 || e.Seasons[1].Title != "Low Tide S2" {
 		t.Errorf("seasons %+v", e.Seasons)
 	}
@@ -379,7 +379,7 @@ func TestMergeEntriesSeasonNumbers(t *testing.T) {
 		picks[id] = 0
 		want[must[int64](t)(s.AddPass(ctx, u, b, PassInput{SeasonID: id, Status: "done", Finished: fuzzy.Date("201" + string(rune('0'+n)))}))] = to
 	}
-	must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, b, MergeChoices{Seasons: picks, KeepSeasons: seasonsOf(t, s, u, a), Source: "tmdb"}))
+	must[EntriesMerged](t)(mergeShown(t, s, u, a, b, MergeChoices{Seasons: picks, KeepSeasons: seasonsOf(t, s, u, a), Source: "tmdb"}))
 	for id, n := range want {
 		if p := must[Pass](t)(s.Pass(ctx, u, id)); p.EntryID != a || p.SeasonIndex != n {
 			t.Errorf("on season %d, want %d", p.SeasonIndex, n)
@@ -403,7 +403,7 @@ func TestMergeEntriesSeasonNumberKept(t *testing.T) {
 	}
 	check(t, s.TrashPass(ctx, u, ids[2]))
 	picks := map[int64]int64{picked[0]: 0, picked[1]: 0, picked[3]: 0} // the first is said to be none of the kept show's
-	must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, b, MergeChoices{Seasons: picks, KeepSeasons: seasonsOf(t, s, u, a), Source: "tmdb"}))
+	must[EntriesMerged](t)(mergeShown(t, s, u, a, b, MergeChoices{Seasons: picks, KeepSeasons: seasonsOf(t, s, u, a), Source: "tmdb"}))
 	for i, n := range map[int]int{0: 5, 1: 2, 3: 4} {
 		if p := must[Pass](t)(s.Pass(ctx, u, ids[i])); p.EntryID != a || p.SeasonIndex != n {
 			t.Errorf("season %d's watch is on %d, want %d", i+1, p.SeasonIndex, n)
@@ -427,7 +427,7 @@ func TestMergeEntriesSeasonNumberFree(t *testing.T) {
 	one := must[int64](t)(s.AddPass(ctx, u, b, PassInput{SeasonID: first, Status: "done"}))
 	must[int64](t)(s.AddPass(ctx, u, b, PassInput{SeasonID: third, Status: "done"}))
 	picks := map[int64]int64{first: 0, third: seasonOf(t, s, u, a, 1)}
-	must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, b, MergeChoices{Seasons: picks, KeepSeasons: seasonsOf(t, s, u, a), Source: "tmdb"}))
+	must[EntriesMerged](t)(mergeShown(t, s, u, a, b, MergeChoices{Seasons: picks, KeepSeasons: seasonsOf(t, s, u, a), Source: "tmdb"}))
 	if p := must[Pass](t)(s.Pass(ctx, u, one)); p.SeasonIndex != 2 {
 		t.Errorf("the new season is %d, want 2", p.SeasonIndex)
 	}
@@ -500,7 +500,7 @@ func TestMergeEntriesSeasonsByNumber(t *testing.T) {
 	a := must[Added](t)(s.AddFromCatalog(ctx, u, twin("show", 1, 2), false)).EntryID
 	b := must[Added](t)(s.AddFromCatalog(ctx, u, twin("show", 2, 1), false)).EntryID
 	one := must[int64](t)(s.AddPass(ctx, u, b, PassInput{SeasonID: seasonOf(t, s, u, b, 1), Status: "done", Finished: "2021"}))
-	must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, b, MergeChoices{Source: "tmdb"}))
+	must[EntriesMerged](t)(mergeShown(t, s, u, a, b, MergeChoices{Source: "tmdb"}))
 	if p := must[Pass](t)(s.Pass(ctx, u, one)); p.EntryID != a || p.SeasonID != seasonOf(t, s, u, a, 1) {
 		t.Errorf("the season's pass %+v", p)
 	}
@@ -526,14 +526,14 @@ func TestMergeEntriesShowByHand(t *testing.T) {
 	a := must[Added](t)(s.AddFromCatalog(ctx, u, twinAnime(2), false)).EntryID
 	bare := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "Low Tide", Seasons: 4}))
 	must[int64](t)(s.AddPass(ctx, u, bare, PassInput{Status: "dropped", Finished: "2020"}))
-	if e := must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, bare, MergeChoices{Source: "anilist"})).Entry; len(e.Seasons) != 2 || len(must[[]Pass](t)(s.Passes(ctx, u, a))) != 1 {
+	if e := must[EntriesMerged](t)(mergeShown(t, s, u, a, bare, MergeChoices{Source: "anilist"})).Entry; len(e.Seasons) != 2 || len(must[[]Pass](t)(s.Passes(ctx, u, a))) != 1 {
 		t.Errorf("AniList's show has seasons %+v", e.Seasons)
 	}
 	kept := must[Added](t)(s.AddFromCatalog(ctx, u, twin("show", 1, 1), false)).EntryID
 	if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, kept, hand, nil)); m.Ask || m.Seasons[0].To != 0 {
 		t.Errorf("preview %+v", m)
 	}
-	must[EntriesMerged](t)(s.MergeEntries(ctx, u, kept, hand, MergeChoices{Source: "tmdb"}))
+	must[EntriesMerged](t)(mergeShown(t, s, u, kept, hand, MergeChoices{Source: "tmdb"}))
 	if p := must[Pass](t)(s.Pass(ctx, u, pass)); p.EntryID != kept || p.SeasonIndex != 2 {
 		t.Errorf("pass %+v", p)
 	}
@@ -578,10 +578,10 @@ func TestMergeEntriesAnimeSeasons(t *testing.T) {
 		t.Errorf("one it doesn't have picked: %v", to(m))
 	}
 	var v *ValidationError
-	if _, err := s.MergeEntries(ctx, u, a, hand, MergeChoices{Seasons: picks, KeepSeasons: seasonsOf(t, s, u, a), Once: map[int64]int{two: 0}, With: map[int64]int64{two: one}, Source: "anilist"}); !errors.As(err, &v) {
+	if _, err := mergeShown(t, s, u, a, hand, MergeChoices{Seasons: picks, KeepSeasons: seasonsOf(t, s, u, a), Once: map[int64]int{two: 0}, With: map[int64]int64{two: one}, Source: "anilist"}); !errors.As(err, &v) {
 		t.Errorf("counted once with another than it was shown with: %v", err)
 	}
-	res := must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, hand, MergeChoices{Seasons: picks, KeepSeasons: seasonsOf(t, s, u, a), Once: map[int64]int{two: 0}, With: map[int64]int64{two: ours}, Source: "anilist"}))
+	res := must[EntriesMerged](t)(mergeShown(t, s, u, a, hand, MergeChoices{Seasons: picks, KeepSeasons: seasonsOf(t, s, u, a), Once: map[int64]int{two: 0}, With: map[int64]int64{two: ours}, Source: "anilist"}))
 	if res.Once != 1 || res.Moved != 4 {
 		t.Errorf("merged %+v", res)
 	}
@@ -619,12 +619,68 @@ func TestMergeEntriesTrashedSeason(t *testing.T) {
 		if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, b, nil)); m.Ask {
 			t.Errorf("%s: asked about %+v", name, m.Seasons)
 		}
-		must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, b, MergeChoices{Source: x.keep.Source}))
+		must[EntriesMerged](t)(mergeShown(t, s, u, a, b, MergeChoices{Source: x.keep.Source}))
 		check(t, s.Restore(ctx, u, "pass", gone))
 		if p := must[Pass](t)(s.Pass(ctx, u, gone)); p.EntryID != a || p.SeasonIndex != x.season || p.Finished != "2021-03-04" || p.Score != 8 {
 			t.Errorf("%s: restored as %+v, want season %d", name, p, x.season)
 		}
 	}
+}
+
+// What the page said would happen has to be so still.
+func TestMergeEntriesPlan(t *testing.T) {
+	t.Parallel()
+	s, ctx := newStore(t), t.Context()
+	u := user(t, s, "alex@example.com")
+	a, b := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: "Low Tide"})), must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: "Low Tide"}))
+	cover := func(entry int64, file string) {
+		t.Helper()
+		_, err := s.DB.ExecContext(ctx, `UPDATE works SET cover_path = ? WHERE id = (SELECT work_id FROM library_entries WHERE id = ?)`, file, entry)
+		check(t, err)
+	}
+	plan := func() string {
+		t.Helper()
+		return must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, b, nil)).Plan()
+	}
+	cover(b, "theirs.jpg")
+	shown := plan()
+	if plan() != shown {
+		t.Error("another with nothing changed")
+	}
+	cover(a, "ours.jpg")
+	rows := counts(t, s)
+	var v *ValidationError
+	for _, stale := range []string{shown, ""} {
+		if _, err := s.MergeEntries(ctx, u, a, b, MergeChoices{Plan: stale}); !errors.As(err, &v) || v.Msg != "error.merge_changed" {
+			t.Errorf("with a cover since, that %q didn't show: %v", stale, err)
+		}
+	}
+	if counts(t, s) != rows {
+		t.Error("a refused merge wrote")
+	}
+	for name, change := range map[string]func() error{
+		"a tag":            func() error { return s.AddTag(ctx, u, b, "ferries") },
+		"a watch":          func() error { _, err := s.AddPass(ctx, u, b, PassInput{Status: "done", Finished: "2021"}); return err },
+		"a recommendation": func() error { return s.AddRecommendation(ctx, u, b, "Sam", "", "", "") },
+	} {
+		before := plan()
+		check(t, change())
+		if plan() == before {
+			t.Errorf("the same with %s more", name)
+		}
+	}
+	if res := must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, b, MergeChoices{Plan: plan()})); res.DroppedCover != "theirs.jpg" {
+		t.Errorf("dropped %q", res.DroppedCover)
+	}
+}
+
+// mergeShown merges with the choices made on the page as it is now.
+func mergeShown(t *testing.T, s *Store, userID, keep, from int64, in MergeChoices) (EntriesMerged, error) {
+	t.Helper()
+	if m, err := s.entriesMerge(t.Context(), userID, keep, from, in.Seasons); err == nil {
+		in.Plan = m.Plan()
+	}
+	return s.MergeEntries(t.Context(), userID, keep, from, in)
 }
 
 // Between AniList's and another provider's it asks either way round, once
@@ -690,7 +746,7 @@ func TestMergeEntriesOwned(t *testing.T) {
 	if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, b, nil)); len(m.Owned) != 3 {
 		t.Errorf("owned %v", m.Owned)
 	}
-	must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, b, MergeChoices{Once: map[int64]int{from: 0}, Source: "igdb"}))
+	must[EntriesMerged](t)(mergeShown(t, s, u, a, b, MergeChoices{Once: map[int64]int{from: 0}, Source: "igdb"}))
 	if got, want := on(a), []string{"epic pass ", "gog pass ", "physical hand Switch", "steam sync "}; !slices.Equal(got, want) {
 		t.Errorf("owned on %q, want %q", got, want)
 	}
@@ -741,7 +797,7 @@ func TestMergeEntriesTwoGames(t *testing.T) {
 	check(t, err)
 	_, err = s.DB.ExecContext(ctx, `UPDATE works SET external_ids = '{"steam": 2}' WHERE id = (SELECT work_id FROM library_entries WHERE id = ?)`, d)
 	check(t, err)
-	must[EntriesMerged](t)(s.MergeEntries(ctx, u, d, b, MergeChoices{}))
+	must[EntriesMerged](t)(mergeShown(t, s, u, d, b, MergeChoices{}))
 	var owned int
 	check(t, s.DB.QueryRowContext(ctx, `SELECT count(*) FROM v_owned WHERE entry_id = ? AND service = 'steam'`, d).Scan(&owned))
 	if owned == 0 {
@@ -774,7 +830,7 @@ func TestMergePassOpen(t *testing.T) {
 		check(t, err)
 		_, err = s.DB.ExecContext(ctx, `UPDATE passes SET still_on = '2024-07-0' || iif(id = ?, 1, 2) WHERE status = 'in_progress'`, id[0])
 		check(t, err)
-		must[EntriesMerged](t)(s.MergeEntries(ctx, u, entry[0], entry[1], MergeChoices{Once: map[int64]int{id[1]: 0}}))
+		must[EntriesMerged](t)(mergeShown(t, s, u, entry[0], entry[1], MergeChoices{Once: map[int64]int{id[1]: 0}}))
 		p := must[Pass](t)(s.Pass(ctx, u, id[0]))
 		if p.ScoreDeclined {
 			t.Errorf("%s: declined a score nobody did", name)
@@ -797,9 +853,11 @@ func TestMergePassYears(t *testing.T) {
 		return PassInput{Status: "in_progress", Started: started, Ongoing: ongoing}
 	}
 	paused := func(started fuzzy.Date) PassInput { return PassInput{Status: "paused", Started: started} }
+	until := func(in PassInput) PassInput { in.Finished = "2021"; return in }
 	for i, tc := range [][2]PassInput{
 		{on("2020", true), on("", false)}, {on("2020", true), on("2020", false)}, {on("2020", true), on("2020", true)}, {on("2020", true), on("", true)},
 		{on("2020", false), on("", true)}, {on("2020", true), paused("2020")}, {on("2020", false), paused("")}, {on("", false), on("", true)}, {paused("2020"), paused("2020")},
+		{until(on("2019", true)), until(on("2019", true))}, {until(on("2019", false)), until(paused("2019"))},
 	} {
 		for _, in := range [][2]PassInput{tc, {tc[1], tc[0]}} {
 			s, ctx := newStore(t), t.Context()
@@ -816,7 +874,7 @@ func TestMergePassYears(t *testing.T) {
 				return out
 			}
 			before := years()
-			must[EntriesMerged](t)(s.MergeEntries(ctx, u, entry[0], entry[1], MergeChoices{Once: map[int64]int{id[1]: 0}}))
+			must[EntriesMerged](t)(mergeShown(t, s, u, entry[0], entry[1], MergeChoices{Once: map[int64]int{id[1]: 0}}))
 			if after := years(); after != before {
 				t.Errorf("%d: counted in %q, then in %q", i, before, after)
 			}
@@ -842,7 +900,7 @@ func TestMergePassUndoEarlier(t *testing.T) {
 	check(t, s.UpdatePass(ctx, u, keep, in))
 	var change int64
 	check(t, s.DB.QueryRowContext(ctx, `SELECT max(id) FROM change_log WHERE table_name = 'passes' AND row_id = ?`, keep).Scan(&change))
-	must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, b, MergeChoices{Once: map[int64]int{from: 0}}))
+	must[EntriesMerged](t)(mergeShown(t, s, u, a, b, MergeChoices{Once: map[int64]int{from: 0}}))
 	check(t, s.UndoChange(ctx, u, a, change))
 	var on int64
 	check(t, s.DB.QueryRowContext(ctx, `SELECT pass_id FROM steam_playtime`).Scan(&on))
@@ -904,7 +962,7 @@ func TestMergeEntriesBacklog(t *testing.T) {
 		if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, b, nil)); m.Backlog != tc.want {
 			t.Errorf("%+v: %v", tc, m.Backlog)
 		}
-		if e := must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, b, MergeChoices{})).Entry; e.InBacklog != (tc.want || tc.keep && !tc.open) {
+		if e := must[EntriesMerged](t)(mergeShown(t, s, u, a, b, MergeChoices{})).Entry; e.InBacklog != (tc.want || tc.keep && !tc.open) {
 			t.Errorf("%+v: in the backlog %v", tc, e.InBacklog)
 		}
 		check(t, s.TrashEntry(ctx, u, a))
@@ -923,7 +981,7 @@ func TestSamePassSays(t *testing.T) {
 	}
 	m := EntriesMerge{Same: []SamePass{{Pass{ID: 1, Score: 7}, Pass{ID: 2, Score: 8}}}}
 	for score, want := range map[int]bool{7: true, 8: true, 0: false, 9: false} {
-		if _, err := m.chosen(MergeChoices{Once: map[int64]int{2: score}}); (err == nil) != want {
+		if _, err := m.chosen(MergeChoices{Plan: m.Plan(), Once: map[int64]int{2: score}}); (err == nil) != want {
 			t.Errorf("score %d of 7 and 8: %v", score, err)
 		}
 	}
@@ -939,49 +997,55 @@ func TestSamePasses(t *testing.T) {
 	season := func(p Pass, id int64, n int) Pass { p.SeasonID, p.SeasonIndex = id, n; return p }
 	span := func(id int64, a, b fuzzy.Date) Pass { return Pass{ID: id, Status: "done", Started: a, Finished: b} }
 	open := func(id int64, status string, day fuzzy.Date) Pass { return Pass{ID: id, Status: status, Started: day} }
+	until := func(id int64, status string, year fuzzy.Date, ongoing bool) Pass {
+		return Pass{ID: id, Status: status, Started: "2019", Finished: year, Ongoing: ongoing}
+	}
 	for name, tc := range map[string]struct {
 		keep, from []Pass
 		want       [][2]int64
 	}{
-		"the same day":              {[]Pass{done(1, "2020-01-02")}, []Pass{done(2, "2020-01-02")}, [][2]int64{{1, 2}}},
-		"a day in the year":         {[]Pass{done(1, "2020")}, []Pass{done(2, "2020-01-02")}, [][2]int64{{1, 2}}},
-		"another day":               {[]Pass{done(1, "2020-01-03")}, []Pass{done(2, "2020-01-02")}, nil},
-		"no dates":                  {[]Pass{done(1, "")}, []Pass{done(2, "")}, [][2]int64{{1, 2}}},
-		"no date on one":            {[]Pass{done(1, "")}, []Pass{done(2, "2020")}, [][2]int64{{1, 2}}},
-		"no dates before one":       {[]Pass{done(1, ""), done(3, "")}, []Pass{done(2, "2020"), done(4, "")}, [][2]int64{{1, 4}, {3, 2}}},
-		"started the same day":      {[]Pass{span(1, "2020-01-02", "")}, []Pass{span(2, "2020-01-02", "")}, [][2]int64{{1, 2}}},
-		"started another year":      {[]Pass{span(1, "2016", "")}, []Pass{span(2, "2024", "")}, nil},
-		"other starts, one end":     {[]Pass{span(1, "2019-12", "2020-02")}, []Pass{span(2, "2020-01", "2020-02")}, nil},
-		"a start in the span":       {[]Pass{span(1, "2015", "")}, []Pass{span(2, "2015-04", "2017")}, [][2]int64{{1, 2}}},
-		"an end in the span":        {[]Pass{span(1, "2015-04", "2017")}, []Pass{span(2, "", "2017-03")}, [][2]int64{{1, 2}}},
-		"a start before the span":   {[]Pass{span(1, "2015", "")}, []Pass{span(2, "2022-04", "2022-05")}, nil},
-		"a start and an end":        {[]Pass{span(1, "2020-01", "")}, []Pass{span(2, "", "2020-03")}, [][2]int64{{1, 2}}},
-		"a start, an end years on":  {[]Pass{span(1, "2010", "")}, []Pass{span(2, "", "2020")}, nil},
-		"an end years on, a start":  {[]Pass{span(1, "", "2020")}, []Pass{span(2, "2010", "")}, nil},
-		"an end before the start":   {[]Pass{span(1, "2020-06", "")}, []Pass{span(2, "", "2020-05")}, nil},
-		"a start and no date":       {[]Pass{span(1, "2020-06", "")}, []Pass{done(2, "")}, [][2]int64{{1, 2}}},
-		"the closest start":         {[]Pass{span(1, "2020-01", ""), span(3, "", "2020-03")}, []Pass{span(2, "", "2020-03")}, [][2]int64{{3, 2}}},
-		"finished and given up":     {[]Pass{done(1, "2020")}, []Pass{{ID: 2, Status: "dropped", Finished: "2020"}}, nil},
-		"given up on both":          {[]Pass{{ID: 1, Status: "dropped", Finished: "2020"}}, []Pass{{ID: 2, Status: "dropped", Finished: "2020"}}, [][2]int64{{1, 2}}},
-		"open and paused":           {[]Pass{open(1, "in_progress", "2020-01")}, []Pass{open(2, "paused", "2020-03")}, [][2]int64{{1, 2}}},
-		"paused and open":           {[]Pass{open(1, "paused", "2020-01")}, []Pass{open(2, "in_progress", "2020")}, [][2]int64{{1, 2}}},
-		"open since years apart":    {[]Pass{open(1, "in_progress", "2020")}, []Pass{open(2, "in_progress", "2021")}, nil},
-		"open, only paused dated":   {[]Pass{open(1, "in_progress", "")}, []Pass{open(2, "paused", "2019")}, nil},
-		"paused dated, open not":    {[]Pass{open(1, "paused", "2019")}, []Pass{open(2, "in_progress", "")}, nil},
-		"open dated, paused not":    {[]Pass{open(1, "paused", "")}, []Pass{open(2, "in_progress", "2019")}, [][2]int64{{1, 2}}},
-		"open on both, one dated":   {[]Pass{open(1, "in_progress", "")}, []Pass{open(2, "in_progress", "2019")}, [][2]int64{{1, 2}}},
-		"paused on both, one dated": {[]Pass{open(1, "paused", "2019")}, []Pass{open(2, "paused", "")}, [][2]int64{{1, 2}}},
-		"open again, ended before":  {[]Pass{open(1, "in_progress", "2024-05")}, []Pass{{ID: 2, Status: "in_progress", Finished: "2023-01"}}, nil},
-		"ended on both, open again": {[]Pass{{ID: 1, Status: "in_progress", Finished: "2024-02"}}, []Pass{{ID: 2, Status: "in_progress", Finished: "2024"}}, [][2]int64{{1, 2}}},
-		"open here, ended there":    {[]Pass{open(1, "in_progress", "2020")}, []Pass{{ID: 2, Status: "paused", Started: "2020", Finished: "2020"}}, nil},
-		"open again that year":      {[]Pass{open(1, "in_progress", "2024-05")}, []Pass{{ID: 2, Status: "in_progress", Finished: "2024-02"}}, nil},
-		"open and finished":         {[]Pass{open(1, "in_progress", "2020")}, []Pass{done(2, "2020")}, nil},
-		"the surest first":          {[]Pass{done(1, ""), done(3, "2020-01"), done(5, "2020-01-02")}, []Pass{done(2, "2020-01-02"), done(4, "2020-01-05")}, [][2]int64{{5, 2}, {3, 4}}},
-		"each once":                 {[]Pass{done(1, "2020")}, []Pass{done(2, "2020"), done(4, "2020")}, [][2]int64{{1, 2}}},
-		"the same season":           {[]Pass{season(done(1, "2020"), 10, 2)}, []Pass{season(done(2, "2020"), 10, 2)}, [][2]int64{{1, 2}}},
-		"another of that number":    {[]Pass{season(done(1, "2020"), 10, 2)}, []Pass{season(done(2, "2020"), 20, 2)}, nil},
-		"a season and the show":     {[]Pass{season(done(1, "2020"), 10, 1)}, []Pass{done(2, "2020")}, nil},
-		"seasons with no numbers":   {[]Pass{season(done(1, "2020"), 10, 0)}, []Pass{season(done(2, "2020"), 20, 0)}, nil},
+		"the same day":                 {[]Pass{done(1, "2020-01-02")}, []Pass{done(2, "2020-01-02")}, [][2]int64{{1, 2}}},
+		"a day in the year":            {[]Pass{done(1, "2020")}, []Pass{done(2, "2020-01-02")}, [][2]int64{{1, 2}}},
+		"another day":                  {[]Pass{done(1, "2020-01-03")}, []Pass{done(2, "2020-01-02")}, nil},
+		"no dates":                     {[]Pass{done(1, "")}, []Pass{done(2, "")}, [][2]int64{{1, 2}}},
+		"no date on one":               {[]Pass{done(1, "")}, []Pass{done(2, "2020")}, [][2]int64{{1, 2}}},
+		"no dates before one":          {[]Pass{done(1, ""), done(3, "")}, []Pass{done(2, "2020"), done(4, "")}, [][2]int64{{1, 4}, {3, 2}}},
+		"started the same day":         {[]Pass{span(1, "2020-01-02", "")}, []Pass{span(2, "2020-01-02", "")}, [][2]int64{{1, 2}}},
+		"started another year":         {[]Pass{span(1, "2016", "")}, []Pass{span(2, "2024", "")}, nil},
+		"other starts, one end":        {[]Pass{span(1, "2019-12", "2020-02")}, []Pass{span(2, "2020-01", "2020-02")}, nil},
+		"a start in the span":          {[]Pass{span(1, "2015", "")}, []Pass{span(2, "2015-04", "2017")}, [][2]int64{{1, 2}}},
+		"an end in the span":           {[]Pass{span(1, "2015-04", "2017")}, []Pass{span(2, "", "2017-03")}, [][2]int64{{1, 2}}},
+		"a start before the span":      {[]Pass{span(1, "2015", "")}, []Pass{span(2, "2022-04", "2022-05")}, nil},
+		"a start and an end":           {[]Pass{span(1, "2020-01", "")}, []Pass{span(2, "", "2020-03")}, [][2]int64{{1, 2}}},
+		"a start, an end years on":     {[]Pass{span(1, "2010", "")}, []Pass{span(2, "", "2020")}, nil},
+		"an end years on, a start":     {[]Pass{span(1, "", "2020")}, []Pass{span(2, "2010", "")}, nil},
+		"an end before the start":      {[]Pass{span(1, "2020-06", "")}, []Pass{span(2, "", "2020-05")}, nil},
+		"a start and no date":          {[]Pass{span(1, "2020-06", "")}, []Pass{done(2, "")}, [][2]int64{{1, 2}}},
+		"the closest start":            {[]Pass{span(1, "2020-01", ""), span(3, "", "2020-03")}, []Pass{span(2, "", "2020-03")}, [][2]int64{{3, 2}}},
+		"finished and given up":        {[]Pass{done(1, "2020")}, []Pass{{ID: 2, Status: "dropped", Finished: "2020"}}, nil},
+		"given up on both":             {[]Pass{{ID: 1, Status: "dropped", Finished: "2020"}}, []Pass{{ID: 2, Status: "dropped", Finished: "2020"}}, [][2]int64{{1, 2}}},
+		"open and paused":              {[]Pass{open(1, "in_progress", "2020-01")}, []Pass{open(2, "paused", "2020-03")}, [][2]int64{{1, 2}}},
+		"paused and open":              {[]Pass{open(1, "paused", "2020-01")}, []Pass{open(2, "in_progress", "2020")}, [][2]int64{{1, 2}}},
+		"open since years apart":       {[]Pass{open(1, "in_progress", "2020")}, []Pass{open(2, "in_progress", "2021")}, nil},
+		"open, only paused dated":      {[]Pass{open(1, "in_progress", "")}, []Pass{open(2, "paused", "2019")}, nil},
+		"paused dated, open not":       {[]Pass{open(1, "paused", "2019")}, []Pass{open(2, "in_progress", "")}, nil},
+		"open dated, paused not":       {[]Pass{open(1, "paused", "")}, []Pass{open(2, "in_progress", "2019")}, [][2]int64{{1, 2}}},
+		"open on both, one dated":      {[]Pass{open(1, "in_progress", "")}, []Pass{open(2, "in_progress", "2019")}, [][2]int64{{1, 2}}},
+		"paused on both, one dated":    {[]Pass{open(1, "paused", "2019")}, []Pass{open(2, "paused", "")}, [][2]int64{{1, 2}}},
+		"open again, ended before":     {[]Pass{open(1, "in_progress", "2024-05")}, []Pass{{ID: 2, Status: "in_progress", Finished: "2023-01"}}, nil},
+		"ended on both, open again":    {[]Pass{{ID: 1, Status: "in_progress", Finished: "2024-02"}}, []Pass{{ID: 2, Status: "in_progress", Finished: "2024"}}, [][2]int64{{1, 2}}},
+		"open here, ended there":       {[]Pass{open(1, "in_progress", "2020")}, []Pass{{ID: 2, Status: "paused", Started: "2020", Finished: "2020"}}, nil},
+		"caught up, paused over years": {[]Pass{until(1, "in_progress", "2021", true)}, []Pass{until(2, "paused", "2021", false)}, nil},
+		"paused over years, caught up": {[]Pass{until(1, "paused", "2021", false)}, []Pass{until(2, "in_progress", "2021", true)}, nil},
+		"caught up, paused next year":  {[]Pass{until(1, "in_progress", "2020", true)}, []Pass{until(2, "paused", "2020", false)}, [][2]int64{{1, 2}}},
+		"open again that year":         {[]Pass{open(1, "in_progress", "2024-05")}, []Pass{{ID: 2, Status: "in_progress", Finished: "2024-02"}}, nil},
+		"open and finished":            {[]Pass{open(1, "in_progress", "2020")}, []Pass{done(2, "2020")}, nil},
+		"the surest first":             {[]Pass{done(1, ""), done(3, "2020-01"), done(5, "2020-01-02")}, []Pass{done(2, "2020-01-02"), done(4, "2020-01-05")}, [][2]int64{{5, 2}, {3, 4}}},
+		"each once":                    {[]Pass{done(1, "2020")}, []Pass{done(2, "2020"), done(4, "2020")}, [][2]int64{{1, 2}}},
+		"the same season":              {[]Pass{season(done(1, "2020"), 10, 2)}, []Pass{season(done(2, "2020"), 10, 2)}, [][2]int64{{1, 2}}},
+		"another of that number":       {[]Pass{season(done(1, "2020"), 10, 2)}, []Pass{season(done(2, "2020"), 20, 2)}, nil},
+		"a season and the show":        {[]Pass{season(done(1, "2020"), 10, 1)}, []Pass{done(2, "2020")}, nil},
+		"seasons with no numbers":      {[]Pass{season(done(1, "2020"), 10, 0)}, []Pass{season(done(2, "2020"), 20, 0)}, nil},
 	} {
 		var got [][2]int64
 		for _, p := range samePasses(tc.keep, tc.from) {
@@ -1008,7 +1072,7 @@ func TestMergePassHours(t *testing.T) {
 		_, err := s.DB.ExecContext(ctx, `INSERT INTO steam_playtime (user_id, steam_id, app_id, minutes, since, seen_at, state, added, entry_id, pass_id)
 			VALUES (?1, '1', 5, 60, '2020-03-01T00:00:00Z', '2020-03-02T00:00:00Z', 'added', 60, ?2, ?3)`, u, b, from)
 		check(t, err)
-		must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, b, MergeChoices{Once: map[int64]int{from: 0}}))
+		must[EntriesMerged](t)(mergeShown(t, s, u, a, b, MergeChoices{Once: map[int64]int{from: 0}}))
 		p := must[Pass](t)(s.Pass(ctx, u, keep))
 		var state string
 		var added, on int64

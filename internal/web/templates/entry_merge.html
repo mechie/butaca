@@ -29,6 +29,7 @@
   <p class="meta" role="status" data-poll="merge-body">{{t "seasons.walking"}} <a href="/entries/{{pid $d.Keep.ID}}/merge?from={{pid $d.From.ID}}" data-fallback>{{t "action.reload"}}</a></p>
   <div class="actions"><a class="button" href="/health?show=twice" data-leave>{{t "action.cancel"}}</a></div>
   {{else}}
+  <input type="hidden" name="plan" value="{{$d.Plan}}">
   {{if $d.Seasons}}
   <button hidden formmethod="get" formaction="/entries/{{pid $d.Keep.ID}}/merge" tabindex="-1" aria-hidden="true"></button>
   <section>

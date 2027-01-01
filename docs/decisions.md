@@ -1344,7 +1344,7 @@ does what Fix match onto the other's work would, with no search.
 - **A pass on both counts once** unless unticked: same season, both
   finished, both given up or both still open, and dates that don't
   contradict each other (two open ones may have started on other days of
-  a year), nor make it count in years neither does. The kept one takes the
+  a year), nor change the years they count in. The kept one takes the
   finer dates, what it lacks, and everyone and the notes of both; the
   other goes to the Trash. Two different scores are the user's pick;
   the page says what else they differ in, and the kept one's stays.
@@ -1355,6 +1355,9 @@ does what Fix match onto the other's work would, with no search.
   genres and store links where it has none. A provider's stays in the catalog.
 - **Not from here**: two games entered by hand that go by different IDs
   at one store. The page says so and offers Not a problem.
+- **Nothing the page didn't say**: the form carries a hash of what moves
+  over (`EntriesMerge.Plan`), and is refused, shown again as things are
+  now, if that has changed since.
 - **Rejected: merging in one tap**, as nothing takes it back; and **Merge
   all**, as two films can share a title.
 

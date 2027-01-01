@@ -108,8 +108,13 @@ func TestHealthMergeSeasons(t *testing.T) {
 	if n := s.count(`#seasons li[data-hook=season]`); n != 2 {
 		t.Errorf("%d seasons, want AniList's two", n)
 	}
-	if n := s.count(`#watches a[href$="/edit"]`); n != 3 {
-		t.Errorf("%d watches, want 3", n)
+	on := map[string]int{}
+	for _, edit := range step(s, "the watches", chromedp.Evaluate[[]string](`[...document.querySelectorAll('#watches a[href$="/edit"]')].map((a) => a.getAttribute("href"))`)) {
+		s.open(edit)
+		on[s.value(`main select[name=season]`)]++
+	}
+	if len(on) != 2 || on[first] != 1 || on[second] != 2 {
+		t.Errorf("watches by season: %v, want one on %s and two on %s", on, first, second)
 	}
 }
 

@@ -3,12 +3,15 @@ package store
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mechie/butaca/internal/fuzzy"
 )
@@ -90,6 +93,27 @@ func (p Pass) When() fuzzy.Date {
 	return cmp.Or(p.Finished, p.Started)
 }
 
+// years are the ones a pass counts in by its dates, as v_entry_years.
+func (p Pass) years() map[int]bool {
+	out := map[int]bool{}
+	first, last := p.Started.Year(), p.Finished.Year()
+	for _, y := range []int{first, last} {
+		if y != 0 {
+			out[y] = true
+		}
+	}
+	if p.Ongoing || first == 0 {
+		return out
+	}
+	if last == 0 && p.Status == "in_progress" {
+		last = time.Now().Year()
+	}
+	for y := first; y <= last; y++ {
+		out[y] = true
+	}
+	return out
+}
+
 func (p Pass) open() bool { return p.Status == "in_progress" || p.Status == "paused" }
 
 // alike says how sure it is that a pass of each entry is the same one: 0
@@ -100,7 +124,18 @@ func alike(a, b Pass) int {
 	if a.SeasonID != b.SeasonID || a.open() != b.open() || !a.open() && a.Status != b.Status {
 		return 0
 	}
-	if _, _, ok := oneSpan(a, b); !ok {
+	started, finished, ok := oneSpan(a, b)
+	if !ok {
+		return 0
+	}
+	// As one they'd count in the years they do apart.
+	one := Pass{Status: a.Status, Ongoing: SamePass{a, b}.ongoing(), Started: started, Finished: finished}
+	if b.Status == "in_progress" {
+		one.Status = b.Status
+	}
+	apart := a.years()
+	maps.Copy(apart, b.years())
+	if !maps.Equal(one.years(), apart) {
 		return 0
 	}
 	x, y := a.When(), b.When()
@@ -119,7 +154,7 @@ func alike(a, b Pass) int {
 
 // oneSpan is when two passes started and finished, if they're one: as
 // precisely as either says. Not ok: they aren't, as their dates
-// contradict each other, or together would count in years neither does.
+// contradict each other.
 func oneSpan(a, b Pass) (started, finished fuzzy.Date, ok bool) {
 	started, finished = finer(a.Started, b.Started), finer(a.Finished, b.Finished)
 	if !agree(a.Started, b.Started) {
@@ -138,15 +173,6 @@ func oneSpan(a, b Pass) (started, finished fuzzy.Date, ok bool) {
 	}
 	// An open one that says it ended counts until then only.
 	if a.open() && (a.Finished == "") != (b.Finished == "") {
-		return "", "", false
-	}
-	// One in progress runs from its start until now, so the start isn't
-	// one that only a paused one says.
-	on, off := a, b
-	if a.Status == "paused" {
-		on, off = b, a
-	}
-	if on.Status == "in_progress" && off.Status == "paused" && on.Started == "" && off.Started != "" {
 		return "", "", false
 	}
 	return started, finished, true
@@ -267,6 +293,18 @@ func (s *Store) entriesMerge(ctx context.Context, userID, keep, from int64, seas
 	}
 	m.Backlog = m.From.InBacklog && !m.Keep.InBacklog && !slices.ContainsFunc(append(m.KeepPasses, m.FromPasses...), Pass.open)
 	return m, s.mergeGains(ctx, userID, &m)
+}
+
+// Plan stands for what the page says of the merge whatever the user picks
+// on it: one sent with another (MergeChoices.Plan) was shown something else.
+func (m EntriesMerge) Plan() string {
+	var passes []int64
+	for _, p := range m.FromPasses {
+		passes = append(passes, p.ID)
+	}
+	b, _ := json.Marshal([]any{passes, m.FromPlays, m.Recommenders, m.Tags, m.Collections, m.Owned, m.Backlog, m.Ranked, m.Counted,
+		m.Cover, m.DropsCover, m.Details, m.NewSeasons, m.Notes, m.Score})
+	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 
 // details is what the kept work, entered by hand, takes from the other
@@ -468,6 +506,8 @@ func (s *Store) mergeKeeps(ctx context.Context, userID int64, a, b Entry) (int64
 
 // MergeChoices is what the user picked on the merge's page.
 type MergeChoices struct {
+	// Plan is EntriesMerge.Plan, as the page showed it.
+	Plan string
 	// Once are the passes of the entry that goes that are the same as one
 	// of the kept entry's (EntriesMerge.Same), each with the score to
 	// keep: 0 where the two don't differ. Apart are the others, two for
@@ -565,6 +605,9 @@ var errMergeChanged = invalid("merge", "error.merge_changed")
 // chosen are the passes to count once, by the user's choices, which are
 // refused if they aren't among the ones offered.
 func (m EntriesMerge) chosen(in MergeChoices) ([]SamePass, error) {
+	if in.Plan != m.Plan() {
+		return nil, errMergeChanged
+	}
 	asked := 0
 	if m.Ask {
 		asked = len(m.Seasons)

@@ -5,8 +5,10 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -76,6 +78,16 @@ func (r mergeRig) page(keep, from int64) string {
 	return "/entries/" + r.id(keep) + "/merge?from=" + r.id(from)
 }
 
+// sent is what the page's form sends, as the page is now, with the fields given.
+func (r mergeRig) sent(keep, from int64, fields ...string) url.Values {
+	r.t.Helper()
+	m := regexp.MustCompile(`name="plan" value="(\w+)"`).FindStringSubmatch(r.get(r.page(keep, from)))
+	if m == nil {
+		r.t.Fatal("no plan on the page")
+	}
+	return form(append([]string{"from", r.id(from), "plan", m[1]}, fields...)...)
+}
+
 // A film from TMDB and by hand: the page keeps TMDB's, says what moves,
 // and asks about the watch on both; merging goes back to Library health,
 // with what it did.
@@ -110,24 +122,24 @@ func TestEntryMerge(t *testing.T) {
 
 	// Refused, the page comes back with what was picked.
 	post := "/entries/" + r.id(kept) + "/merge"
-	w = r.req(http.MethodPost, post, form("from", r.id(hand), "pass", r.id(both), "with_"+r.id(both), r.id(ours), "same", r.id(both), "score_"+r.id(both), "8", "pass", r.id(kept), "with_"+r.id(kept), r.id(ours)))
+	w = r.req(http.MethodPost, post, r.sent(kept, hand, "pass", r.id(both), "with_"+r.id(both), r.id(ours), "same", r.id(both), "score_"+r.id(both), "8", "pass", r.id(kept), "with_"+r.id(kept), r.id(ours)))
 	if w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("a pass that isn't on both: %d", w.Code)
 	}
 	contains(t, "refused", w.Body.String(), "This has changed. Check it again.", `value="8" checked`, " checked> Count it once")
-	w = r.req(http.MethodPost, post, form("from", r.id(hand), "pass", r.id(both), "with_"+r.id(both), r.id(ours), "pass", r.id(kept), "with_"+r.id(kept), r.id(ours)))
+	w = r.req(http.MethodPost, post, r.sent(kept, hand, "pass", r.id(both), "with_"+r.id(both), r.id(ours), "pass", r.id(kept), "with_"+r.id(kept), r.id(ours)))
 	lacks(t, "refused, unticked", w.Body.String(), " checked> Count it once")
 	contains(t, "refused, unticked", w.Body.String(), `value="7" checked`)
 
-	w = r.req(http.MethodPost, post, form("from", r.id(hand), "pass", r.id(both), "with_"+r.id(both), r.id(ours), "same", r.id(both), "score_"+r.id(both), "5"))
+	w = r.req(http.MethodPost, post, r.sent(kept, hand, "pass", r.id(both), "with_"+r.id(both), r.id(ours), "same", r.id(both), "score_"+r.id(both), "5"))
 	contains(t, "a score of neither", w.Body.String(), "This has changed. Check it again.", `value="7" checked`)
-	if w := r.req(http.MethodPost, post, form("from", r.id(hand), "pass", r.id(both), "same", r.id(both), "score_"+r.id(both), "8")); w.Code != http.StatusUnprocessableEntity {
+	if w := r.req(http.MethodPost, post, r.sent(kept, hand, "pass", r.id(both), "same", r.id(both), "score_"+r.id(both), "8")); w.Code != http.StatusUnprocessableEntity {
 		t.Errorf("with which of the kept one's unsaid: %d", w.Code)
 	}
 	// One logged since the page was opened hasn't been asked about.
-	contains(t, "asked about since", r.req(http.MethodPost, post, form("from", r.id(hand))).Body.String(), "This has changed. Check it again.", " checked> Count it once")
+	contains(t, "asked about since", r.req(http.MethodPost, post, r.sent(kept, hand)).Body.String(), "This has changed. Check it again.", " checked> Count it once")
 
-	w = r.req(http.MethodPost, post, form("from", r.id(hand), "pass", r.id(both), "with_"+r.id(both), r.id(ours), "same", r.id(both), "score_"+r.id(both), "8"))
+	w = r.req(http.MethodPost, post, r.sent(kept, hand, "pass", r.id(both), "with_"+r.id(both), r.id(ours), "same", r.id(both), "score_"+r.id(both), "8"))
 	if loc := w.Header().Get("Location"); w.Code != http.StatusSeeOther || loc != "/health?show=twice" {
 		t.Fatalf("merge: %d %s", w.Code, loc)
 	}
@@ -178,7 +190,7 @@ func TestEntryMergeSwap(t *testing.T) {
 	contains(t, "health", r.get("/health?show=twice"), `href="`+r.page(a, b)+`"`)
 	r.post("/health/dismiss", form("check", "twice", "a", r.id(a), "b", r.id(b)))
 	lacks(t, "dismissed", r.get("/health?dismissed=1"), "/merge?")
-	if v := toastValues(t, r.req(http.MethodPost, "/entries/"+r.id(b)+"/merge", form("from", r.id(a)))); v.Get("m") != "toast.merged_twice" || v.Get("s") != "" {
+	if v := toastValues(t, r.req(http.MethodPost, "/entries/"+r.id(b)+"/merge", r.sent(b, a))); v.Get("m") != "toast.merged_twice" || v.Get("s") != "" {
 		t.Errorf("toast %v", v)
 	}
 	if strings.Contains(r.log.String(), "removing") {
@@ -207,7 +219,7 @@ func TestEntryMergeDetails(t *testing.T) {
 	page = r.get(r.page(full, bare))
 	contains(t, "onto the full one", page, "<li>Nothing</li>")
 	lacks(t, "onto the full one", page, "Released", "Genres", "link to Steam")
-	r.post("/entries/"+r.id(bare)+"/merge", form("from", r.id(full)))
+	r.post("/entries/"+r.id(bare)+"/merge", r.sent(bare, full))
 	e, err := r.st.Entry(t.Context(), r.u, bare)
 	if w := e.Work; err != nil || w.ReleaseDate != "2001-02" || w.OriginalTitle != "El port" || len(w.Genres) != 2 || w.ExternalIDs["steam"] == nil {
 		t.Errorf("kept %+v, %v", e.Work, err)
@@ -231,7 +243,7 @@ func TestEntryMergeNewSeasons(t *testing.T) {
 	r.pass(long, store.PassInput{SeasonID: e.Seasons[1].ID, Status: "done"})
 	contains(t, "onto the short one", r.get(r.page(short, long)), "<li>S2 · Done</li>", "<li>2 seasons</li>")
 	lacks(t, "onto the long one", r.get(r.page(long, short)), "<li>1 season</li>", "<li>S")
-	r.post("/entries/"+r.id(short)+"/merge", form("from", r.id(long)))
+	r.post("/entries/"+r.id(short)+"/merge", r.sent(short, long))
 	if e, err := r.st.Entry(t.Context(), r.u, short); err != nil || len(e.Seasons) != 4 {
 		t.Errorf("seasons %+v, %v", e.Seasons, err)
 	}
@@ -246,13 +258,46 @@ func TestEntryMergeAnotherSince(t *testing.T) {
 	kept, hand := r.from("tmdb", 101, "movie", "Northbound"), r.hand("movie", "Northbound")
 	shown := r.pass(kept, store.PassInput{Status: "done", Finished: "2023"})
 	both := r.pass(hand, store.PassInput{Status: "done", Finished: "2023-09-17"})
-	post, body := "/entries/"+r.id(kept)+"/merge", form("from", r.id(hand), "pass", r.id(both), "with_"+r.id(both), r.id(shown), "same", r.id(both))
+	post, body := "/entries/"+r.id(kept)+"/merge", r.sent(kept, hand, "pass", r.id(both), "with_"+r.id(both), r.id(shown), "same", r.id(both))
 	since := r.pass(kept, store.PassInput{Status: "done", Finished: "2023-09-17"})
 	w := r.req(http.MethodPost, post, body)
 	if w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("merged with another watch: %d", w.Code)
 	}
 	contains(t, "refused", w.Body.String(), "This has changed. Check it again.", `name="with_`+r.id(both)+`" value="`+r.id(since)+`"`)
+}
+
+// Nor is a cover the page said moves over deleted, as the kept one got its
+// own meanwhile: the page says so first.
+func TestEntryMergeCoverSince(t *testing.T) {
+	t.Parallel()
+	r := newMergeRig(t)
+	a, b := r.hand("book", "Northbound"), r.hand("book", "Northbound")
+	cover := func(entry int64, name string) string {
+		t.Helper()
+		name = strings.Repeat(name, 26) + ".jpg"
+		for _, f := range []string{name, covers.Thumb(name)} {
+			r.do(os.WriteFile(filepath.Join(r.dir, f), []byte("\xff\xd8\xff"), 0o600))
+		}
+		_, err := r.st.DB.ExecContext(t.Context(), `UPDATE works SET cover_path = ? WHERE id = (SELECT work_id FROM library_entries WHERE id = ?)`, name, entry)
+		r.do(err)
+		return filepath.Join(r.dir, name)
+	}
+	theirs := cover(b, "b")
+	contains(t, "merge page", r.get(r.page(a, b)), "<li>Its cover</li>")
+	post, body := "/entries/"+r.id(a)+"/merge", r.sent(a, b)
+	cover(a, "a")
+	w := r.req(http.MethodPost, post, body)
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("merged: %d", w.Code)
+	}
+	contains(t, "refused", w.Body.String(), "This has changed. Check it again.", "The cover you added to the other one is deleted.", `name="plan" value="`+r.sent(a, b).Get("plan")+`"`)
+	if _, err := os.Stat(theirs); err != nil {
+		t.Error(err)
+	}
+	if w := r.req(http.MethodPost, post, r.sent(a, b)); w.Code != http.StatusSeeOther {
+		t.Errorf("sent again: %d", w.Code)
+	}
 }
 
 // Board games: which score, when both have one, and the plays that move.
@@ -267,11 +312,11 @@ func TestEntryMergeBoardGames(t *testing.T) {
 		r.do(err)
 	}
 	contains(t, "merge page", r.get(r.page(a, b)), "Which score?", `name="score" value="7" checked`, `name="score" value="9"`, "<li>1 play</li>", `Entered by hand · <span class="nowrap">1 play</span>`)
-	w := r.req(http.MethodPost, "/entries/"+r.id(a)+"/merge", form("from", r.id(b)))
+	w := r.req(http.MethodPost, "/entries/"+r.id(a)+"/merge", r.sent(a, b))
 	if w.Code != http.StatusUnprocessableEntity {
 		t.Errorf("with no score picked: %d", w.Code)
 	}
-	w = r.req(http.MethodPost, "/entries/"+r.id(a)+"/merge", form("from", r.id(b), "score", "9"))
+	w = r.req(http.MethodPost, "/entries/"+r.id(a)+"/merge", r.sent(a, b, "score", "9"))
 	if v := toastValues(t, w); v.Get("s") != "1 play moved over" {
 		t.Errorf("toast %v", v)
 	}
@@ -317,7 +362,7 @@ func TestEntryMergeSeasons(t *testing.T) {
 	r.checkCatalan(r.page(kept, hand))
 
 	// Other seasons picked: what's logged twice follows.
-	picks := []string{"from", r.id(hand), field(0), r.id(ours[0]), field(1), "0", field(2), r.id(ours[1]), "kept_season", r.id(ours[0]), "kept_season", r.id(ours[1])}
+	picks := []string{"from", r.id(hand), "plan", r.sent(kept, hand).Get("plan"), field(0), r.id(ours[0]), field(1), "0", field(2), r.id(ours[1]), "kept_season", r.id(ours[0]), "kept_season", r.id(ours[1])}
 	page = r.get("/entries/" + r.id(kept) + "/merge?" + form(picks...).Encode())
 	contains(t, "picked", page, `name="pass" value="`+r.id(third)+`"`)
 	lacks(t, "picked", page, `name="pass" value="`+r.id(both)+`"`)
@@ -367,13 +412,13 @@ func TestEntryMergeSeasonSince(t *testing.T) {
 	o, err := r.st.Entry(t.Context(), r.u, other)
 	r.do(err)
 	r.pass(other, store.PassInput{SeasonID: o.Seasons[1].ID, Status: "done"})
-	w := r.req(http.MethodPost, "/entries/"+r.id(kept)+"/merge", form("from", r.id(other)))
+	w := r.req(http.MethodPost, "/entries/"+r.id(kept)+"/merge", r.sent(kept, other))
 	if w.Code != http.StatusUnprocessableEntity {
 		t.Errorf("with a season unsaid: %d", w.Code)
 	}
 	contains(t, "refused", w.Body.String(), `<option value="`+r.id(k.Seasons[2].ID)+`" selected>`)
 	// Nor does a pick that isn't one of the kept show's lead to its number.
-	w = r.req(http.MethodPost, "/entries/"+r.id(kept)+"/merge", form("from", r.id(other), "season_"+r.id(o.Seasons[1].ID), r.id(o.Seasons[0].ID)))
+	w = r.req(http.MethodPost, "/entries/"+r.id(kept)+"/merge", r.sent(kept, other, "season_"+r.id(o.Seasons[1].ID), r.id(o.Seasons[0].ID)))
 	contains(t, "refused, with another's season", w.Body.String(), `<option value="`+r.id(k.Seasons[2].ID)+`" selected>`)
 }
 
@@ -481,11 +526,12 @@ func TestEntryMergeTwice(t *testing.T) {
 	kept, hand := r.from("tmdb", 101, "movie", "Northbound"), r.hand("movie", "Northbound")
 	ours := r.pass(kept, store.PassInput{Status: "done", Finished: "2023"})
 	both := r.pass(hand, store.PassInput{Status: "done", Finished: "2023"})
+	body := r.sent(kept, hand, "pass", r.id(both), "with_"+r.id(both), r.id(ours))
 	codes := make([]int, 4)
 	var wg sync.WaitGroup
 	for i := range codes {
 		wg.Go(func() {
-			codes[i] = r.req(http.MethodPost, "/entries/"+r.id(kept)+"/merge", form("from", r.id(hand), "pass", r.id(both), "with_"+r.id(both), r.id(ours))).Code
+			codes[i] = r.req(http.MethodPost, "/entries/"+r.id(kept)+"/merge", body).Code
 		})
 	}
 	wg.Wait()

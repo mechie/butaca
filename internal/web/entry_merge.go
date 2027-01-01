@@ -44,6 +44,7 @@ type entryMergeData struct {
 	Scores     []int
 	Score      int
 	DropsCover bool
+	Plan       string // what the page says, to tell by when it's sent
 	Blocked    string // why it can't be done, already in the user's language
 }
 
@@ -147,7 +148,7 @@ func (s *server) seasonPicks(f url.Values) map[int64]int64 {
 // entryMergeData is the page for m, with what the form sent, if it's one
 // being shown again.
 func (s *server) entryMergeData(r *http.Request, m store.EntriesMerge, sent url.Values) (entryMergeData, error) {
-	d := entryMergeData{Notes: m.Notes, DropsCover: m.DropsCover, Lines: mergeLines(reqCtx(r.Context()).printer, m)}
+	d := entryMergeData{Notes: m.Notes, DropsCover: m.DropsCover, Plan: m.Plan(), Lines: mergeLines(reqCtx(r.Context()).printer, m)}
 	p := reqCtx(r.Context()).printer
 	var err error
 	if d.Keep, err = s.mergeSide(r, m.Keep, m.KeepPasses, m.KeepPlays); err != nil {
@@ -454,7 +455,7 @@ func (s *server) entryMerge(w http.ResponseWriter, r *http.Request) {
 		seeOther(w, r, s.mergeURL(keep, from)) // which waits for the seasons
 		return
 	}
-	in := store.MergeChoices{Once: map[int64]int{}, With: map[int64]int64{}, Seasons: picks, Source: healthEntryOf(m.Keep).Source}
+	in := store.MergeChoices{Plan: f.Get("plan"), Once: map[int64]int{}, With: map[int64]int64{}, Seasons: picks, Source: healthEntryOf(m.Keep).Source}
 	in.Score, _ = strconv.Atoi(f.Get("score"))
 	for _, id := range f["kept_season"] {
 		season, _ := s.IDs.Decode(id)
@@ -474,6 +475,12 @@ func (s *server) entryMerge(w http.ResponseWriter, r *http.Request) {
 		var v *store.ValidationError
 		if !errors.As(err, &v) {
 			s.mergeFailed(w, r, keep, from, err)
+			return
+		}
+		// What it was refused for may have come after m was read.
+		m, merr := s.mergePreview(ctx, u, keep, from, picks)
+		if merr != nil {
+			s.mergeFailed(w, r, keep, from, merr)
 			return
 		}
 		d, derr := s.entryMergeData(r, m, f)
