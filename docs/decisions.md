@@ -1445,6 +1445,9 @@ minutes), and picks a title at random (`internal/store/fits.go`).
   Rejected: a choice of their own among the times.
 - **What isn't out yet shows only under Any length** too, a provider's
   film, show or game with no date included: it can't be watched tonight.
+  One known only by its year or month is out once that's over, as a
+  wishlist game is; or all that's announced for a year would show from
+  1 January.
   Assistants asking for a length don't get it either, by the UTC day.
 - **Every title is as likely to be picked**, wherever it is in the
   backlog, so its bottom comes up too. Live events and what isn't out yet

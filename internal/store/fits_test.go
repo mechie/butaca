@@ -106,6 +106,52 @@ func TestBacklogFits(t *testing.T) {
 	}
 }
 
+// A provider's film or game known by its year or month alone is out once
+// that's over; a book's, or one typed in, as it starts.
+func TestBacklogOut(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx, u := t.Context(), user(t, s, "alex@example.com")
+	for i, w := range []CatalogWork{
+		{Type: "movie", Title: "Film of a year", ReleaseDate: "2027", Source: "tmdb"},
+		{Type: "movie", Title: "Film of a month", ReleaseDate: "2027-01", Source: "tmdb"},
+		{Type: "movie", Title: "Film of a day", ReleaseDate: "2027-01-31", Source: "tmdb"},
+		{Type: "game", Title: "Game", ReleaseDate: "2027", Source: "igdb"},
+		{Type: "book", Title: "Book", ReleaseDate: "2027", Source: "openlibrary"},
+	} {
+		w.ExternalIDs, w.Metadata = map[string]any{w.Source: i + 1}, json.RawMessage(`{"runtime":90}`)
+		must[Added](t)(s.AddFromCatalog(ctx, u, w, true))
+	}
+	must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Typed", ReleaseDate: "2027", Backlog: true}))
+	for _, c := range []struct {
+		day         fuzzy.Date
+		fits, picks []string
+	}{
+		{"2026-12-31", nil, nil},
+		{"2027-01-01", nil, []string{"Book", "Typed"}},
+		{"2027-01-31", []string{"Film of a day"}, []string{"Book", "Film of a day", "Typed"}},
+		{"2027-02-01", []string{"Film of a month", "Film of a day"}, []string{"Book", "Film of a day", "Film of a month", "Typed"}},
+		{"2027-12-31", []string{"Film of a month", "Film of a day"}, []string{"Book", "Film of a day", "Film of a month", "Typed"}},
+		{"2028-01-01", []string{"Film of a year", "Film of a month", "Film of a day"}, []string{"Book", "Film of a day", "Film of a month", "Film of a year", "Game", "Typed"}},
+	} {
+		if got := backlogTitles(must[[]BacklogRow](t)(s.Backlog(ctx, u, BacklogFilter{Fits: 90, Today: c.day}, Window{}))); !slices.Equal(got, c.fits) {
+			t.Errorf("on %s %v fit, want %v", c.day, got, c.fits)
+		}
+		var picks []string
+		for i, of := 0, 1; i < of; i++ {
+			var p BacklogRow
+			var err error
+			p, of, err = s.PickBacklog(ctx, u, BacklogFilter{Today: c.day}, 7, i)
+			if check(t, err); of > 0 {
+				picks = append(picks, p.Title)
+			}
+		}
+		if slices.Sort(picks); !slices.Equal(picks, c.picks) {
+			t.Errorf("on %s the picks are %v, want %v", c.day, picks, c.picks)
+		}
+	}
+}
+
 // A show's sitting is its usual episode among those that count.
 func TestShowSitting(t *testing.T) {
 	t.Parallel()

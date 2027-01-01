@@ -37,9 +37,12 @@ func SittingSQL(w string) string {
 
 // OutSQL is whether the work whose works row has the SQL alias w is out by
 // the day the SQL day gives. A provider's film, show or game with no date
-// isn't yet; other works with none just lack it.
+// isn't yet, and one known by its year or month alone is once that's over,
+// as a wishlist game is; any other work is from the start of its date, and
+// with none just lacks it.
 func OutSQL(w, day string) string {
-	return `coalesce(` + w + `.release_date <= ` + day + `, ` + w + `.is_custom OR ` + w + `.type NOT IN ('movie', 'show', 'game'))`
+	lax := `(` + w + `.is_custom OR ` + w + `.type NOT IN ('movie', 'show', 'game'))`
+	return `coalesce(` + w + `.release_date || iif(` + lax + `, '', substr('-99-99', length(` + w + `.release_date) - 3)) <= ` + day + `, ` + lax + `)`
 }
 
 // where is the condition on works w, a backlog entry's work, that f
