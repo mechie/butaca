@@ -50,10 +50,11 @@
 
 {{/* How an account, or what a file brought, is doing. The regions a sync
    redraws are around the wishlist's box, never over it, and what a sync
-   finds comes below it, so it stays where it is. */}}
+   finds comes below it, so it stays where it is. A refused sign-in's page
+   doesn't follow the sync, which would lose what was typed. */}}
 {{define "store_account"}}{{$d := .Data}}{{$syncing := eq $d.Status.State "syncing"}}
 <div class="card group">
-  <div id="store-status" class="part"{{if $syncing}} data-poll="store-connect store-status store-games"{{end}}>
+  <div id="store-status" class="part"{{if and $d.Status.Reading (not .Error)}} data-poll="store-connect store-status store-games"{{end}}>
     <div class="setting-row">
       <span role="status"><span class="status{{with $d.Line.Class}} {{.}}{{end}}">{{$d.Line.Text}}</span> {{if or $d.Status.Name $d.Synced}}<span class="meta grant-meta">{{$d.Status.Name}}{{if and $d.Status.Name $d.Synced}} · {{end}}{{$d.Synced}}</span>{{end}}</span>
       {{if $syncing}}<a class="button small" href="/settings/stores/{{$d.Service}}" data-fallback>{{t "action.reload"}}</a>

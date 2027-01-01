@@ -443,6 +443,7 @@ type Status struct {
 	Service string
 	Account bool // it's connected, rather than its file brought
 	State   State
+	Reading bool      // a sync is under way, which State doesn't say of one signed out
 	Name    string    // the account's; "": not known
 	Synced  time.Time // when it was last read whole, or its file brought; zero: never
 	// CanWish: the account's wishlist can be read; Wishlist: and is.
@@ -474,7 +475,7 @@ func (s *Syncer) Statuses(ctx context.Context, userID int64) ([]Status, error) {
 		if i := slices.IndexFunc(accounts, func(a store.StoreAccount) bool { return a.Service == service }); i >= 0 {
 			a := accounts[i]
 			st.Account, st.Name, st.Synced, st.StoreCounts = a.Connected, a.Name, a.Synced, counts[service]
-			if st.State, err = s.state(ctx, userID, a); err != nil {
+			if st.State, st.Reading, err = s.state(ctx, userID, a); err != nil {
 				return nil, err
 			}
 			st.CanWish, st.Wishlist = a.Connected && s.CanWish(service), a.Wishlist
@@ -485,24 +486,27 @@ func (s *Syncer) Statuses(ctx context.Context, userID int64) ([]Status, error) {
 	return out, nil
 }
 
-func (s *Syncer) state(ctx context.Context, userID int64, a store.StoreAccount) (State, error) {
+// state is how an account is doing, and whether it's being read.
+func (s *Syncer) state(ctx context.Context, userID int64, a store.StoreAccount) (st State, reading bool, err error) {
 	if !a.Connected {
-		return OK, nil
+		return OK, false, nil
 	}
 	j, _, err := s.Queue.Latest(ctx, Kind, key(userID, a.Service))
-	switch {
-	case err != nil:
-		return "", err
-	case a.SignedOut: // until a sync gets in again, under way or not
-		return SignedOut, nil
-	case j.Pending && !j.Waiting && j.LastError == "":
-		return Syncing, nil
-	case j.LastError == ErrPrivate.Error():
-		return Private, nil
-	case j.LastError != "":
-		return Failed, nil
+	if err != nil {
+		return "", false, err
 	}
-	return OK, nil
+	reading = j.Pending && !j.Waiting && j.LastError == ""
+	switch {
+	case a.SignedOut: // until a sync gets in again
+		return SignedOut, reading, nil
+	case reading:
+		return Syncing, true, nil
+	case j.LastError == ErrPrivate.Error():
+		return Private, false, nil
+	case j.LastError != "":
+		return Failed, false, nil
+	}
+	return OK, false, nil
 }
 
 // plain is a connector's error to keep: a sentinel it wraps as itself,

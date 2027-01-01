@@ -131,7 +131,8 @@ func (s *Store) PlayRecord(ctx context.Context, userID, entryID int64) (PlayReco
 	}
 	rec.RecordedFrom = parseTS(from)
 	for _, g := range games {
-		if apps[g.app] && g.unrecorded.After(rec.RecordedFrom) {
+		// With no stretch yet, it can be from before this account.
+		if apps[g.app] && from != "" && g.unrecorded.After(rec.RecordedFrom) {
 			rec.RecordedFrom = g.unrecorded
 		}
 	}

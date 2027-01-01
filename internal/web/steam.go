@@ -29,6 +29,7 @@ func (s *server) steamStatus(ctx context.Context, userID int64) (storesync.Statu
 		return out, err
 	}
 	out.State = steamState(st)
+	out.Reading = out.State == storesync.Syncing
 	if out.Synced, err = s.store.SteamSynced(ctx, userID); err != nil {
 		return out, err
 	}

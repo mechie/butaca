@@ -195,7 +195,7 @@ func (s *server) storeLine(r *http.Request, st storesync.Status) storeLine {
 		return l
 	}
 	l.Class, l.Text = stateWords(p, st.State)
-	l.Syncing = st.State == storesync.Syncing
+	l.Syncing = st.Reading
 	if st.State == storesync.OK {
 		if st.Account {
 			l.Text = p.N("steam.count", st.Games)

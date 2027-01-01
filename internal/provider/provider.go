@@ -142,12 +142,14 @@ func DateOrYear(s string) fuzzy.Date {
 
 // emailPattern is an email address. Its end runs on over any further
 // "@", so that "a@b.c@d.e" goes whole rather than leaving "a@b.c".
-const emailPattern = `[^\s@()\[\]{}<>,;:"']+@[^\s@()\[\]{}<>,;:"']+\.[^\s()\[\]{}<>,;:"']+`
+const emailPattern = `[^@` + notInEmail + `]+@[^@` + notInEmail + `]+\.[^` + notInEmail + `]+`
+
+const notInEmail = spaces + `()\[\]{}<>,;:"'`
 
 var (
 	email          = regexp.MustCompile(emailPattern)
-	bracketedEmail = regexp.MustCompile(`\s*[(\[{<][^)\]}>]*` + emailPattern + `[^)\]}>]*[)\]}>]`)
-	bareEmail      = regexp.MustCompile(`(?i)\s*[-–—:|·,]?\s*(?:private\s+feed\s+)?(?:for\s+)?` + emailPattern)
+	bracketedEmail = regexp.MustCompile(`[` + spaces + `]*[(\[{<][^)\]}>]*` + emailPattern + `[^)\]}>]*[)\]}>]`)
+	bareEmail      = regexp.MustCompile(strings.ReplaceAll(`(?i)\s*[-–—:|·,]?\s*(?:private\s+feed\s+)?(?:for\s+)?`, `\s`, `[`+spaces+`]`) + emailPattern)
 )
 
 // HasEmail reports whether s holds an email address.

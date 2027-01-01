@@ -48,12 +48,16 @@
         B.drops = null;
         // Later when leaving, as it would cancel that; by then the page is
         // gone, unless leaving was called off.
-        if (stale) setTimeout(function () {
-          if (unsaved) return;
-          if (!beside) return location.reload();
-          asSaved();
-        }, leaving ? 5000 : 0);
+        if (stale) setTimeout(recover, leaving ? 5000 : 0);
       });
+    }
+    // recover draws the list as the server has it, unless a drop on its way
+    // is going to: beside a form on its own, else with the page.
+    function recover() {
+      if (!stale || unsaved) return;
+      if (beside) asSaved();
+      else if (list.querySelector(".dragging")) setTimeout(recover, 500);
+      else location.reload();
     }
     // asSaved draws the list alone as the server has it, or if it can't be
     // reached as it last was (until the next drop that's saved, which asks
@@ -67,6 +71,7 @@
       var moving = function () {
         return unsaved || list.querySelector(".dragging");
       };
+      var menu = function (li) { return li.querySelector(".row-menu[open]"); };
       var order = function () {
         return rows().map(function (li) { return li.dataset.id; }).join();
       };
@@ -82,20 +87,28 @@
         if (!there) throw new Error("no list");
         if (moving() || made !== before) return asSaved();
         stale = false;
-        var shown = order();
+        var shown = order(), at = document.activeElement;
+        var on = list.contains(at) && at.closest("li").dataset.id;
+        var open = rows().filter(menu).map(function (li) { return li.dataset.id; });
         list.textContent = "";
         B.each(there.children, function (li) {
           list.appendChild(document.adoptNode(li));
         });
         saved = rows();
+        saved.forEach(function (li) {
+          if (open.indexOf(li.dataset.id) >= 0) li.querySelector(".row-menu").open = true;
+          if (li.dataset.id === on) B.refocus(at, li);
+        });
         if (order() === shown) untold = false;
         tell(document.body.dataset.failed);
       }).catch(function (err) {
         if (err.message === "moved" || mine !== asks) return;
         if (moving() || made !== before) return asSaved();
+        var at = list.contains(document.activeElement) && document.activeElement;
         saved.forEach(function (li) {
           list.appendChild(li);
         });
+        if (at) at.focus({ preventScroll: true });
         ends();
         tell(document.body.dataset.offline);
       });
@@ -116,8 +129,14 @@
     function leave() {
       leaving = true;
       dropped = Promise.all([dropped].concat(waiting.splice(0).map(save)));
+      if (B.drops) B.drops = dropped; // should the page stay after all
     }
     window.addEventListener("pagehide", leave);
+    window.addEventListener("pageshow", function (ev) {
+      if (!ev.persisted) return;
+      leaving = false;
+      recover();
+    });
     // queue sends a drop once those before it are answered, unless it has
     // been queued again meanwhile (skipDrop).
     function queue(drop) {

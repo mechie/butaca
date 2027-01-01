@@ -106,7 +106,7 @@ var historyFields = map[string]map[string]fieldKind{
 	},
 	"plays": {
 		"date": fieldDate, "outcome": fieldOutcome, "notes": fieldText, "entry_id": fieldMove,
-		"players": fieldPlayers, "winners": fieldPlayers, "my_score": fieldNumber,
+		"players": fieldPlayers, "winners": fieldPlayers, "my_score": fieldText,
 		"source_ref": fieldHidden, "deleted_at": fieldHidden,
 	},
 	"entry_tags":  {"entry_id": fieldHidden, "tag_id": fieldHidden},
@@ -324,12 +324,15 @@ func fieldValue(p *i18n.Printer, kind fieldKind, v string) string {
 	case fieldPlayers:
 		var names []string
 		if json.Unmarshal([]byte(v), &names) == nil {
+			// A name that could read as several, or as one in quotes, goes in
+			// quotes, with its own closing ones doubled.
+			opens, closes, _ := strings.Cut(p.T("history.name_quoted", "|"), "|")
 			for i, n := range names {
 				switch {
 				case n == "":
 					names[i] = p.T("plays.me")
-				case strings.Contains(n, ","):
-					names[i] = p.T("history.name_quoted", n)
+				case strings.Contains(n, ",") || strings.HasPrefix(n, opens):
+					names[i] = p.T("history.name_quoted", strings.ReplaceAll(n, closes, closes+closes))
 				}
 			}
 			return strings.Join(names, ", ")
