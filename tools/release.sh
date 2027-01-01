@@ -44,6 +44,8 @@ REPO=${REPO:-$(git remote get-url origin | sed -E 's#(\.git)?/*$##; s#.*[:/]([^/
 OWNER=${REPO%%/*}
 DEFAULT=$(gh api "repos/$REPO" --jq .default_branch)
 HEAD_BRANCH=chore/release-$TAG
+# The merge is by the same address as the commits made here.
+EMAIL=$(git config user.email) || die "git has no user.email to commit and merge with"
 
 # The commit of the last of these refs that origin has (a peeled tag
 # after its tag), empty when it has none. Call it in an assignment, which
@@ -312,13 +314,22 @@ fi
 
 if [ -z "$SHA" ]; then
 	# Wait for the PR's required checks, then merge it.
-	HEAD_SHA=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)
+	PR_HEAD=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.node_id + " " + .head.sha')
+	HEAD_SHA=${PR_HEAD#* }
 	CHECKS=$(required "$BASE") || exit 1
 	wait_for "$HEAD_SHA" "$CHECKS" "PR #$PR_NUMBER" \
 		"Push a fix to $HEAD_BRANCH and run again, or close the PR and delete that branch to start over."
-	# sha: merge only the head whose checks passed; a newer push makes GitHub refuse.
-	SHA=$(gh api -X PUT "repos/$REPO/pulls/$PR_NUMBER/merge" -f merge_method=merge -f sha="$HEAD_SHA" --jq .sha) ||
+	# Through GraphQL, as REST's merge takes no author email and GitHub would
+	# pick one of the account's. expectedHeadOid: merge only the head whose
+	# checks passed; a newer push makes GitHub refuse.
+	SHA=$(gh api graphql -f id="${PR_HEAD% *}" -f head="$HEAD_SHA" -f email="$EMAIL" -f query='
+		mutation($id: ID!, $head: GitObjectID!, $email: String!) {
+			mergePullRequest(input: {pullRequestId: $id, expectedHeadOid: $head, authorEmail: $email, mergeMethod: MERGE}) {
+				pullRequest { mergeCommit { oid } }
+			}
+		}' --jq '.data.mergePullRequest.pullRequest.mergeCommit.oid // empty') ||
 		die "GitHub refused the merge (see above); if $HEAD_BRANCH moved, run again to check its new head, else fix it on PR #$PR_NUMBER"
+	[ -n "$SHA" ] || die "GitHub didn't say what it merged PR #$PR_NUMBER as; run again to go on from there"
 	gh api -X DELETE "repos/$REPO/git/refs/heads/$HEAD_BRANCH" >/dev/null 2>&1 || true
 	echo "Merged PR #$PR_NUMBER as $SHA."
 fi
