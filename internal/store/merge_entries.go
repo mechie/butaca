@@ -669,7 +669,10 @@ func mergeUserWorks(ctx context.Context, tx *sql.Tx, userID int64, m EntriesMerg
 		}
 	}
 	if !from.IsCustom {
-		if !m.Ask {
+		// Across AniList with nothing to ask, all that's on a season is in the
+		// Trash, and its number says nothing: it's left behind, to be of the
+		// whole show if restored (offGoneSeason).
+		if !m.Ask && !m.AcrossAniList() {
 			if err := moveSeasonPasses(ctx, tx, m.From.ID, from.ID, into.ID); err != nil {
 				return "", err
 			}
@@ -725,9 +728,11 @@ func mergeUserWorks(ctx context.Context, tx *sql.Tx, userID int64, m EntriesMerg
 
 // moveSeasons takes what's logged on the seasons of the entry that goes to
 // the kept show's, by the user's picks, what's in the Trash with it; what's
-// only there goes by number, unless AniList has other ones. One left as it is becomes a season entered by hand of the kept show, by its
-// number, if that's free and theirs mean the same, else after the others;
-// a provider's own stays where it is, for its other users.
+// only there goes by number, or is left behind across AniList
+// (offGoneSeason). One left as it is becomes a season entered by hand of
+// the kept show, by its number, if that's free and theirs mean the same,
+// else after the others; a provider's own stays where it is, for its other
+// users.
 func moveSeasons(ctx context.Context, tx *sql.Tx, m EntriesMerge) error {
 	move := func(from, to int64) error {
 		_, err := tx.ExecContext(ctx, `UPDATE passes SET season_work_id = ?, updated_at = `+nowSQL+` WHERE entry_id = ? AND season_work_id = ?`, to, m.From.ID, from)

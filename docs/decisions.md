@@ -1338,7 +1338,9 @@ does what Fix match onto the other's work would, with no search.
   to. Then the page asks where each season with something logged goes,
   with the likeliest picked (`match.MapMerged`: the one of the same name,
   else of the same number). A new season is as one entered by hand, by its
-  number if that's free, else, or with AniList's, after the others.
+  number if that's free, else, or with AniList's, after the others. A
+  season with only watches in the Trash isn't asked about: with AniList's,
+  they're of the whole show if restored.
 - **A pass on both counts once** unless unticked: same season, both
   finished, both given up or both still open, and dates that don't
   contradict each other (two open ones may have started on other days of

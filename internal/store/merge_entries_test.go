@@ -596,6 +596,37 @@ func TestMergeEntriesAnimeSeasons(t *testing.T) {
 	}
 }
 
+// A watch in the Trash on a season nothing else is logged on isn't asked
+// about. Between AniList's show and another provider's its number says
+// nothing, so restored later it's of the whole show, with all else it had;
+// between others it goes by number.
+func TestMergeEntriesTrashedSeason(t *testing.T) {
+	t.Parallel()
+	for name, x := range map[string]struct {
+		keep, from CatalogWork
+		season     int // the one it's on once restored
+	}{
+		"onto AniList's": {twinAnime(2), twin("show", 1, 2), 0},
+		"from AniList's": {twin("show", 1, 2), twinAnime(2), 0},
+		"by number":      {twin("show", 1, 2), twin("show", 2, 2), 2},
+	} {
+		s, ctx := newStore(t), t.Context()
+		u := user(t, s, "alex@example.com")
+		a := must[Added](t)(s.AddFromCatalog(ctx, u, x.keep, false)).EntryID
+		b := must[Added](t)(s.AddFromCatalog(ctx, u, x.from, false)).EntryID
+		gone := must[int64](t)(s.AddPass(ctx, u, b, PassInput{SeasonID: seasonOf(t, s, u, b, 2), Status: "done", Finished: "2021-03-04", Score: 8}))
+		check(t, s.TrashPass(ctx, u, gone))
+		if m := must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, b, nil)); m.Ask {
+			t.Errorf("%s: asked about %+v", name, m.Seasons)
+		}
+		must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, b, MergeChoices{Source: x.keep.Source}))
+		check(t, s.Restore(ctx, u, "pass", gone))
+		if p := must[Pass](t)(s.Pass(ctx, u, gone)); p.EntryID != a || p.SeasonIndex != x.season || p.Finished != "2021-03-04" || p.Score != 8 {
+			t.Errorf("%s: restored as %+v, want season %d", name, p, x.season)
+		}
+	}
+}
+
 // Between AniList's and another provider's it asks either way round, once
 // something is logged on a season, and AniList's is the one kept, however
 // little is on it.

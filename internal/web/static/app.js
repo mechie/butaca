@@ -1591,7 +1591,7 @@
     fetchPage(url.href).then(function (doc) {
       if (mine !== form.asked || !form.isConnected) return;
       if (had !== chosen(form)) {
-        swap(form, button, ids, entered); // ticked meanwhile, which the answer lacks
+        swap(form, button, ids, entered); // ticked or picked meanwhile, which the answer lacks
         return;
       }
       if (!redraw(doc, ids, false)) throw new Error("no region");
@@ -1624,7 +1624,7 @@
   // chosen is what's ticked and picked in a form, to tell a change by.
   function chosen(form) {
     return Array.prototype.filter.call(form.elements, function (i) {
-      return i.checked;
+      return i.checked || i.tagName === "SELECT";
     }).map(function (i) {
       return i.name + "=" + i.value;
     }).concat(Object.keys(ticked(form))).sort().join();
