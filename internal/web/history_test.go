@@ -142,6 +142,22 @@ func TestDescribeChange(t *testing.T) {
 	if strings.Join(l.Details, "|") != "Players: “Alex, Sam” → Alex, Sam" {
 		t.Errorf("a name with a comma: %q", l.Details)
 	}
+	// No two lists of names read the same.
+	for lang, want := range map[string][]string{
+		"en": {"Sam “Ace” Cole, Alex", "“Alex, B.”, “Sam, C.”", "“Alex, B.””, “Sam, C.”", "““Sam”””, Alex"},
+		"ca": {"Sam “Ace” Cole, Alex", "«Alex, B.», «Sam, C.»", "«Alex, B.”, “Sam, C.»", "“Sam”, Alex"},
+	} {
+		p := i18n.For(lang)
+		for i, names := range []string{`["Sam “Ace” Cole","Alex"]`, `["Alex, B.","Sam, C."]`, `["Alex, B.”, “Sam, C."]`, `["“Sam”","Alex"]`} {
+			if got := fieldValue(p, fieldPlayers, names); got != want[i] {
+				t.Errorf("%s, %s: %q, want %q", lang, names, got, want[i])
+			}
+		}
+	}
+	l = describeChange(p, store.Change{Table: "plays", Op: "update", Fields: []store.FieldChange{{Field: "my_score", Before: "9007199254740992", After: "9007199254740993"}}})
+	if strings.Join(l.Details, "|") != "My score: 9007199254740992 → 9007199254740993" {
+		t.Errorf("a long score: %q", l.Details)
+	}
 	l = describeChange(p, store.Change{Table: "plays", Op: "update", Label: "2026-10-02", Fields: []store.FieldChange{{Field: "date", Before: "2026-10-01", After: "2026-10-02"}}})
 	if l.Text != "Changed a play" || strings.Join(l.Details, "|") != "Date: 1 Oct 2026 → 2 Oct 2026" {
 		t.Errorf("a play's date changed: %q %q", l.Text, l.Details)
