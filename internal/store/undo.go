@@ -25,6 +25,7 @@ var undoTables = map[string]bool{
 	"activity":        true,
 	"recommendations": true,
 	"plays":           true,
+	"play_players":    false,
 	"entry_tags":      false,
 	"entry_owned":     false,
 	"pass_people":     false,
@@ -50,8 +51,9 @@ func undoable(table, op string) bool {
 // UndoChange reverses one change in an entry's history: an update's
 // fields go back to what they were, an added row is deleted (to the
 // Trash), a deleted one restored. It's refused when the fields have
-// changed again since (undo the later change first). The undo is itself
-// a change, logged like any other.
+// changed again since (undo the later change first). A save of a play goes
+// back whole, by the ID History gives it. The undo is itself a change,
+// logged like any other.
 func (s *Store) UndoChange(ctx context.Context, userID, entryID, changeID int64) error {
 	changes, err := s.history(ctx, userID, entryID, changeID, changeID, 1)
 	if err != nil {
@@ -59,6 +61,9 @@ func (s *Store) UndoChange(ctx context.Context, userID, entryID, changeID int64)
 	}
 	if len(changes) == 0 || !changes[0].Undoable {
 		return ErrNotFound
+	}
+	if changes[0].playID != 0 {
+		return s.undoPlay(ctx, userID, entryID, changeID)
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		return undoLeavingEntryWhole(ctx, tx, entryID, func() error {
@@ -77,11 +82,12 @@ func (s *Store) UndoChange(ctx context.Context, userID, entryID, changeID int64)
 // seasons than before (a Fix match undone after a pass was logged on the
 // new work's season, or back onto a work merged away since), or that
 // gives it a board game's rating, or a store a game is owned on, though
-// it's another type by now.
+// it's another type by now, or that leaves someone the winner of a play
+// nobody wins (its outcome changed apart from its players).
 func undoLeavingEntryWhole(ctx context.Context, tx *sql.Tx, entryID int64, undo func() error) error {
 	type state struct {
 		merged, gone, misrated, misowned bool
-		off                              int
+		off, miswon                      int
 	}
 	check := func() (st state, err error) {
 		err = tx.QueryRowContext(ctx, `SELECT e.merged_into IS NOT NULL, w.deleted_at IS NOT NULL,
@@ -89,7 +95,9 @@ func undoLeavingEntryWhole(ctx context.Context, tx *sql.Tx, entryID int64, undo 
 			w.type <> 'game' AND EXISTS (SELECT 1 FROM entry_owned o WHERE o.entry_id = e.id),
 			(SELECT count(*) FROM passes p WHERE p.entry_id = e.id AND p.deleted_at IS NULL AND p.season_work_id IS NOT NULL
 				AND NOT EXISTS (SELECT 1 FROM works sw WHERE sw.id = p.season_work_id AND sw.parent_id = e.work_id AND sw.deleted_at IS NULL))
-			FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.id = ?`, entryID).Scan(&st.merged, &st.gone, &st.misrated, &st.misowned, &st.off)
+			, (SELECT count(*) FROM plays pl WHERE pl.entry_id = e.id AND pl.outcome <> 'competitive'
+				AND EXISTS (SELECT 1 FROM play_players pp WHERE pp.play_id = pl.id AND pp.is_winner))
+			FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.id = ?`, entryID).Scan(&st.merged, &st.gone, &st.misrated, &st.misowned, &st.off, &st.miswon)
 		return st, err
 	}
 	before, err := check()
@@ -106,7 +114,7 @@ func undoLeavingEntryWhole(ctx context.Context, tx *sql.Tx, entryID int64, undo 
 	if err != nil {
 		return err
 	}
-	if after.gone && !before.gone || after.misrated && !before.misrated || after.misowned && !before.misowned || after.off > before.off {
+	if after.gone && !before.gone || after.misrated && !before.misrated || after.misowned && !before.misowned || after.off > before.off || after.miswon > before.miswon {
 		return invalid("undo", "error.undo_changed")
 	}
 	return nil
@@ -240,6 +248,18 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 		if n > 0 {
 			return changed
 		}
+		if c.Table == "play_players" {
+			// Merged into someone since (history marks it), or the play is
+			// gone, which only SQL run by hand does.
+			err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM people p WHERE p.id = ?1 ->> '$.person_id' AND `+mergedAway+`)
+				OR NOT EXISTS (SELECT 1 FROM plays WHERE id = ?1 ->> '$.play_id')`, before.String).Scan(&n)
+			if err != nil {
+				return err
+			}
+			if n > 0 {
+				return changed
+			}
+		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO `+t+` (`+keys.cols+`) VALUES (`+keys.values+`)`, keys.args...) // #nosec G202 -- see t
 		return err
 	}
@@ -303,10 +323,14 @@ func withRating(fields []string) []string {
 }
 
 // linkID is which of a link table's columns tell its rows apart: all of
-// them, but for entry_owned, whose rows say something of their link too.
+// them, but for entry_owned and play_players, whose rows say something of
+// their link too.
 func linkID(table string, cols []string) []string {
-	if table == "entry_owned" {
+	switch table {
+	case "entry_owned":
 		return []string{"entry_id", "service"}
+	case "play_players":
+		return []string{"play_id", "person_id"}
 	}
 	return cols
 }
@@ -352,18 +376,19 @@ func (s *Store) LastChange(ctx context.Context, userID, entryID int64) (int64, e
 // first: everything one tap did, for its toast's Undo. Either all of them
 // are undone or none is.
 func (s *Store) UndoChanges(ctx context.Context, userID, entryID, from, to int64) error {
-	return s.undoChanges(ctx, userID, entryID, from, to, true)
+	return s.undoChanges(ctx, userID, entryID, from, to, 0, true)
 }
 
-// undoChanges is UndoChanges; withRenumbered also undoes the renumbering
+// undoChanges is UndoChanges, of one play's changes alone if there's a
+// play; withRenumbered also undoes the renumbering
 // the entry's backlog moves made (renumbered), which UndoAction, visiting
 // every entry the action changed, undoes entry by entry.
-func (s *Store) undoChanges(ctx context.Context, userID, entryID, from, to int64, withRenumbered bool) error {
+func (s *Store) undoChanges(ctx context.Context, userID, entryID, from, to, play int64, withRenumbered bool) error {
 	changes, err := s.history(ctx, userID, entryID, from, to, -1)
 	if err != nil {
 		return err
 	}
-	changes = slices.DeleteFunc(changes, func(c Change) bool { return !c.inRange })
+	changes = slices.DeleteFunc(changes, func(c Change) bool { return !c.inRange || play != 0 && c.playID != play })
 	if len(changes) == 0 {
 		return ErrNotFound
 	}
@@ -376,7 +401,7 @@ func (s *Store) undoChanges(ctx context.Context, userID, entryID, from, to int64
 			changes = append(changes, others...)
 			slices.SortFunc(changes, func(a, b Change) int { return cmp.Compare(b.ID, a.ID) })
 		}
-		if changes, err = playAfterPasses(ctx, tx, changes); err != nil {
+		if changes, err = playAfterPasses(ctx, tx, playsFirst(changes)); err != nil {
 			return err
 		}
 		return undoLeavingEntryWhole(ctx, tx, entryID, func() error {

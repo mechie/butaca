@@ -628,10 +628,14 @@ func (sd *seeder) boardGames() {
 		Designer: "Lena Hart", Description: "Build piers, bid for cargo and race the tide.\n\n\"Ships don't wait.\"",
 		Escaped: "Build piers, bid for cargo and race the tide.&#10;&#10;&quot;Ships don't wait.&quot;"}.work(), false)
 	sd.play(harbour, store.PlayInput{Date: sd.day(90), Outcome: "competitive", Played: true, IWon: true, MyScore: 54, Others: []string{"Alex", "Sam"}})
-	sd.play(harbour, store.PlayInput{Date: sd.day(47), Outcome: "competitive", Played: true, MyScore: 41, Others: []string{"Alex", "Jordan"}, Winners: []string{"Jordan"}})
+	jordans := store.PlayInput{Date: sd.day(47), Outcome: "competitive", Played: true, MyScore: 41, Others: []string{"Alex", "Jordan"}, Winners: []string{"Alex"}}
+	misheard := sd.play(harbour, jordans)
 	sd.play(harbour, store.PlayInput{Date: sd.day(12), Outcome: "unfinished", Played: true, Others: []string{"the twins"}, Notes: "Called it at midnight."})
 	sd.play(harbour, store.PlayInput{Date: sd.day(150), Outcome: "competitive", Played: true, MyScore: 38, Others: []string{"Sam"}, Winners: []string{"Sam"}})
 	sd.play(harbour, store.PlayInput{Date: sd.day(210), Outcome: "competitive", Played: true, IWon: true, MyScore: 47, Others: []string{"Alex", "Riley"}, Notes: "First game with the long pier."})
+	// Logged with the wrong winner, and put right since.
+	jordans.Winners = []string{"Jordan"}
+	sd.do("correcting a play", func() error { return sd.s.UpdatePlay(sd.ctx, sd.u, misheard, jordans) })
 	sd.do("scoring a board game", func() error { return sd.s.RateEntry(sd.ctx, sd.u, harbour, store.Rating{Score: 8}) })
 	rescue, _ := sd.catalog(bggGame{ID: 8800002, Name: "Lighthouse Rescue", Year: y(3), Players: [2]int{1, 4}, Minutes: 45,
 		Designer: "Oskar Brandt", Description: "Keep the lamp lit and the boats off the rocks, together.",

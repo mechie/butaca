@@ -1,0 +1,23 @@
+{{/* A play's edit form: a sheet over its game's page. */}}
+{{define "content"}}
+{{$e := .Data.Entry}}{{$here := printf "/plays/%s" (pid .Data.ID)}}
+<form method="post" action="{{$here}}/edit{{if .Data.AllPlays}}?plays=all{{end}}" class="play-form" data-task="page" aria-labelledby="play-title">
+  {{template "was" .}}
+  <div class="sheet-head">
+    {{template "thumb" dict "Cover" $e.Work.CoverPath "Type" $e.Work.Type "Title" $e.Work.Shown}}
+    <div>
+      <p class="meta">{{t "plays.edit"}}</p>
+      <h1 id="play-title">{{$e.Work.Shown}}</h1>
+    </div>
+  </div>
+  <div class="panel-body stack">
+  {{template "play_fields" .}}
+  <a class="button link danger" href="{{$here}}/delete{{if .Data.AllPlays}}?back=/entries/{{pid $e.ID}}%3Fplays=all{{end}}">{{t "plays.delete"}}</a>
+  </div>
+  <div class="panel-foot">
+    <button class="primary" data-hook="save">{{t "plays.save"}}</button>
+    <a class="button" href="/entries/{{pid $e.ID}}{{if .Data.AllPlays}}?plays=all{{end}}" data-leave>{{t "action.cancel"}}</a>
+  </div>
+</form>
+{{template "people_list" .Data.People}}
+{{end}}

@@ -59,6 +59,9 @@ const (
 	entryTag  = `SELECT et.entry_id AS id, et.tag_id AS tag FROM entry_tags et JOIN tags t ON t.id = et.tag_id WHERE t.user_id = ?1 AND t.deleted_at IS NULL ORDER BY 1, 2 LIMIT 1`
 	entryEdit = `SELECT c.row_id AS id, c.id AS change FROM change_log c WHERE c.user_id = ?1 AND c.table_name = 'library_entries' AND c.op = 'update'
 		AND c.before ->> 'work_id' = c.after ->> 'work_id' ORDER BY c.id LIMIT 1`
+	// A play and who was on it.
+	playedWith = `SELECT p.id, pp.person_id AS who FROM plays p JOIN library_entries e ON e.id = p.entry_id JOIN play_players pp ON pp.play_id = p.id
+		JOIN people pe ON pe.id = pp.person_id AND pe.deleted_at IS NULL WHERE e.user_id = ?1 AND p.deleted_at IS NULL ORDER BY p.id, who LIMIT 1`
 	anyView = `SELECT id FROM saved_views WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`
 	anyColl = `SELECT id FROM collections WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`
 	// A collection of the user's, and an entry it lacks.
@@ -190,6 +193,9 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /entries/{id}/history/{change}/undo", ids: entryEdit},
 	{pattern: "POST /entries/{id}/undo", ids: entryEdit, form: "from={change}&to={change}"},
 	{pattern: "POST /entries/{id}/plays", ids: gameEntry, form: "date=2026-10-01&outcome=competitive&won=1&player=Sam&winner=Sam", invalid: "date=2026-13-01&outcome=competitive&won=1&players=Sam"},
+	{pattern: "GET /plays/{id}/edit", ids: anyPlay},
+	{pattern: "POST /plays/{id}/edit", ids: playedWith, form: "date=2026-10-02&outcome=competitive&played=1&player={who}&winner={who}&players=Sweep+player",
+		invalid: "date=2026-13-02&outcome=competitive&played=1&player={who}&winner={who}&players=Sweep+player&my_score=12"},
 	{pattern: "GET /plays/{id}/delete", ids: anyPlay},
 	{pattern: "POST /plays/{id}/delete", ids: anyPlay},
 

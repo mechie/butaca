@@ -151,7 +151,7 @@
     <h2>{{t "plays.title"}}</h2>
     {{if gt $st.Plays (len .Data.Plays)}}<a href="{{$here}}?plays=all#plays">{{t "plays.all" $st.Plays}} ›</a>{{end}}
   </div>
-  {{if .Data.Plays}}
+  {{if .Data.Plays}}{{$all := .Data.AllPlays}}
   <div class="cards">
   {{range .Data.Plays}}
   <article class="card play" data-hook="play">
@@ -160,7 +160,7 @@
       {{if .Won}}<span class="pill good" data-hook="won">{{icon "trophy"}}{{t "plays.won"}}</span>
       {{else if eq .Outcome "unfinished"}}<span class="pill dashed">{{t "outcome.unfinished"}}</span>
       {{else}}<span class="pill">{{t "plays.lost"}}</span>{{end}}
-      <a class="icon-button" href="/plays/{{pid .ID}}/delete?back={{$here}}" aria-label="{{t "plays.delete"}}">{{icon "trash"}}</a>
+      <a class="icon-button" href="/plays/{{pid .ID}}/edit{{if $all}}?plays=all{{end}}" data-sheet aria-label="{{t "plays.edit"}}">{{icon "pencil"}}</a>
     </p>
     {{with .Players}}<p class="people">{{range .}}{{template "person" dict "ID" .PersonID "Name" .Name "Self" .Self "Winner" .Winner "Score" .Score}}{{end}}</p>{{end}}
     {{with .Notes}}<div class="notes">{{md .}}</div>{{end}}

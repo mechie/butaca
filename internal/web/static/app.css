@@ -527,8 +527,8 @@ a.button.tool svg.icon { width: 16px; height: 16px; }
 .panel > form:has(> .panel-body) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .panel-title { margin: 0; padding: 0 var(--s-5) var(--s-2); font-size: 1.25rem; }
 .panel-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: var(--s-1) var(--s-5) var(--s-4); }
-.panel-body legend, .panel-body > .pair label, .panel-body > label { font-size: 0.8125rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-.panel-body select, .panel-body input:not([type=checkbox]) { text-transform: none; letter-spacing: 0; }
+.panel-body legend, .panel-body > :is(.pair, .play-notes) label, .panel-body > label { font-size: 0.8125rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.panel-body :is(select, textarea), .panel-body input:not([type=checkbox]) { text-transform: none; letter-spacing: 0; }
 .panel-foot { display: flex; align-items: center; gap: 10px; padding: var(--s-3) var(--s-4) calc(var(--s-4) + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
 .panel-foot .primary { flex: 1; }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
@@ -1785,6 +1785,15 @@ svg.spread a:focus-visible .fill { stroke: var(--fg); stroke-width: 2px; }
 /* Plays and Share */
 /* Log a play: the form fills the sheet, its body scrolls, Save stays. */
 .play-form { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.play-notes { display: grid; gap: 14px; }
+.play-notes input { max-width: 8rem; }
+/* Edit a play: the same sheet, over the page. */
+.sheet-body:has(> .play-form) { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0; overflow: visible; }
+.play-form > .sheet-head { padding-inline: var(--s-5); padding-bottom: var(--s-3); }
+.sheet .play-form [data-leave] { display: none; }
+main > .play-form > :is(.sheet-head, .panel-body, .panel-foot) { padding-inline: 0; }
+main > .play-form > .panel-body { overflow: visible; }
+.play-form .danger { align-self: center; }
 .play-form .pair input { width: 100%; min-width: 0; }
 .play-form .field-chip input[type=date] { padding-right: var(--s-1); }
 /* A player row: tap it to include them; the tick says who's in. */
@@ -1909,6 +1918,7 @@ a.notice.not-this { margin-top: var(--s-6); }
   .sheet .grab, .sheet-menu .grab { display: none; }
   .sheet .surprise { margin-top: var(--s-3); }
   .sheet-body, .panel-foot { padding-bottom: var(--s-4); }
+  .sheet .play-form > .sheet-head { padding-top: var(--s-2); }
   /* More covers to a row. */
   .posters, .covers { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .covers.balanced:has(> li:last-child:is(:nth-child(-n+4), :nth-child(7), :nth-child(8))) { grid-template-columns: repeat(4, minmax(0, 1fr)); }

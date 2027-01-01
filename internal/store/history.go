@@ -12,7 +12,10 @@ import (
 	"strings"
 )
 
-// Change is one change_log row, with the fields that changed.
+// Change is one change_log row, with the fields that changed. A save of a
+// board game play is one Change in History, though it's several rows: its ID
+// is the newest one's (for a play just logged, the play's own), and
+// PlayFields tell what became of the players.
 type Change struct {
 	ID     int64
 	At     string
@@ -31,6 +34,14 @@ type Change struct {
 	// inRange: undoable with the rest of its operation (a rematch's or a
 	// merge's toast), though not on its own.
 	inRange bool
+	// playID is the board game play a change to it or to its players is
+	// of, was and is the player's row before and after (nil: not there).
+	playID  int64
+	was, is *seat
+	// imported: logged a play by importing an export.
+	imported bool
+	// from is the first of the changes it tells, a play's edit (tellPlays).
+	from int64
 	// play is what undoing it adds to a playthrough's hours beyond its
 	// own fields: minutes of Steam play that come or go with it.
 	play int64
@@ -49,7 +60,8 @@ type FieldChange struct {
 }
 
 // entryTables are the tables of an entry's own changes (change_log.entry_id)
-// that its history shows; HistoryTables adds its work's.
+// that its history shows; HistoryTables adds its work's. Changes to a
+// play's players are told as the play's (tellPlays).
 var (
 	entryTables   = []string{"library_entries", "pass_people", "passes", "activity", "recommendations", "entry_tags", "entry_owned", "plays"}
 	HistoryTables = append([]string{"works"}, entryTables...)
@@ -66,7 +78,10 @@ var (
 // so they don't say when someone else added it.
 func (s *Store) History(ctx context.Context, userID, entryID int64) ([]Change, error) {
 	changes, err := s.history(ctx, userID, entryID, 0, math.MaxInt64, -1)
-	return slices.DeleteFunc(changes, func(c Change) bool { return !c.Shown() }), err
+	if err != nil {
+		return nil, err
+	}
+	return s.tellPlays(ctx, slices.DeleteFunc(changes, func(c Change) bool { return !c.Shown() }))
 }
 
 // history is History's changes with IDs from from to to, at most limit
@@ -98,12 +113,13 @@ func (s *Store) history(ctx context.Context, userID, entryID, from, to int64, li
 	}, `SELECT c.id, c.at, c.table_name, c.op, c.row_id, c.before, c.after,
 			coalesce(CASE c.table_name
 				WHEN 'pass_people' THEN (SELECT name FROM people WHERE id = coalesce(c.after ->> 'person_id', c.before ->> 'person_id'))
+				WHEN 'play_players' THEN (SELECT name FROM people WHERE id = coalesce(c.after ->> 'person_id', c.before ->> 'person_id'))
 				WHEN 'entry_tags' THEN (SELECT name FROM tags WHERE id = coalesce(c.after ->> 'tag_id', c.before ->> 'tag_id'))
 				WHEN 'entry_owned' THEN coalesce(c.after ->> 'service', c.before ->> 'service')
 				WHEN 'recommendations' THEN (SELECT name FROM people WHERE id = coalesce(c.after ->> 'person_id', c.before ->> 'person_id'))
 			END, '')
 		FROM change_log c
-		WHERE +c.id BETWEEN ?4 AND ?5 AND ((c.user_id = ?1 AND c.entry_id = ?2 AND c.table_name IN ('steam_playtime', '`+strings.Join(entryTables, "', '")+`'))
+		WHERE +c.id BETWEEN ?4 AND ?5 AND ((c.user_id = ?1 AND c.entry_id = ?2 AND c.table_name IN ('steam_playtime', 'play_players', '`+strings.Join(entryTables, "', '")+`'))
 			OR (c.table_name = 'works' AND c.row_id IN (SELECT ?3 UNION ALL SELECT id FROM works WHERE parent_id = ?3)
 				AND (c.user_id = ?1 OR (c.user_id IS NULL AND c.id > (
 					SELECT coalesce(max(e.id), 0) FROM change_log e
@@ -117,6 +133,11 @@ func (s *Store) history(ctx context.Context, userID, entryID, from, to int64, li
 	// removal is refused.
 	again, err := queryList(ctx, s.q(ctx), scanOne[int64],
 		`SELECT r.id FROM recommendations r WHERE r.entry_id = ? AND r.deleted_at IS NOT NULL AND `+namedAgain, entryID)
+	if err != nil {
+		return nil, err
+	}
+	// People merged away: whoever came off a play can't be put back on it.
+	merged, err := queryList(ctx, s.q(ctx), scanOne[int64], `SELECT p.id FROM people p WHERE p.user_id = ? AND `+mergedAway, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -142,6 +163,10 @@ func (s *Store) history(ctx context.Context, userID, entryID, from, to int64, li
 			c.Fields = append(c.Fields, moves...)
 		}
 		c.Undoable = c.Undoable && c.Shown()
+		if err := c.ofPlay(l.row, l.before, l.after); err != nil {
+			return nil, err
+		}
+		c.Superseded = c.Superseded || c.Op == "delete" && c.was != nil && slices.Contains(merged, c.was.person)
 		out[i] = c
 	}
 	return out, nil
@@ -172,6 +197,14 @@ func superseded(now map[string]map[string]json.RawMessage, table, op string, row
 		}
 		link, _ := json.Marshal(id)
 		key = table + " " + string(link)
+		if moved := b["person_id"]; op == "update" && string(moved) != string(a["person_id"]) {
+			// A merge of people: the link under the one merged away is gone.
+			id["person_id"] = moved
+			link, _ := json.Marshal(id)
+			if gone := table + " " + string(link); now[gone] == nil {
+				now[gone] = nil
+			}
+		}
 	}
 	cur, seen := now[key]
 	if !seen {

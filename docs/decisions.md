@@ -198,6 +198,12 @@ write path can forget it, a stock `sqlite3` shell included.
   list puts the other entries' places back with it, and is refused once
   the backlog changed since (an entry placed among the new keys would
   land elsewhere among the old ones).
+- **A save of a play is one change** (2026-12-30), whoever it adds, drops
+  or makes the winner: a line for each player would say little and undo by
+  halves. The log doesn't say which transaction wrote a change, so the
+  history tells a save by the order `UpdatePlay` writes in (`tellPlays`).
+  Undoing a play just logged leaves its players on it, for the Trash to
+  bring back.
 - **A restore's undo trashes the row again as of when it was trashed**,
   so that trash can still be undone after it.
 - **Checked by a model test**: `FuzzUndo` (`internal/store`) undoes
@@ -209,7 +215,8 @@ write path can forget it, a stock `sqlite3` shell included.
   alone, one would leave the rest behind. A pass's season picked within
   the same show is the exception. An undo is refused if it would leave
   the entry merged away, on a work gone since or one the user holds
-  again, or a pass off its work's live seasons.
+  again, a pass off its work's live seasons, or a winner on a play that
+  its outcome says nobody won.
 - **Back from the Trash** (restored or undone), a pass whose season has
   gone since is a whole-show pass; a recommender the entry lists again
   since is refused, as adding them again is.
@@ -274,6 +281,11 @@ aside, the name spelled as typed first.
 - A co-op play is won or lost by the table, so it counts toward the win
   rate by its outcome; an unfinished play has no winner and is out of the
   win rate, like a given-up pass.
+- **A play is edited in the sheet it's logged in** (2026-12-30), opened by
+  its pencil, with Delete inside as in a pass's form, not a bin beside the
+  pencil. A play known by its year or month gets the fields that can say
+  so, as a calendar would make up a day. The form has only the user's
+  score: anyone else's, from an import, stays as it was.
 - **Live events** keep venue, city and performers in `passes.details`;
   edits merge (`json_patch`), so keys an import adds stay.
 

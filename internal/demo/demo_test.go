@@ -341,6 +341,7 @@ var features = []struct{ name, query string }{
 	{"a competitive play lost", `SELECT count(*) FROM plays p JOIN play_players pp ON pp.play_id = p.id WHERE p.outcome = 'competitive' AND pp.is_self AND NOT pp.is_winner`},
 	{"a co-op win", `SELECT count(*) FROM plays WHERE outcome = 'coop_win' AND deleted_at IS NULL`},
 	{"a co-op loss", `SELECT count(*) FROM plays WHERE outcome = 'coop_loss'`},
+	{"a play corrected since", `SELECT count(*) FROM change_log WHERE table_name = 'play_players' AND op = 'delete' AND entry_id IS NOT NULL`},
 	{"an unfinished play", `SELECT count(*) FROM plays WHERE outcome = 'unfinished'`},
 	{"a board game score", `SELECT count(*) FROM library_entries WHERE score IS NOT NULL`},
 	{"a score with a decimal (a show's seasons scored apart)", `SELECT count(*) FROM v_library WHERE score <> CAST(score AS INTEGER)`},

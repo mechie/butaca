@@ -56,6 +56,8 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("POST /entries/{id}/history/{change}/undo", s.undo)
 	mux.HandleFunc("POST /entries/{id}/undo", s.undoTap)
 	mux.HandleFunc("POST /entries/{id}/plays", s.playAdd)
+	mux.HandleFunc("GET /plays/{id}/edit", s.playEditForm)
+	mux.HandleFunc("POST /plays/{id}/edit", s.playEdit)
 	mux.HandleFunc("GET /plays/{id}/delete", s.playDeleteConfirm)
 	mux.HandleFunc("POST /plays/{id}/delete", s.playDelete)
 

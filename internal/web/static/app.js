@@ -77,6 +77,8 @@
 //   data-ends="value…" status choices that end a pass: picking one turns   pass form
 //                      on Today for its finish date, while that's empty
 //   data-until="name…" a note that goes once one of those fields changes  log sheet
+//   data-player        a play's row for someone: a winner was there, and   log and edit play
+//                      whoever wasn't didn't win
 //   data-pick          dropdown of radio buttons: shows the one picked,    service_field
 //                      and shuts once it's tapped
 //   data-people="role" text field shown as chips (people_list's datalist   people fields
@@ -770,6 +772,13 @@
     if (pick.fold) pick.fold.cancel(); // still opening, it would open again
     pick.open = false;
     pick.querySelector("summary").focus();
+  });
+  document.addEventListener("change", function (ev) {
+    var row = ev.target.closest && ev.target.closest("[data-player]");
+    if (!row) return;
+    var there = row.querySelector(".who input"), won = row.querySelector(".won input");
+    if (ev.target === won && won.checked) there.checked = true;
+    if (ev.target === there && !there.checked) won.checked = false;
   });
   // A link marked data-sheet opens its page's form as a sheet over this
   // one, so a quick task (done and a score) comes back to where it began.

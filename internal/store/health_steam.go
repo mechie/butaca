@@ -517,7 +517,7 @@ func (s *Store) UndoRange(ctx context.Context, userID, from, to int64) error {
 			return ErrNotFound
 		}
 		for _, id := range entries {
-			if err := s.undoChanges(ctx, userID, id, from, to, false); err != nil {
+			if err := s.undoChanges(ctx, userID, id, from, to, 0, false); err != nil {
 				return err
 			}
 		}
