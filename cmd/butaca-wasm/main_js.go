@@ -22,6 +22,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"syscall/js"
 	_ "time/tzdata" // a browser has no zoneinfo for the visitor's time zone
@@ -59,7 +60,15 @@ func serve(ctx context.Context, s *demosite.Server, req js.Value) (js.Value, err
 	if v := req.Get("body"); v.Truthy() {
 		body = bytesFromJS(v)
 	}
-	r := httptest.NewRequest(method, req.Get("url").String(), bytes.NewReader(body))
+	at := req.Get("url").String()
+	if _, err := url.ParseRequestURI(at); err != nil { // "/100%", which NewRequest panics on
+		o := js.Global().Get("Object").New()
+		o.Set("status", http.StatusBadRequest)
+		o.Set("headers", js.Global().Get("Array").New())
+		o.Set("body", bytesToJS([]byte("400 Bad Request")))
+		return o, nil
+	}
+	r := httptest.NewRequest(method, at, bytes.NewReader(body))
 	hs := req.Get("headers")
 	for i := range hs.Length() {
 		r.Header.Add(hs.Index(i).Index(0).String(), hs.Index(i).Index(1).String())
