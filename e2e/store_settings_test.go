@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/chromedp/chromedp"
 )
@@ -393,7 +394,7 @@ func TestPollFromBeforeSaving(t *testing.T) {
 }
 
 // A store that no longer takes the sign-in, found out by the sync a change
-// starts: the page asks for it again.
+// starts: the page asks for it again, until one gets in.
 func TestSignedOutBySaving(t *testing.T) {
 	gate, gated := gateStores(t)
 	gate.answer("gog", http.StatusOK)
@@ -411,6 +412,41 @@ func TestSignedOutBySaving(t *testing.T) {
 	s.eventually("the sign-in", func(context.Context) bool { return s.count(connect) == 1 })
 	s.wantContains("#store-connect", "GOG")
 	s.box("signed out", true)
+
+	// A sync that gets in after all is followed to its end too.
+	gate.answer("gog", 0)
+	s.tapWish()
+	s.tapWish()
+	s.polled()
+	s.wantContains("#store-status", "No longer connected")
+	gate.answer("gog", http.StatusOK)
+	s.eventually("the sync to end", func(context.Context) bool { return s.count(syncNow) == 1 && s.count(connect) == 0 })
+}
+
+// A sign-in refused while a sync is under way stays as it was typed.
+func TestSignInRefusedDuringSync(t *testing.T) {
+	gate, gated := gateStores(t)
+	gate.answer("gog", http.StatusOK)
+	s := start(t, gated)
+	s.connectGOG()
+	s.eventually("the sync to end", func(context.Context) bool { return s.count(syncNow) == 1 })
+	gate.answer("gog", http.StatusUnauthorized)
+	s.tapWish()
+	const field = `#store-connect [name=input]`
+	s.eventually("the sign-in", func(context.Context) bool { return s.count(field) == 1 })
+	gate.answer("gog", 0)
+	s.tapWish()
+	s.tapWish()
+	s.polled()
+	s.set(field, "!!!")
+	s.tap(`#store-connect button.primary`)
+	s.eventually("the page that says why", func(context.Context) bool { return s.count(`.invalid `+field+`, .invalid > [name=input]`) == 1 })
+	s.wantRejected()
+	time.Sleep(2500 * time.Millisecond) // time for two polls
+	if v := s.value(field); v != "!!!" {
+		t.Errorf("it holds %q, want what was typed", v)
+	}
+	gate.answer("gog", http.StatusOK)
 }
 
 // Going back to a store's page shows what's saved, not what the box was
@@ -433,6 +469,12 @@ func TestWishlistGoingBack(t *testing.T) {
 	settled()
 	s.history("back", "/library")
 	s.history("back", gogPage)
+	// The one the browser kept may show first.
+	s.eventually("the box as saved", func(ctx context.Context) bool {
+		on, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`document.querySelector("`+wishBox+`").checked`))
+		return err == nil && !on
+	})
+	s.settle()
 	s.box("gone back", false)
 }
 

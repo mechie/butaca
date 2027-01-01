@@ -269,6 +269,13 @@ func TestStoreStates(t *testing.T) {
 		lacks(t, tc.name, page, append(tc.lacks, "data-poll")...)
 	}
 
+	// Trying again, as a changed setting does, the page follows it.
+	c.post(path+"/wishlist", form("wishlist", "1"))
+	contains(t, "signed out, and read again", c.get(path), "No longer connected", "data-poll")
+	contains(t, "signed out, and read again", c.storeRow("gog"), "No longer connected", "data-poll")
+	runJobs(t, r)
+	lacks(t, "still signed out", c.get(path)+c.storeRow("gog"), "data-poll")
+
 	// Signed out, the inbox says so; not on tabs that have no games.
 	const notice = `href="/settings/stores/gog" data-hook="signed-out"`
 	for _, p := range []string{"/inbox", "/inbox?show=played", "/inbox?show=unplayed"} {
