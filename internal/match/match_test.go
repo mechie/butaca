@@ -806,6 +806,15 @@ func TestSearchTitle(t *testing.T) {
 		{"Harbor Talk (private feed for a@example.com: private.example.com./rss)", "https://private.example.com/rss", "Harbor Talk"},
 		{"Harbor (Talk (https://example.com/rss))", "", "Harbor (Talk)"},
 		{"https://example.com/rss - Harbor Talk", "", "Harbor Talk"},
+		// Any space ends an address, and a word before it.
+		{"Night https://example.com/rss\u00a0Harbor Talk", "", "Night\u00a0Harbor Talk"},
+		{"Night\u00a0feeds.example.com/rss\u2003Harbor Talk", "https://feeds.example.com/rss", "Night\u2003Harbor Talk"},
+		{"Night Harbor\u00a0sam:a-token@feeds.example.com\u00a0Talk", "https://feeds.example.com/rss", "Night Harbor\u00a0Talk"},
+		{"Night Harbor\u00a0sam:a-token@localhost\u00a0Talk", "http://localhost/rss", "Night Harbor\u00a0Talk"},
+		{"Night Harbor\u00a0someone@example.com\u00a0Talk", "", "Night Harbor\u00a0Talk"},
+		{"Harbor Talk\u00a0(private\u00a0feed for\u00a0someone@example.com)", "", "Harbor Talk"},
+		{"Harbor Talk\u00a0– private\u00a0feed\u00a0for\u00a0someone@example.com", "", "Harbor Talk"},
+		{"Harbor Talk (\u00a0https://example.com/rss", "", "Harbor Talk"},
 		// What's right against the address goes too, as it can't be told from it.
 		{"Harbor Talk-feeds.example.com/a-token", "https://feeds.example.com/a-token", "Harbor"},
 		{"Harbor feeds.example.com./rss Talk", "https://feeds.example.com/rss", "Harbor Talk"},

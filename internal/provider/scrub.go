@@ -12,8 +12,12 @@ import (
 	"golang.org/x/net/idna"
 )
 
+// spaces, in a class, are the characters unicode.IsSpace takes: \s has only
+// ASCII's, and a title can have a no-break space.
+const spaces = `\s\v\x{85}\p{Z}`
+
 // anyURL matches a URL of any scheme. Its group is cut's.
-var anyURL = regexp.MustCompile(`()[\w+.-]*://\S*`)
+var anyURL = regexp.MustCompile(`()[\w+.-]*://[^` + spaces + `]*`)
 
 // feedAddress matches the feed's address at host h in a title, with or
 // without a scheme, and the rest of its word. The host alone can be the
@@ -29,16 +33,17 @@ func feedAddress(h string) *regexp.Regexp {
 	// password; ScrubEmail takes out the others, but for those at a host
 	// with no dot. A word set right against a login goes with it, as
 	// nothing tells it from a user name.
-	login := `\S*[@:,;'")\]}>]\S*@`
+	const word = `[^` + spaces + `]`
+	login := word + `*[@:,;'")\]}>]` + word + `*@`
 	if !strings.Contains(h, ".") {
-		login = `\S+@`
+		login = word + `+@`
 	}
 	// What's before it in the word doesn't end in a letter or digit, or it's
 	// another host, but for the letters of scripts with no capitals, as some
 	// are written without spaces. \b knows only A to Z.
 	// A "-" or "." does go, though "not-example.com" is another host too: a
 	// title can end in one, and what follows can be a token.
-	return regexp.MustCompile(`(?i)(?:^|\s)(?:` + login + `()(?:www\.)?` + host + `|(?:\S*?[^\p{Lu}\p{Ll}\pN\s])??()` + address + `)\S*`)
+	return regexp.MustCompile(`(?i)(?:^|[` + spaces + `])(?:` + login + `()(?:www\.)?` + host + `|(?:` + word + `*?[^\p{Lu}\p{Ll}\pN` + spaces + `])??()` + address + `)` + word + `*`)
 }
 
 // ScrubTitle takes out of a title bound for a provider the email addresses
@@ -48,9 +53,10 @@ func ScrubTitle(title, feedURL string) (string, bool) {
 	out := lessURLs(title, feedURL)
 	if out != title {
 		// What set the address apart from the title goes with it.
-		out = strings.TrimRight(strings.TrimFunc(out, func(r rune) bool {
-			return unicode.IsSpace(r) || strings.ContainsRune("-–—:|·,", r)
-		}), " -–—:|·,([{<")
+		mark := func(marks string) func(rune) bool {
+			return func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(marks, r) }
+		}
+		out = strings.TrimRightFunc(strings.TrimFunc(out, mark("-–—:|·,")), mark("-–—:|·,([{<"))
 	}
 	out, email := ScrubEmail(out)
 	return out, email || out != title
@@ -126,10 +132,10 @@ func cut(s string, re *regexp.Regexp) string {
 	var out strings.Builder
 	end := 0
 	for _, c := range apart {
-		out.WriteString(strings.TrimRight(s[end:c[0]], " "))
+		out.WriteString(strings.TrimRightFunc(s[end:c[0]], unicode.IsSpace))
 		end = c[1]
 		// What's left on both sides stays apart, or it'd read as one word.
-		if next, _ := utf8.DecodeRuneInString(s[end:]); !strings.ContainsRune(" ,.;:!?)]}>\uFFFD", next) {
+		if next, _ := utf8.DecodeRuneInString(s[end:]); !unicode.IsSpace(next) && !strings.ContainsRune(",.;:!?)]}>\uFFFD", next) {
 			out.WriteByte(' ')
 		}
 	}
