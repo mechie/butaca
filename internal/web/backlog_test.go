@@ -142,14 +142,14 @@ func TestFitsTonight(t *testing.T) {
 
 var (
 	pickTitle = regexp.MustCompile(`<h1 id="surprise-title"><a href="(/entries/\w+)" data-hook="title">([^<]+)</a>`)
-	pickNext  = regexp.MustCompile(`name="(seed|n)" value="(\w+)"`)
+	pickNext  = regexp.MustCompile(`name="(seed|place)" value="(\w+)"`)
 )
 
 func TestSurpriseMe(t *testing.T) {
 	t.Parallel()
 	c := fitsClient(t)
 	// Another one, until all that can be started have come up, then again.
-	path, seen := "/backlog/surprise?fits=100&seed=7&n=0", []string{}
+	path, seen := "/backlog/surprise?fits=100&seed=7&place=0", []string{}
 	var first string
 	for i := range 4 {
 		page := c.get(path)
@@ -185,36 +185,36 @@ func TestSurpriseMe(t *testing.T) {
 		t.Errorf("picked %v, want each of %v", seen, want)
 	}
 	// Its address shows the same again.
-	a, b := pickTitle.FindString(c.get("/backlog/surprise?seed=5&n=2")), pickTitle.FindString(c.get("/backlog/surprise?seed=5&n=2"))
+	a, b := pickTitle.FindString(c.get("/backlog/surprise?seed=5&place=2")), pickTitle.FindString(c.get("/backlog/surprise?seed=5&place=2"))
 	if a == "" || a != b {
 		t.Errorf("the same address shows %q, then %q", a, b)
 	}
 	// Only one: no other to ask for.
-	one := c.get("/backlog/surprise?type=show&seed=7&n=0")
+	one := c.get("/backlog/surprise?type=show&seed=7&place=0")
 	contains(t, "one", one, "Signal Box", `name="type" value="show"`)
 	lacks(t, "one", one, `data-hook="another"`)
 	for _, q := range []string{"type=comic", "fits=20", "type=live_event"} {
-		page := c.get("/backlog/surprise?seed=7&n=0&" + q)
+		page := c.get("/backlog/surprise?seed=7&place=0&" + q)
 		contains(t, q, page, "There&#39;s nothing here to start yet.", `<a class="back" href="/backlog?`+q+`">`)
 		lacks(t, q, page, `class="surprise"`, `class="button primary"`)
 	}
 	// An address that says no pick goes to one's, but for a sheet's,
 	// which app.js fetches: it shows the pick.
-	for _, q := range []string{"", "seed=5", "n=1", "seed=!&n=0", "seed=5&n=-1", "seed=5&n=1048577", "seed=5&n=99999999999999999999"} {
+	for _, q := range []string{"", "seed=5", "place=1", "seed=!&place=0", "seed=5&place=-1", "seed=5&place=1048577", "seed=5&place=99999999999999999999"} {
 		w := c.req(http.MethodGet, "/backlog/surprise?type=movie&fits=100&"+q, nil)
 		loc := w.Header().Get("Location")
-		if w.Code != http.StatusSeeOther || !regexp.MustCompile(`^/backlog/surprise\?fits=100&n=0&seed=\w+&type=movie$`).MatchString(loc) {
+		if w.Code != http.StatusSeeOther || !regexp.MustCompile(`^/backlog/surprise\?fits=100&place=0&seed=\w+&type=movie$`).MatchString(loc) {
 			t.Errorf("?%s: %d to %s", q, w.Code, loc)
 			continue
 		}
-		contains(t, "a first pick", c.get(loc), `name="n" value="1"`)
+		contains(t, "a first pick", c.get(loc), `name="place" value="1"`)
 		sheet := *c
 		sheet.mode = "cors"
-		if page := sheet.get("/backlog/surprise?type=movie&fits=100&" + q); !pickTitle.MatchString(page) || !strings.Contains(page, `name="n" value="1"`) {
+		if page := sheet.get("/backlog/surprise?type=movie&fits=100&" + q); !pickTitle.MatchString(page) || !strings.Contains(page, `name="place" value="1"`) {
 			t.Errorf("fetched ?%s isn't a first pick", q)
 		}
 	}
-	contains(t, "the furthest", c.get("/backlog/surprise?seed=5&n=1048576"), `name="n" value="1048577"`)
+	contains(t, "the furthest", c.get("/backlog/surprise?seed=5&place=1048576"), `name="place" value="1048577"`)
 	// An event waits for its day, so its tab has no pick to offer.
 	c.post("/add", form("type", "live_event", "title", "Lanterns", "then", "backlog"))
 	lacks(t, "events", c.get("/backlog?type=live_event"), "/backlog/surprise")

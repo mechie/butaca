@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -31,8 +32,19 @@ func TestFitsTonight(t *testing.T) {
 	}
 	s.wantContains(`[data-hook=unknown]`, "no known length")
 
-	s.tap(`[data-hook=surprise]`)
-	s.eventually("the pick", func(context.Context) bool { return s.count(`.sheet `+pickedTitle) == 1 })
+	pick := func() {
+		t.Helper()
+		s.tap(`[data-hook=surprise]`)
+		s.eventually("the pick", func(context.Context) bool { return s.count(`.sheet `+pickedTitle) == 1 })
+	}
+	pick()
+	// The title ends short of the close button, so a tap there shuts it.
+	s.tap(`.sheet [data-hook=close]`)
+	s.eventually("the sheet to shut", func(context.Context) bool { return s.count(`.sheet`) == 0 })
+	if p := s.path(); p != "/backlog?fits=120" {
+		t.Errorf("shutting the sheet went to %s", p)
+	}
+	pick()
 	picked := []string{s.text(pickedTitle)}
 	next := func() {
 		t.Helper()
@@ -63,6 +75,24 @@ func TestFitsTonight(t *testing.T) {
 	s.tapToLoad(`#surprise-start`)
 	if p := s.path(); p != entry+"/start" {
 		t.Errorf("Start went to %s, want %s/start", p, entry)
+	}
+}
+
+// More of the backlog loading under a pick's sheet leaves the pick's place
+// alone, so none repeats.
+func TestSurpriseMeAsListGrows(t *testing.T) {
+	s := start(t, seeded, batchOf10)
+	release := s.hold(func(r *http.Request) bool { return r.URL.Query().Get("from") != "" })
+	s.open("/backlog")
+	s.tap(`[data-hook=surprise]`)
+	const place = `#surprise-pick input[type=hidden]`
+	s.eventually("the pick", func(context.Context) bool { return s.count(`.sheet `+pickedTitle) == 1 })
+	before, rows := s.attr(place, "value"), s.count(backlogTitles)
+	release()
+	s.eventually("more rows", func(context.Context) bool { return s.count(backlogTitles) > rows })
+	s.settle()
+	if got := s.attr(place, "value"); got != before {
+		t.Errorf("the next pick is %s, was %s before more rows came", got, before)
 	}
 }
 

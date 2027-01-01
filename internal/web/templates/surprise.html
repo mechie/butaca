@@ -8,7 +8,7 @@
   {{with $d.Filter.Fits}}<input type="hidden" name="fits" value="{{.}}">{{end}}
   <input type="hidden" name="seed" value="{{$d.Seed}}">
   <div id="surprise-pick" class="pick-card" data-say="{{$r.Title}}">
-    <input type="hidden" name="n" value="{{$d.Next}}" autocomplete="off">
+    <input type="hidden" name="place" value="{{$d.Next}}" autocomplete="off">
     <a class="art" href="/entries/{{pid $r.EntryID}}" tabindex="-1" aria-hidden="true">{{template "poster" $r}}</a>
     <div>
       <h1 id="surprise-title"><a href="/entries/{{pid $r.EntryID}}" data-hook="title">{{$r.Title}}</a></h1>

@@ -179,13 +179,13 @@ func (s *server) backlogSurprise(w http.ResponseWriter, r *http.Request) {
 	ctx, u, q := r.Context(), userID(r), r.URL.Query()
 	f := s.backlogFilter(r, q)
 	seed, err := strconv.ParseUint(q.Get("seed"), 36, 64)
-	n, nerr := strconv.Atoi(q.Get("n"))
+	n, nerr := strconv.Atoi(q.Get("place")) // not n, the rows the list under a sheet shows
 	if err != nil || nerr != nil || n < 0 || n > maxPick {
 		seed, n = rand.Uint64(), 0 // #nosec G404 -- a pick, not a secret
 		if !fetched(r) {
 			to := backlogParams(f)
 			to.Set("seed", strconv.FormatUint(seed, 36))
-			to.Set("n", "0")
+			to.Set("place", "0")
 			seeOther(w, r, "/backlog/surprise?"+to.Encode())
 			return
 		}

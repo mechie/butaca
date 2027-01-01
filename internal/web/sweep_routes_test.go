@@ -219,7 +219,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /year/{year}/rank/{type}/{id}/remove", ids: ranked},
 	{pattern: "POST /year/{year}/rank/{type}/{id}/move", ids: ranked, form: "move=down", invalid: "move=sideways"},
 	{pattern: "GET /backlog", form: "type=movie&fits=120&n=2"},
-	{pattern: "GET /backlog/surprise", form: "fits=120&seed=5&n=1"},
+	{pattern: "GET /backlog/surprise", form: "fits=120&seed=5&place=1"},
 	{pattern: "GET /stats"},
 	{pattern: "GET /stats/all"},
 	{pattern: "GET /stats/{year}", ids: `SELECT 2025 AS year WHERE ?1`},
