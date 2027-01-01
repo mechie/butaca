@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -191,8 +192,8 @@ func (m *Matcher) matchAnime(ctx context.Context, userID int64, ms []store.Match
 	for i := range ms {
 		seen[i] = map[string]bool{}
 	}
-	// Titles go out with email addresses taken out, as other searches'
-	// do (searchable); a title that held one goes to review.
+	// Titles go out with email addresses and URLs taken out, as other
+	// searches' do (searchable); a title that held one goes to review.
 	queries := make([][]string, len(ms))
 	for i := range ms {
 		queries[i] = searchable(&ms[i])
@@ -567,6 +568,51 @@ func MapSeasons(show string, seasons []store.KeepSeason, ch *anilist.Chain) (out
 		out = append(out, sm)
 	}
 	return out, sure
+}
+
+// MapMerged says which season of the kept show each of a merge's is: the
+// one of the same name, whatever each has of the show's in it, else of the
+// same number, else none (0). The page has them picked already, so a name
+// that's only near doesn't count.
+func MapMerged(m store.EntriesMerge) map[int64]int64 {
+	var shows []string
+	for _, w := range []store.Work{m.Keep.Work, m.From.Work} {
+		for _, t := range []string{w.Title, w.OriginalTitle} {
+			shows = append(shows, titles.Fold(t), titles.Fold(titles.Subtitle(t)))
+		}
+	}
+	slices.SortFunc(shows, func(a, b string) int { return len(b) - len(a) })
+	// names are what a season is called besides the show.
+	names := func(w store.Work) (out []string) {
+		for _, t := range []string{titles.Fold(w.Title), titles.Fold(w.OriginalTitle)} {
+			for _, show := range shows {
+				if rest, ok := strings.CutPrefix(t+" ", show+" "); ok && show != "" {
+					t = titles.Fold(rest)
+					break
+				}
+			}
+			if t != "" && !w.IsCustom {
+				out = append(out, t)
+			}
+		}
+		return out
+	}
+	out := map[int64]int64{}
+	for _, x := range m.Seasons {
+		own := names(x.Work)
+		var same []int64
+		for _, k := range m.Keep.Seasons {
+			if slices.ContainsFunc(names(k), func(n string) bool { return slices.Contains(own, n) }) {
+				same = append(same, k.ID)
+			}
+		}
+		if len(same) == 1 {
+			out[x.Work.ID] = same[0]
+		} else {
+			out[x.Work.ID] = m.Numbered(x.Work)
+		}
+	}
+	return out
 }
 
 // seasonSimilarity compares a season's title from the lists with a chain

@@ -493,10 +493,10 @@ func (s *Syncer) state(ctx context.Context, userID int64, a store.StoreAccount) 
 	switch {
 	case err != nil:
 		return "", err
+	case a.SignedOut: // until a sync gets in again, under way or not
+		return SignedOut, nil
 	case j.Pending && !j.Waiting && j.LastError == "":
 		return Syncing, nil
-	case a.SignedOut:
-		return SignedOut, nil
 	case j.LastError == ErrPrivate.Error():
 		return Private, nil
 	case j.LastError != "":

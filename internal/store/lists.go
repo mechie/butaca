@@ -355,10 +355,9 @@ func libraryWhere(userID int64, f Filter) (string, []any) {
 			AND NOT EXISTS (SELECT 1 FROM v_passes q WHERE q.entry_id = p.entry_id AND q.season_work_id = p.season_work_id AND q.status = 'done')`))
 	}
 	if q := strings.TrimSpace(f.Query); q != "" {
-		like := likeAny(q)
 		// Any of the work's titles, whatever the viewer's language.
-		add(`(l.title LIKE ? ESCAPE '\' OR l.original_title LIKE ? ESCAPE '\'
-			OR EXISTS (SELECT 1 FROM json_each(l.titles) WHERE value LIKE ? ESCAPE '\'))`, like, like, like)
+		add(`(holds(l.title, ?) OR holds(l.original_title, ?)
+			OR EXISTS (SELECT 1 FROM json_each(l.titles) WHERE holds(value, ?)))`, q, q, q)
 	}
 	return strings.Join(where, " AND "), args
 }
@@ -410,6 +409,26 @@ func (s *Store) Row(ctx context.Context, userID, entryID int64) (Row, error) {
 	return row, notFound(err)
 }
 
+// EntryTitle is an entry's title, as the viewer sees it.
+type EntryTitle struct {
+	EntryID int64
+	Title   string
+}
+
+// EntryTitles returns the titles of the user's entries among ids, by title.
+func (s *Store) EntryTitles(ctx context.Context, userID int64, ids []int64) ([]EntryTitle, error) {
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	return queryList(ctx, s.q(ctx), func(r scanner) (EntryTitle, error) {
+		var e EntryTitle
+		return e, r.Scan(&e.EntryID, &e.Title)
+	}, `SELECT e.id, `+shownTitle(ctx, "w")+` FROM library_entries e JOIN works w ON w.id = e.work_id
+		WHERE e.id IN (SELECT value FROM json_each(?)) AND e.user_id = ? AND e.deleted_at IS NULL
+		ORDER BY `+byTitle(ctx, "w")+`, e.id`, string(list), userID)
+}
+
 // withPassStatus is the user's entries with a live pass of a status (the
 // arguments): only they can have that status, and finding them costs far
 // less than working out v_library.status. It reads the user's live
@@ -454,18 +473,23 @@ func (s *Store) HomeTypes(ctx context.Context, userID int64) ([]string, error) {
 	return types, err
 }
 
-// Backlog returns the backlog in priority order, optionally of one type,
-// the rows in w (all of them for the zero Window).
-func (s *Store) Backlog(ctx context.Context, userID int64, typ string, w Window) ([]Row, error) {
-	q := `SELECT ` + rowColumns(ctx) + ` FROM v_library l WHERE l.user_id = ? AND l.in_backlog = 1`
-	args := []any{userID}
-	if typ != "" {
-		q += ` AND l.type = ?`
-		args = append(args, typ)
-	}
+// Backlog returns the backlog entries matching f in priority order, the
+// rows in w (all of them for the zero Window).
+func (s *Store) Backlog(ctx context.Context, userID int64, f BacklogFilter, w Window) ([]BacklogRow, error) {
+	cond, args := f.where()
 	limit, wargs := w.sql()
-	q += ` ORDER BY l.backlog_rank, l.entry_id` + limit
-	return queryList(ctx, s.q(ctx), scanRow, q, append(args, wargs...)...)
+	return s.backlogRows(ctx, userID, cond+` ORDER BY l.backlog_rank, l.entry_id`+limit, append(args, wargs...)...)
+}
+
+// backlogRows are the backlog's rows (v_library l, works w) under cond.
+func (s *Store) backlogRows(ctx context.Context, userID int64, cond string, args ...any) ([]BacklogRow, error) {
+	return queryList(ctx, s.q(ctx), func(r scanner) (BacklogRow, error) {
+		var x BacklogRow
+		var err error
+		x.Row, err = scanRow(scanTail{r, []any{&x.Sitting}})
+		return x, err
+	}, `SELECT `+rowColumns(ctx)+`, coalesce(`+SittingSQL("w")+`, 0) FROM v_library l JOIN works w ON w.id = l.work_id
+		WHERE l.user_id = ? AND l.in_backlog = 1 AND `+cond, append([]any{userID}, args...)...)
 }
 
 // YearBest returns, for each type, the best of what the user consumed in
@@ -503,7 +527,8 @@ type RecentPass struct {
 }
 
 // Recent returns the user's most recently dated passes, of type typ
-// unless "".
+// unless "". A board game's score is the game's, or the pass's if that
+// has none.
 func (s *Store) Recent(ctx context.Context, userID int64, typ string, limit int) ([]RecentPass, error) {
 	return queryList(ctx, s.q(ctx), func(r scanner) (RecentPass, error) {
 		var rp RecentPass
@@ -512,8 +537,9 @@ func (s *Store) Recent(ctx context.Context, userID int64, typ string, limit int)
 		rp.Started, rp.Finished = fuzzy.Date(started), fuzzy.Date(finished)
 		return rp, err
 	}, `SELECT p.id, p.entry_id, coalesce(s.title, ''), p.status, coalesce(p.started, ''), coalesce(p.finished, ''),
-		coalesce(p.score, 0), p.score_declined, `+shownTitle(ctx, "w")+`, w.type, coalesce(s.cover_path, w.cover_path, '')
-		FROM v_passes p JOIN works w ON w.id = p.work_id LEFT JOIN works s ON s.id = p.season_work_id
+		coalesce(iif(w.type = 'board_game', e.score, NULL), p.score, 0), iif(w.type = 'board_game', e.score_declined, p.score_declined),
+		`+shownTitle(ctx, "w")+`, w.type, coalesce(s.cover_path, w.cover_path, '')
+		FROM v_passes p JOIN library_entries e ON e.id = p.entry_id JOIN works w ON w.id = p.work_id LEFT JOIN works s ON s.id = p.season_work_id
 		WHERE p.user_id = ?1 AND p.status IN ('done', 'dropped') AND (?2 = '' OR w.type = ?2)`+passOrder+` LIMIT ?3`, userID, typ, limit)
 }
 

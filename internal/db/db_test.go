@@ -165,6 +165,44 @@ func TestOpenReadOnlyMissing(t *testing.T) {
 	}
 }
 
+// holds is on every connection the app reads its library through.
+func TestHolds(t *testing.T) {
+	d, path := migrated(t)
+	mustExec(t, d, `CREATE TABLE items(id INTEGER PRIMARY KEY, title TEXT)`)
+	mustExec(t, d, `INSERT INTO items(title) VALUES ('Història d''una Ànima'), ('Dune'), (NULL)`)
+	ro, err := OpenReadOnly(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	for name, conn := range map[string]*sql.DB{"read-write": d, "read-only": ro} {
+		// One statement, run again with another search.
+		stmt, err := conn.PrepareContext(t.Context(), `SELECT group_concat(id || ':' || holds(title, ?1), ' ' ORDER BY id) FROM items`)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		defer stmt.Close()
+		for _, c := range [][2]string{{"anima d’una", "1:1 2:0 3:0"}, {"DUNE", "1:0 2:1 3:0"}, {"zz", "1:0 2:0 3:0"}, {"", "1:1 2:1 3:0"}} {
+			var got string
+			if err := stmt.QueryRowContext(t.Context(), c[0]).Scan(&got); err != nil || got != c[1] {
+				t.Errorf("%s: holds %q: %q, %v, want %q", name, c[0], got, err, c[1])
+			}
+		}
+	}
+	var together string
+	if err := ro.QueryRowContext(t.Context(), `SELECT holds('The Thing', 'thing the') || holds_phrase('The Thing', 'thing the')
+		|| holds_phrase('The Thing', 'the thing') || holds_phrase(NULL, 'the')
+		|| same_but_case('ÀNIMA', 'ànima') || same_but_case('Ànima', 'anima')
+		|| same_title('The Thing', 'thing') || same_title('The Thíng', 'the thing')`).Scan(&together); err != nil || together != "10101001" {
+		t.Errorf("the lookups' functions: %q, %v", together, err)
+	}
+	// Not from the schema: a snapshot must open in any SQLite.
+	mustExec(t, d, `CREATE VIEW v AS SELECT holds(title, 'dune') FROM items`)
+	if _, err := d.ExecContext(t.Context(), `SELECT * FROM v`); err == nil {
+		t.Error("a view may call holds")
+	}
+}
+
 func TestReadOnly(t *testing.T) {
 	db, path := migrated(t)
 	mustExec(t, db, `CREATE TABLE items(id INTEGER PRIMARY KEY, title TEXT, metadata TEXT)`)

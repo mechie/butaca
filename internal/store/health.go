@@ -76,9 +76,12 @@ type OddPass struct {
 	Cover             string
 	Season            int // the season's number, for a season's pass
 	Started, Finished fuzzy.Date
-	Release           fuzzy.Date // the work's or season's, when the pass is before it
-	Future            bool       // a date is after today
-	fingerprint       string
+	Release           fuzzy.Date // the work's or season's
+	// What's wrong with each date: after today, or in a year before
+	// Release.
+	StartedAhead, FinishedAhead bool
+	StartedEarly, FinishedEarly bool
+	fingerprint                 string
 }
 
 // oddSQL is the query naming the user's (?1) odd passes on today (?2),
@@ -87,19 +90,26 @@ type OddPass struct {
 func oddSQL(ctx context.Context, where string) string {
 	// first is the pass's earliest date: its start, else its finish.
 	const first = `coalesce(nullif(started, ''), nullif(finished, ''))`
+	const future = `(started_ahead OR finished_ahead)`
+	ahead := func(date string) string {
+		return `coalesce(p.` + date + ` > substr(?2, 1, length(p.` + date + `)), 0) AS ` + date + `_ahead`
+	}
+	early := func(date string) string {
+		return date + ` <> '' AND released <> '' AND substr(` + date + `, 1, 4) < substr(released, 1, 4) AS ` + date + `_early`
+	}
 	return `WITH dated AS (
 		SELECT p.id, e.id AS entry_id, w.type, ` + shownTitle(ctx, "w") + ` AS title, coalesce(w.cover_path, '') AS cover,
 			coalesce(sw.sort_index, 0) AS season, coalesce(p.started, '') AS started, coalesce(p.finished, '') AS finished,
 			coalesce(sw.release_date, w.release_date, '') AS released,
-			coalesce(p.started > substr(?2, 1, length(p.started)), 0) OR coalesce(p.finished > substr(?2, 1, length(p.finished)), 0) AS future
+			` + ahead("started") + `, ` + ahead("finished") + `
 		FROM library_entries e
 		JOIN works w ON w.id = e.work_id
 		JOIN passes p ON p.entry_id = e.id AND p.deleted_at IS NULL
 		LEFT JOIN works sw ON sw.id = p.season_work_id
 		WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND NOT ` + openMatch + ` AND ` + where + `),
-	found AS (SELECT *, CASE WHEN future THEN json_array('future', started, finished)
+	found AS (SELECT *, ` + early("started") + `, ` + early("finished") + `, CASE WHEN ` + future + ` THEN json_array('future', started, finished)
 			ELSE json_array(substr(` + first + `, 1, 4), substr(released, 1, 4)) END AS fingerprint
-		FROM dated WHERE future OR released <> '' AND substr(` + first + `, 1, 4) < substr(released, 1, 4)),
+		FROM dated WHERE ` + future + ` OR released <> '' AND substr(` + first + `, 1, 4) < substr(released, 1, 4)),
 	odd AS (SELECT *, EXISTS (SELECT 1 FROM health_dismissals hd WHERE hd.user_id = ?1 AND hd.problem = 'dates'
 			AND hd.pass_id = found.id AND hd.deleted_at IS NULL AND hd.fingerprint = found.fingerprint) AS dismissed FROM found)`
 }
@@ -108,12 +118,9 @@ func scanOddPass(r scanner) (OddPass, error) {
 	var p OddPass
 	var started, finished, release string
 	var dismissed bool
-	err := r.Scan(&p.PassID, &p.EntryID, &p.Type, &p.Title, &p.Cover, &p.Season, &started, &finished, &release, &p.Future,
-		&p.fingerprint, &dismissed)
-	p.Started, p.Finished = fuzzy.Date(started), fuzzy.Date(finished)
-	if !p.Future {
-		p.Release = fuzzy.Date(release)
-	}
+	err := r.Scan(&p.PassID, &p.EntryID, &p.Type, &p.Title, &p.Cover, &p.Season, &started, &finished, &release,
+		&p.StartedAhead, &p.FinishedAhead, &p.StartedEarly, &p.FinishedEarly, &p.fingerprint, &dismissed)
+	p.Started, p.Finished, p.Release = fuzzy.Date(started), fuzzy.Date(finished), fuzzy.Date(release)
 	return p, err
 }
 
@@ -219,8 +226,12 @@ func (s *Store) samePeople(ctx context.Context, userID int64) ([]PeoplePair, err
 // used is how much the user has logged with a person.
 func used(p PersonSummary) int { return p.Together + p.Recommended }
 
-// EntryPair is two of the user's entries that look like the same work.
-type EntryPair struct{ A, B Entry }
+// EntryPair is two of the user's entries that look like the same work,
+// and the one a merge keeps unless the user says otherwise.
+type EntryPair struct {
+	A, B  Entry
+	Keeps int64
+}
 
 // entryKey is what LikelySameEntries compares of an entry.
 type entryKey struct {
@@ -265,7 +276,11 @@ func (s *Store) LikelySameEntries(ctx context.Context, userID int64, dismissed b
 		if err != nil {
 			return nil, n, err
 		}
-		list = append(list, EntryPair{a, b})
+		keeps, err := s.mergeKeeps(ctx, userID, a, b)
+		if err != nil {
+			return nil, n, err
+		}
+		list = append(list, EntryPair{a, b, keeps})
 	}
 	return list, n, nil
 }

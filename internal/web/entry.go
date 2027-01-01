@@ -51,6 +51,7 @@ type entryData struct {
 	PlayStats playStats
 	Outcomes  []string
 	Players   []coPlayer
+	AllPlays  bool // the page was asked for them all
 	Source    *sourceLink
 	AlsoOn    []sourceLink
 	Genres    []genreLink
@@ -64,11 +65,17 @@ type entryData struct {
 	Active          *store.Pass // the pass the top actions act on
 	ActiveCount     int
 	Finished        bool // whether starting now would be a repeat
-	Achievements    *achievementsView
-	Play            *playOffer // Steam play waiting for an answer
-	PlayHistory     *playHistory
-	Still           *store.StalledPass // a playthrough Steam hasn't seen played for months
-	Owned           *ownedPicker       // a game's
+	// Rate is the pass a finished title's Rate button scores; RateNow the
+	// one whose score sheet is up already (a Rate badge led here).
+	Rate    *store.Pass
+	RateNow int64
+	// The same for a board game, which has one score for all its plays.
+	RateGame     bool
+	Achievements *achievementsView
+	Play         *playOffer // Steam play waiting for an answer
+	PlayHistory  *playHistory
+	Still        *store.StalledPass // a playthrough Steam hasn't seen played for months
+	Owned        *ownedPicker       // a game's
 }
 
 // entryPage gathers what an entry's page shows.
@@ -159,6 +166,25 @@ func (s *server) entryPage(r *http.Request, id int64) (*entryData, error) {
 			finished = true
 		}
 	}
+	// The title's Rate is the latest finish's; when those have no score by
+	// choice, it's for a time given up, as the badge in Library counts.
+	rate := slices.IndexFunc(passes, toRate)
+	if rate < 0 {
+		rate = slices.IndexFunc(passes, func(p store.Pass) bool { return p.Status == "dropped" && unscored(p) })
+	}
+	var toScore *store.Pass
+	if row.Status == "done" && row.Score == 0 && rate >= 0 {
+		toScore = &passes[rate]
+	}
+	var rateNow int64
+	if q := r.URL.Query(); q.Has("rate") {
+		asked := s.formID(q, "rate")
+		if slices.ContainsFunc(passes, func(p store.Pass) bool { return p.ID == asked && toRate(p) }) {
+			rateNow = asked
+		} else if toScore != nil {
+			rateNow = toScore.ID
+		}
+	}
 	shown := plays
 	if r.URL.Query().Get("plays") != "all" && len(shown) > playsShown {
 		shown = shown[:playsShown]
@@ -208,11 +234,19 @@ func (s *server) entryPage(r *http.Request, id int64) (*entryData, error) {
 		Collections: collections, MyCollections: mine, MyTags: myTags,
 		Entry: e, Passes: passes, Activity: activity, Recommendations: recs, Tags: tags,
 		Seasons: seasons, SeasonsOut: seasonsOut(seasons), Whole: wholeShowOf(passes), Walking: walking, People: names, Row: row,
-		Plays: shown, PlayStats: statsOf(plays), Outcomes: store.Outcomes, Players: playersOf(plays), Source: source, AlsoOn: alsoOn(e.Work),
+		Plays: shown, PlayStats: statsOf(plays), Outcomes: store.Outcomes, Players: playersOf(plays), AllPlays: r.URL.Query().Get("plays") == "all", Source: source, AlsoOn: alsoOn(e.Work),
 		Genres:      genreLinks(reqCtx(r.Context()).printer, e.Work.Genres),
 		Description: description, LongDescription: longText(description), Active: active, ActiveCount: activeCount, Finished: finished,
+		Rate: toScore, RateNow: rateNow, RateGame: r.URL.Query().Has("rate"),
 	}, nil
 }
+
+// toRate says whether a pass is finished and its score still to be given.
+func toRate(p store.Pass) bool {
+	return p.Status == "done" && unscored(p)
+}
+
+func unscored(p store.Pass) bool { return p.Score == 0 && !p.ScoreDeclined }
 
 func seasonsOut(seasons []season) int {
 	n := 0
@@ -446,7 +480,7 @@ func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var err error
-	if b := r.PostFormValue("before"); b != "" {
+	if b := r.PostFormValue("before"); b != "" { // which parses r.PostForm too
 		// A drag and drop (app.js): above that entry.
 		before, ok := s.IDs.Decode(b)
 		if !ok {
@@ -464,13 +498,10 @@ func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
 		}
 		err = s.store.PlaceBacklogAfter(r.Context(), userID(r), id, after)
 	} else {
-		// Up and down step over the rows the page shows: one type's, or all.
-		typ := r.PostFormValue("type")
-		if !slices.Contains(store.WorkTypes, typ) {
-			typ = ""
-		}
+		// Up and down step over the rows the page shows (its filters).
+		f := s.backlogFilter(r, r.PostForm)
 		err = s.withUndo(w, r, id, "toast.moved", func(ctx context.Context) error {
-			return s.store.MoveBacklog(ctx, userID(r), id, typ, r.PostFormValue("move"))
+			return s.store.MoveBacklog(ctx, userID(r), id, f, r.PostFormValue("move"))
 		})
 	}
 	if err != nil {

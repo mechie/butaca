@@ -3,6 +3,8 @@ package web
 import (
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,6 +12,55 @@ import (
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
 )
+
+// A row with a wrong date says which, a line each, the season on the
+// first, and why.
+func TestHealthDates(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	d := dbtest.Migrated(t)
+	st := &store.Store{DB: d}
+	u, err := (&store.Shared{DB: d}).EnsureUser(ctx, alex, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pass := func(entry store.NewEntry, in store.PassInput) {
+		t.Helper()
+		id, err := st.AddEntry(ctx, u.ID, entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if entry.Seasons > 0 {
+			if err := d.QueryRowContext(ctx, `SELECT max(s.id) FROM works s JOIN library_entries e ON e.work_id = s.parent_id
+				WHERE e.id = ?`, id).Scan(&in.SeasonID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := st.AddPass(ctx, u.ID, id, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pass(store.NewEntry{Type: "movie", Title: "Ahead"}, store.PassInput{Status: "done", Started: "2020-01-02", Finished: "2998-03-04"})
+	pass(store.NewEntry{Type: "show", Title: "Two Seasons", ReleaseDate: "2015", Seasons: 2},
+		store.PassInput{Status: "done", Started: "2013-05-06", Finished: "2014-07-08"})
+
+	// Each date with what's wrong with it: the start is early, the finish
+	// still to come.
+	pass(store.NewEntry{Type: "book", Title: "Two Wrongs", ReleaseDate: "2020"}, store.PassInput{Status: "done", Started: "2019-02", Finished: "2998"})
+
+	c := newApp(t, d)
+	c.lang = "en"
+	_, page, _ := strings.Cut(c.get("/health?show=dates"), `id="health-rows"`)
+	var lines []string
+	for _, m := range regexp.MustCompile(`<span class="meta">(.*?)</span>`).FindAllStringSubmatch(page, -1) {
+		lines = append(lines, m[1])
+	}
+	want := []string{"Finished 4 Mar 2998", "S2 · Started 6 May 2013", "Finished 8 Jul 2014", "before it came out (2015)",
+		"Started Feb 2019", "before it came out (2020)", "Finished 2998"}
+	if !slices.Equal(lines, want) {
+		t.Errorf("the rows say %q, want %q", lines, want)
+	}
+}
 
 func TestHealth(t *testing.T) {
 	t.Parallel()
@@ -71,13 +122,13 @@ func TestHealth(t *testing.T) {
 		`href="/health?show=twice">Twice <span class="n">2</span>`, `href="/health?show=covers">Covers <span class="n">4</span>`,
 		`list-count">8 things to look at`,
 		// Dates: edited on the pass.
-		`href="/passes/`+c.id(early)+`/edit"`, "before it came out (8 Mar 2024)",
+		`href="/passes/`+c.id(early)+`/edit"`, "Started 30 Dec 2023", "before it came out (8 Mar 2024)",
 		// People: merged, the lower ID kept on a tie.
 		`href="/people/`+c.id(zoe)+`/merge?from=`+c.id(zoe2)+`"`, "Zoë and Zoe",
-		// Twice: fixed on the later one's match, both being TMDB's, or on
-		// the one entered by hand.
-		`href="/entries/`+c.id(again)+`/match"`, "TMDB, 2024", `href="/entries/`+c.id(ferryHand)+`/match"`,
-		"Entered by hand · <a href=\"/entries/"+c.id(ferry)+`">also TMDB, 2019`,
+		// Twice: merged, the one with more logged kept, or the provider's of
+		// one entered by hand.
+		`href="/entries/`+c.id(northbound)+`/merge?from=`+c.id(again)+`"`, "TMDB, 2024", `href="/entries/`+c.id(ferry)+`/merge?from=`+c.id(ferryHand)+`"`,
+		`<span class="meta">TMDB, 2019</span>`, `<span class="meta">Entered by hand</span>`,
 		// Coverless custom works: the edit form, which takes a cover.
 		`href="/entries/`+c.id(books[0])+`/edit" aria-describedby="health-covers-`+c.id(books[0])+`">Add cover`,
 		`id="health-covers-`+c.id(books[0])+`" href="/entries/`+c.id(books[0])+`"`,
@@ -85,7 +136,8 @@ func TestHealth(t *testing.T) {
 		`action="/health/dismiss"`, `name="check" value="covers"`, "Not a problem",
 		// Four coverless (the books and the ferry by hand), three shown.
 		`href="/health?show=covers">See all 4`)
-	lacks(t, "health, all checks", page, `data-hook="grow"`, `href="/entries/`+c.id(northbound)+`/edit"`)
+	// Finished once it was out: that date isn't the wrong one.
+	lacks(t, "health, all checks", page, `data-hook="grow"`, `href="/entries/`+c.id(northbound)+`/edit"`, "Finished 2 Jan 2024")
 
 	// One check, whole, as it's scrolled.
 	covers := c.get("/health?show=covers&n=2")

@@ -67,6 +67,135 @@ func TestPlain(t *testing.T) {
 	}
 }
 
+func TestSearch(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		title string
+		in    []string
+		out   []string
+	}{
+		{"Història d'una Ànima",
+			[]string{"anima", "ànima", "ÀNIMA", "historia", "HISTÒRIA", "d’una", "d'una", "duna", "a\u0300nima", "anima historia", "his  ima", " anima\t", "", " "},
+			[]string{"animal", "anima historias", "animahistoria", "d uma"}},
+		{"The Lighthouse Keeper’s Diary",
+			[]string{"keeper lighthouse", "diary the", "keeper's", "house", "lighthouse, keeper", "diary!", "- diary -"},
+			[]string{"keeper lighthouses", "light!", "keeper, ferry"}},
+		{"X-Men", []string{"x-men", "x men", "men x", "-men", "x-"}, []string{"xmen"}},
+		{"Next Women", []string{"x men"}, []string{"x-men", "-men", "x-"}},
+		{"S.T.A.L.K.E.R.", []string{"s.t.a.l.k.e.r.", "s.t.a"}, []string{"stalker"}},
+		{"Last Risker", []string{"s t a l k e r"}, []string{"s.t.a.l.k.e.r."}},
+		{"C++ Primer", []string{"c++", "C++ primer", "+", "++"}, []string{"+++", "+ +"}},
+		{"Copper Kite", nil, []string{"c++", "+"}},
+		{"Salt & Static", []string{"salt and static", "&", "static & salt"}, []string{"salt+static"}},
+		{"R&B", []string{"r&b"}, []string{"rb"}},
+		{"100% Orbit", []string{"100%", "%", "orbit 100"}, []string{"_", "%%", "10_%"}},
+		{"Who?", []string{"?", "who?", "who ?"}, []string{"!", "? !"}},
+		{"Мой Дом", []string{"дом", "МОЙ"}, []string{"мои"}},
+		{"Λόγος της νύχτας", []string{"ΛΌΓΟΣ", "λόγος", "ΝΎΧΤΑΣ λόγοσ"}, []string{"λογος"}},
+		{"ΟΔΟΣ", []string{"οδος", "ΟΔΟΣ"}, nil},
+		{"The ſhadow", []string{"SHADOW", "shadow"}, nil},
+		{"", []string{""}, []string{"a", "!"}},
+	} {
+		for _, q := range c.in {
+			if !NewSearch(q).In(c.title) {
+				t.Errorf("%q isn't found in %q", q, c.title)
+			}
+		}
+		for _, q := range c.out {
+			if NewSearch(q).In(c.title) {
+				t.Errorf("%q is found in %q", q, c.title)
+			}
+		}
+	}
+}
+
+// A phrase keeps its words together and in order.
+func TestPhrase(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		title, q string
+		want     bool
+	}{
+		{"Something in the Water", "the thing", false},
+		{"The Thing", " THE  thing ", true},
+		{"L'Ànima del Món", "anima del mon", true},
+		{"L'Ànima del Món", "mon anima", false},
+		{"Lighthouse Keeper’s Diary", "house keeper's", true},
+		{"Who?", "?", true},
+		{"Who", "?", false},
+		{"R.U.R. Again", "r.u.r. again", true},
+	} {
+		if got := NewPhrase(c.q).In(c.title); got != c.want {
+			t.Errorf("phrase %q in %q: %v", c.q, c.title, got)
+		}
+	}
+}
+
+func TestCaseless(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"Ànima", "ÀNIMA", true},
+		{"A\u0300nima", "ànima", true},
+		{"Anima", "ànima", false},
+		{"ΛΌΓΟΣ", "λόγος", true},
+		{" The  Thing ", "the thing", true},
+		{"Alien³", "Alien", false},
+		{"Alien!", "alien", false},
+	} {
+		if got := Caseless(c.a) == Caseless(c.b); got != c.want {
+			t.Errorf("%q and %q but for capitals: %v", c.a, c.b, got)
+		}
+	}
+}
+
+// Every letter is found by any other that Unicode says is it in another
+// case, and a title with one is the same title.
+func TestSearchCases(t *testing.T) {
+	t.Parallel()
+	pairs := 0
+	for r := rune(1); r <= unicode.MaxRune; r++ {
+		for o := unicode.SimpleFold(r); o != r; o = unicode.SimpleFold(o) {
+			if unicode.IsMark(r) || unicode.IsMark(o) || r == 'ﬅ' || r == 'ﬆ' {
+				continue // the iota under a Greek letter isn't a letter by itself, and the "st" ligatures have no capital
+			}
+			pairs++
+			a, b := "x"+string(r)+"x", "x"+string(o)+"x"
+			if !NewSearch(a).In(b) || !NewPhrase(a).In(b) || !Same(a)(b) {
+				t.Errorf("%q (%U) isn't %q (%U)", r, r, o, o)
+			}
+		}
+	}
+	if pairs < 2000 {
+		t.Errorf("%d pairs of letters checked", pairs)
+	}
+	if !NewSearch("ᾼδης").In("α\u0345δης") {
+		t.Error("the iota under a letter differs when it's written apart")
+	}
+}
+
+func TestSame(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"marti", "Martí", true},
+		{"L’ÀNIMA!", "l'anima", true},
+		{"marti", "Martina", false},
+		{"ΛΌΓΟΣ!", "Λόγος", true},
+		{"", "", false},
+		{"!", "?", false},
+		{"!", "!", false},
+	} {
+		if got := Same(c.a)(c.b); got != c.want {
+			t.Errorf("%q the same as %q: %v", c.a, c.b, got)
+		}
+	}
+}
+
 func TestNames(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string][]string{

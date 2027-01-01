@@ -43,7 +43,7 @@ func TestInboxNewSeasons(t *testing.T) {
 }
 
 // A new entry in a series the user read waits in the inbox; marked as
-// already done, the log sheet saves it and it leaves. Stopping following
+// already done, a score saves it and it leaves. Stopping following
 // a series takes the rest of it away.
 func TestInboxSeries(t *testing.T) {
 	s := start(t, seeded)
@@ -54,9 +54,11 @@ func TestInboxSeries(t *testing.T) {
 		t.Fatalf("%d series with an entry out, want 1", s.count(row))
 	}
 	action := s.attr(row+` `+track, "action")
-	s.tapToLoad(row + ` button[value="done"]`)
-	s.tapToLoad(saveForm)
-	s.open("/inbox")
+	s.tap(row + ` button[value="done"]`)
+	s.tapToLoad(`[role=dialog] button[name=score][value="8"]`)
+	if p := s.path(); p != "/inbox" {
+		t.Errorf("after its score: %s, want back in the inbox", p)
+	}
 	if s.count(`form[action="`+action+`"]`) != 0 {
 		t.Error("a series entry logged as done is still in the inbox")
 	}

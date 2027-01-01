@@ -13,7 +13,7 @@
     </select></label>
   <label><span class="sr">{{t "library.scored"}}</span>
     <select name="unscored" class="select-chip" aria-label="{{t "library.scored"}}">
-      <option value="">{{t "library.pending_rating"}}</option>
+      <option value="">{{t "rate.to_rate"}}</option>
       <option value="1"{{if eq $f.Scores "unscored"}} selected{{end}}>{{t "library.unscored"}}</option>
       <option value="0"{{if not $f.Scores}} selected{{end}}>{{t "rate.everything"}}</option>
     </select></label>
@@ -31,7 +31,7 @@
   {{template "cover" dict "Class" "rate-cover" "Path" .CoverPath "Type" .Type "Title" .Title}}
   <h2><a class="title" data-hook="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>{{if .Medal}}&#8288;{{template "medal" t "medal.label"}}{{end}}</h2>
   {{with .SeasonTitle}}<p class="season">{{seasonTitle .}}</p>{{end}}
-  <p class="meta">
+  <p class="meta" data-hook="meta">
     {{typ .Type}}{{with .ReleaseYear}} · {{.}}{{end}}
     {{with .Status}} · <span class="status status-{{.}}">{{status .}}</span>{{end}}
     {{if .IsRepeat}} <span class="badge">{{t "badge.repeat"}}</span>{{end}}

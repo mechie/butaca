@@ -735,12 +735,175 @@ func TestFeedHost(t *testing.T) {
 		{"www.example.com.", "https://example.com/rss", true},
 		{"Harbor Talk", "https://private.example.com/rss", false},
 		{"example.com", "https://feeds.example.com/rss", false},
+		{"über.example", "https://xn--ber-goa.example/rss", true},
 		{"example.com", "", false},
 		{"", "antennapod_local:content://folder", false},
 		{"folder", "antennapod_local:content://folder", false},
 	} {
 		if got := feedHost(store.Match{Title: tc.title, Hints: store.ImportHints{FeedURL: tc.feed}}); got != tc.want {
 			t.Errorf("feedHost(%q, %q) = %v", tc.title, tc.feed, got)
+		}
+	}
+}
+
+// A title holding a feed's address isn't searched with it, and what it
+// finds is for the user to check.
+func TestAddressNotSearched(t *testing.T) {
+	t.Parallel()
+	s, ctx := newSetup(t), t.Context()
+	pi := &fake{id: "podcastindex", types: []string{"podcast"}, works: []provider.Work{work("podcastindex", "1", "podcast", "Harbor Talk", "2020", "")}}
+	s.m.Sources = []provider.Source{everything{pi}}
+	const feed = "https://private.example.com/rss/a-token"
+	for key, in := range map[string]struct{ title, alt string }{
+		"podcast:url":   {feed, ""},
+		"podcast:named": {"Harbor Talk " + feed, ""},
+		"podcast:alt":   {"Night Harbor", "Harbor Nights private.example.com/rss/a-token"},
+	} {
+		hints := store.ImportHints{Key: key, FeedURL: feed}
+		if in.alt != "" {
+			hints.AltTitles = []string{in.alt}
+		}
+		if _, err := storetest.Add(ctx, s.store, s.user, storetest.ImportedWork{
+			NewEntry: store.NewEntry{Type: "podcast", Title: in.title}, Hints: hints}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.m.QueueAll(ctx, s.user); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	slices.Sort(pi.searches)
+	if want := []string{"Harbor Nights", "Harbor Talk", "Night Harbor"}; !slices.Equal(pi.searches, want) {
+		t.Errorf("searched for %q, want %q", pi.searches, want)
+	}
+	for key, mt := range s.byTitle(t) {
+		if mt.Status != store.MatchReview {
+			t.Errorf("%s: %s, want it in review", key, mt.Status)
+		}
+	}
+}
+
+// SearchTitle leaves out of a title what never goes to a provider.
+func TestSearchTitle(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ title, feed, want string }{
+		{"Harbor Talk", "https://private.example.com/rss", "Harbor Talk"},
+		{"Harbor Talk (private feed for someone@example.com)", "", "Harbor Talk"},
+		{"someone@example.com", "", ""},
+		{"private.example.com", "https://private.example.com/rss?auth=1", ""},
+		{"https://private.example.com/rss/a-token", "", ""},
+		{"https://someone:secret@example.com/rss", "", ""},
+		{"Harbor Talk https://private.example.com/rss/a-token", "https://private.example.com/rss/a-token", "Harbor Talk"},
+		{"private.example.com (https://private.example.com/rss)", "https://private.example.com/rss", ""},
+		{"private.example.com - https://private.example.com/rss", "https://private.example.com/rss", ""},
+		{"private.example.com/rss/a-token", "https://private.example.com/rss/a-token", ""},
+		{"Harbor Talk (WWW.Private.example.com?auth=1)", "https://private.example.com/?auth=1", "Harbor Talk"},
+		{"Harbor Talk feed:private.example.com:8443/rss", "https://private.example.com:8443/rss", "Harbor Talk"},
+		{"Harbor Talk (2020) [feed: https://example.com/a b]", "", "Harbor Talk (2020)"},
+		{"港の話https://example.com/rss", "", "港の話"},
+		{"https://example.com/rss Harbor Talk someone@example.com", "", "Harbor Talk"},
+		{"Harbor Talk (feed: private.example.com/rss/a-token)", "https://private.example.com/rss/a-token", "Harbor Talk"},
+		{"Harbor Talk (private feed for a@example.com: private.example.com./rss)", "https://private.example.com/rss", "Harbor Talk"},
+		{"Harbor (Talk (https://example.com/rss))", "", "Harbor (Talk)"},
+		{"https://example.com/rss - Harbor Talk", "", "Harbor Talk"},
+		// What's right against the address goes too, as it can't be told from it.
+		{"Harbor Talk-feeds.example.com/a-token", "https://feeds.example.com/a-token", "Harbor"},
+		{"Harbor feeds.example.com./rss Talk", "https://feeds.example.com/rss", "Harbor Talk"},
+		{"Harbor Talk feeds.example.com:443/rss", "https://feeds.example.com/rss", "Harbor Talk"},
+		{"港の話 (フィードfeeds.example.com/rss)", "https://feeds.example.com/rss", "港の話"},
+		{"Night 港の話feeds.example.com/rss", "https://feeds.example.com/rss", "Night"},
+		{"Harbor Talk über.example/rss", "https://über.example/rss", "Harbor Talk"},
+		{"Harbor Talk (l'über.example?auth=1)", "https://über.example/?auth=1", "Harbor Talk"},
+		// A query or fragment, whatever it starts with, and an empty port.
+		{"Harbor Talk (feeds.example?~a-token)", "https://feeds.example/?~a-token", "Harbor Talk"},
+		{"Harbor Talk feeds.example?-a-token", "https://feeds.example/?-a-token", "Harbor Talk"},
+		{"Harbor Talk feeds.example:8443?%7Ea-token", "https://feeds.example:8443/?%7Ea-token", "Harbor Talk"},
+		{"Harbor Talk (feeds.example?[auth]=a-token)", "https://feeds.example/?[auth]=a-token", "Harbor Talk"},
+		{"Harbor Talk (feeds.example?auth[a]=a-token)", "https://feeds.example/?auth[a]=a-token", "Harbor Talk"},
+		{"Harbor Talk (feed: feeds.example?[auth]=a-token)", "https://feeds.example/?[auth]=a-token", "Harbor Talk"},
+		{"Harbor Talk feeds.example?[]=a-token", "https://feeds.example?[]=a-token", "Harbor Talk"},
+		{"Harbor (feed: feeds.example?[]=a-token) Talk", "https://feeds.example?[]=a-token", "Harbor Talk"},
+		{"Harbor Talk feeds.example#(){}<>a-token", "https://feeds.example/#(){}<>a-token", "Harbor Talk"},
+		{"Harbor Talk feeds.example?[[]]=a-token", "https://feeds.example/?[[]]=a-token", "Harbor Talk"},
+		{"Harbor (feed: feeds.example?[auth]=a-token) Talk", "https://feeds.example/?[auth]=a-token", "Harbor Talk"},
+		{"Harbor (feed: https://feeds.example/?a[]=a-token, mine) Talk", "https://feeds.example/?a[]=a-token", "Harbor Talk"},
+		{"Harbor (feed: feeds.example?x=[a-token) Talk", "https://feeds.example/?x=[a-token", "Harbor Talk"},
+		{"Harbor [new] (I <3 [this] feeds.example/a-token) Talk (live)", "https://feeds.example/a-token", "Harbor [new] Talk (live)"},
+		{"Harbor (live) feeds.example/a-token Talk (weekly)", "https://feeds.example/a-token", "Harbor (live) Talk (weekly)"},
+		{"Harbor Talk (feed: feeds.example?[auth]=1)a-token", "https://feeds.example/?[auth]=1", "Harbor Talk"},
+		{"[Harbor Talk]feeds.example/a-token", "https://feeds.example/a-token", "[Harbor"},
+		{"Harbor Talk feeds.example?[auth=a-token", "https://feeds.example/?[auth=a-token", "Harbor Talk"},
+		{"Harbor Talk feeds.example?][=()a-token", "https://feeds.example/?][=()a-token", "Harbor Talk"},
+		{"Harbor feeds.example?[auth=a-token Talk", "https://feeds.example/?[auth=a-token", "Harbor Talk"},
+		{"Harbor (feeds.example?[auth=a-token) Talk", "https://feeds.example/?[auth=a-token", "Harbor Talk"},
+		{"Harbor (feed: feeds.example?]a-token) Talk", "https://feeds.example/?]a-token", "Harbor Talk"},
+		{"Harbor (feed: https://feeds.example/?a]=a-token) Talk", "https://feeds.example/?a]=a-token", "Harbor Talk"},
+		{"Harbor Talk (https://feeds.example/)a-token", "https://feeds.example/", "Harbor Talk"},
+		{"Harbor Talk (https://feeds.example/)1234", "https://feeds.example/", "Harbor Talk"},
+		{"Harbor (https://feeds.example/a-token), Talk", "https://feeds.example/", "Harbor, Talk"},
+		{"Harbor Talk feeds.example/a-token(feeds.example?)A Story", "https://feeds.example/a-token", "Harbor Talk Story"},
+		{"Harbor Talk (feeds.example?)A/feeds.example/a-token", "https://feeds.example/a-token", "Harbor Talk (feeds.example?)"},
+		{"Harbor (weekly [https://feeds.example/1] and https://feeds.example/2) Talk", "", "Harbor Talk"},
+		{"Harbor (weekly https://feeds.example/1 and [https://feeds.example/2]) Talk", "", "Harbor Talk"},
+		{"Harbor (feeds.example https://feeds.example/1)feeds.example?a=1 Talk", "https://feeds.example/", "Harbor Talk"},
+		{"Harbor(feeds.example https://feeds.example/1)feeds.example?a=1 Talk", "https://feeds.example/", "Harbor Talk"},
+		{"Harbor Talk sam:a-token@feeds.example?(Part 2)", "https://feeds.example/", "Harbor Talk 2)"},
+		{"Harbor feed:(feeds.example/?a[]=1 a-token) Talk", "https://feeds.example/?a[]=1", "Harbor Talk"},
+		{"Harbor Talk feeds.example?(a-token)", "https://feeds.example/?(a-token)", "Harbor Talk"},
+		{"Harbor (feeds.example/?a[]=1 or feed a-token) Talk", "https://feeds.example/?a[]=1", "Harbor Talk"},
+		{"Harbor Talk (feeds.example?[auth]=a-token, mine)", "https://feeds.example/?[auth]=a-token", "Harbor Talk"},
+		{"Harbor (weekly (feeds.example/?a[]=a-token mine) edition) Talk", "https://feeds.example/?a[]=a-token", "Harbor (weekly edition) Talk"},
+		{"Harbor (weekly (sam:a[]b@feeds.example mine) edition) Talk", "https://feeds.example/", "Harbor (weekly edition) Talk"},
+		{"Harbor Talk (weekly (feeds.example/a-token) edition)", "https://feeds.example/a-token", "Harbor Talk (weekly edition)"},
+		{"Harbor ((live) feeds.example/a-token) Talk", "https://feeds.example/a-token", "Harbor Talk"},
+		{"Harbor (at [x] https://feeds.example/1 or [this {y} https://feeds.example/2 now] only) Talk", "", "Harbor Talk"},
+		{"Harbor Talk über.example/rss/a-token", "https://xn--ber-goa.example/rss/a-token", "Harbor Talk"},
+		{"Harbor Talk (feed: XN--BER-GOA.example/rss/a-token)", "https://über.example/rss/a-token", "Harbor Talk"},
+		{"Harbor Talk über.example/a-token", "https://xn--ber-goa.example:8443/a-token", "Harbor Talk"},
+		{"Harbor Talk ÜBER.example:8443/a-token", "https://www.xn--ber-goa.example:8443/a-token", "Harbor Talk"},
+		{"Harbor feeds.example#a-token Talk", "https://feeds.example/#a-token", "Harbor Talk"},
+		{"Harbor Talk feeds.example:/rss/a-token", "https://feeds.example/rss/a-token", "Harbor Talk"},
+		{"Harbor Talk [::1]/rss/a-token", "http://[::1]:8080/rss/a-token", "Harbor Talk"},
+		// A login, with a path or none.
+		{"Harbor Talk sam:se$c!ret@feeds.example/rss", "https://feeds.example/rss", "Harbor Talk"},
+		{"Harbor Talk sam:se$c!ret@feeds.example", "https://feeds.example/rss", "Harbor Talk"},
+		{"Harbor Talk (feed: sam:a-secret@feeds.example)", "https://feeds.example/rss", "Harbor Talk"},
+		{"Harbor Talk (feed: sam:a-secret@www.feeds.example)", "https://feeds.example/rss", "Harbor Talk"},
+		{"Harbor Talk a-token:@www.feeds.example", "https://www.feeds.example/rss", "Harbor Talk"},
+		{"Harbor Talk a,to(ke)n@feeds.example", "https://feeds.example/rss", "Harbor Talk"},
+		{"Harbor Talk a(tok)en@feeds.example", "https://feeds.example/rss", "Harbor Talk"},
+		{"Harbor Talk (feed a-token@x@feeds.example)", "https://feeds.example/rss", "Harbor Talk"},
+		{"Harbor Talk a-token@x@feeds.example", "https://feeds.example/rss", "Harbor Talk"},
+		{"Harbor Talk sam:a-secret@[::1]", "http://[::1]:8080/rss", "Harbor Talk"},
+		{"Harbor Talk sam:a-secret@nas:8080", "http://nas:8080/rss", "Harbor Talk"},
+		{"Harbor Talk ~a-token~@nas", "http://nas/rss", "Harbor Talk"},
+		{"Harbor Talk (feed ~a-token~@nas)", "http://nas/rss", "Harbor Talk"},
+		{"Harbor Talk - private feed for someone@example.com", "https://example.com/rss", "Harbor Talk"},
+		// Nothing to leave out: as it is, a show named for its site too.
+		{"Example.com Talk - ", "https://example.com/rss", "Example.com Talk - "},
+		{"Either/Or: A Life?", "https://example.com/rss", "Either/Or: A Life?"},
+		{"Who Owns Example.com? A Story", "https://example.com/rss", "Who Owns Example.com? A Story"},
+		{"Bananas/Pears", "http://nas/rss", "Bananas/Pears"},
+		{"What If...?", "https://example.com/rss", "What If...?"},
+		{"Who Owns Example.com?", "https://example.com/rss", "Who Owns Example.com?"},
+		{"Who Owns Example.com?! A Story", "https://example.com/rss", "Who Owns Example.com?! A Story"},
+		{"Who Owns Example.com?—A Story", "https://example.com/rss", "Who Owns Example.com?—A Story"},
+		{"“Who Owns Example.com?”A Story", "https://example.com/rss", "“Who Owns Example.com?”A Story"},
+		{"(Who Owns Example.com?)A Story", "https://example.com/rss", "(Who Owns Example.com?)A Story"},
+		{"[Who Owns Example.com?]A Story", "https://example.com/rss", "[Who Owns Example.com?]A Story"},
+		{"{Who Owns Example.com?}A Story", "https://example.com/rss", "{Who Owns Example.com?}A Story"},
+		{"<Who Owns Example.com?>A Story", "https://example.com/rss", "<Who Owns Example.com?>A Story"},
+		{"(Who Owns Example.com?)(A Story)", "https://example.com/rss", "(Who Owns Example.com?)(A Story)"},
+		{"Who Owns Example.com?(A Story)", "https://example.com/rss", "Who Owns Example.com?(A Story)"},
+		{"Who Owns Example.com?(Part 2)", "https://example.com/rss", "Who Owns Example.com?(Part 2)"},
+		{"Who Owns Example.com?() A Story", "https://example.com/rss", "Who Owns Example.com?() A Story"},
+		{"[Example.com?]A Story", "https://example.com/rss", "[Example.com?]A Story"},
+		{"「Example.com?」の話", "https://example.com/rss", "「Example.com?」の話"},
+		{"Example.com (Night: Live @Example.com) Night", "https://example.com/rss", "Example.com (Night: Live @Example.com) Night"},
+		{"Live @Nas (at the club @Nas) Tour", "http://nas/rss", "Live @Nas (at the club @Nas) Tour"},
+	} {
+		if got := SearchTitle(store.Match{Title: tc.title, Hints: store.ImportHints{FeedURL: tc.feed}}); got != tc.want {
+			t.Errorf("SearchTitle(%q, feed %q) = %q, want %q", tc.title, tc.feed, got, tc.want)
 		}
 	}
 }

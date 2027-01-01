@@ -403,6 +403,9 @@ func (c faultyConnector) Connect(ctx context.Context) (driver.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := db.Functions(conn.(sqlite.Conn).Raw()); err != nil {
+		return nil, errors.Join(err, conn.Close())
+	}
 	return &faultyConn{conn, c.w}, nil
 }
 

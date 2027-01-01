@@ -150,9 +150,9 @@ func (f searched) picked() map[string]bool {
 // It asks in the viewer's language: the results are only read. (The
 // review page's searches stay in English: the matcher scores them
 // against the import's titles.)
-func (s *server) search(r *http.Request, typ, query string, srcIDs []string) searched {
+func (s *server) search(r *http.Request, typ, query string, srcIDs []string, wait time.Duration) searched {
 	r = r.WithContext(provider.WithLang(r.Context(), reqCtx(r.Context()).printer.Lang))
-	f := s.searchIn(r, s.sourcesFor(typ), typ, query, srcIDs)
+	f := s.searchIn(r, s.sourcesFor(typ), typ, query, srcIDs, wait)
 	if len(f.Results) > 0 {
 		entries, err := s.store.EntriesOfType(r.Context(), userID(r), typ)
 		if err != nil {
@@ -229,8 +229,9 @@ func abs(n int) int {
 // searchIn searches those of sources whose IDs are in srcIDs, else the
 // first, as a second source costs another request and mostly adds noise
 // (AniList's few Western films). They're searched at once, and their results
-// taken in turns, so each source's best come first whatever its count.
-func (s *server) searchIn(r *http.Request, sources []provider.Source, typ, query string, srcIDs []string) (f searched) {
+// taken in turns, so each source's best come first whatever its count. wait
+// is how long the page waits for a first answer.
+func (s *server) searchIn(r *http.Request, sources []provider.Source, typ, query string, srcIDs []string, wait time.Duration) (f searched) {
 	if len(sources) == 0 || strings.TrimSpace(query) == "" {
 		return f
 	}
@@ -246,7 +247,7 @@ func (s *server) searchIn(r *http.Request, sources []provider.Source, typ, query
 	for i, src := range f.Sources {
 		runs[i] = s.startSearch(r.Context(), src, typ, query)
 	}
-	waitForSearches(r.Context(), runs)
+	waitForSearches(r.Context(), runs, wait)
 	found := make([][]provider.Candidate, len(runs))
 	for i, run := range runs {
 		switch {
@@ -352,7 +353,7 @@ func (s *server) afterAdd(w http.ResponseWriter, r *http.Request, added addedWor
 			s.fail(w, r, err)
 			return
 		}
-		t := toast{Msg: "toast.already_have", Title: e.Work.Shown()}
+		t := toast{Msg: "toast.already_have", Title: e.Work.Shown(), Waits: then == afterDone}
 		if added.Backlog != "" {
 			t.Summary = reqCtx(ctx).printer.T(added.Backlog)
 		}
@@ -363,6 +364,9 @@ func (s *server) afterAdd(w http.ResponseWriter, r *http.Request, added addedWor
 		return
 	}
 	q := url.Values{}
+	if added.Existed && then == afterDone {
+		q.Set("have", "1") // the sheet says so itself, over the page
+	}
 	if added.Season != 0 {
 		// Picked by one of the show's seasons: log that one.
 		q.Set("season", s.IDs.Encode(added.Season))

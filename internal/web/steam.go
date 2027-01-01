@@ -12,48 +12,55 @@ import (
 	"github.com/mechie/butaca/internal/provider/steam"
 	"github.com/mechie/butaca/internal/steamsync"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/storesync"
 )
 
-type steamSettings struct {
-	Enabled       bool // the server has a Steam key
-	SteamID       string
-	Summary       store.SteamSummary
-	LastSync      fuzzy.Date
-	Status        steamsync.Status
-	WantsWishlist bool
-	OnWishlist    int // games Steam listed on it
-}
-
-// NoWishlist says that Steam listed no wishlist, though it's wanted.
-func (st steamSettings) NoWishlist() bool {
-	return st.WantsWishlist && st.OnWishlist == 0 && !st.Status.Pending && st.Status.Problem == "" && st.LastSync != ""
-}
-
-func (s *server) steamSettings(ctx context.Context, r *http.Request) (steamSettings, error) {
-	u := userID(r)
-	st := steamSettings{Enabled: s.Steam != nil}
-	var err error
-	if st.SteamID, err = s.store.SteamID(ctx, u); err != nil {
-		return st, err
+// steamStatus is how the user's Steam account is doing, as at other
+// stores; the server has a key for it.
+func (s *server) steamStatus(ctx context.Context, userID int64) (storesync.Status, error) {
+	out := storesync.Status{Service: store.ServiceSteam, State: storesync.None}
+	id, err := s.store.SteamID(ctx, userID)
+	if err != nil || id == "" {
+		return out, err
 	}
-	if st.Summary, err = s.store.SteamSummary(ctx, u); err != nil {
-		return st, err
+	out.Account, out.Name, out.CanWish = true, id, true
+	st, err := s.Steam.Status(ctx, userID)
+	if err != nil {
+		return out, err
 	}
-	st.LastSync = s.localDay(r, st.Summary.LastSync)
-	if st.WantsWishlist, err = s.store.SteamWishlistOn(ctx, u); err != nil {
-		return st, err
+	out.State = steamState(st)
+	if out.Synced, err = s.store.SteamSynced(ctx, userID); err != nil {
+		return out, err
 	}
-	if st.OnWishlist, err = s.store.SteamWished(ctx, u); err != nil {
-		return st, err
-	}
-	if s.Steam != nil && st.SteamID != "" {
-		st.Status, err = s.Steam.Status(ctx, u)
-		if st.LastSync == "" {
-			// The account owns no games.
-			st.LastSync = s.localDay(r, st.Status.Synced)
+	if !out.Synced.IsZero() { // or they're another account's
+		counts, err := s.store.StoreCounts(ctx, userID)
+		if err != nil {
+			return out, err
 		}
+		out.StoreCounts = counts[store.ServiceSteam]
+	} else if out.State == storesync.OK {
+		out.Synced = st.Synced // the account owns no games
 	}
-	return st, err
+	if out.Wishlist, err = s.store.SteamWishlistOn(ctx, userID); err != nil || !out.Wishlist {
+		return out, err
+	}
+	wished, err := s.store.SteamWished(ctx, userID)
+	out.NoWishlist = wished == 0 && out.State == storesync.OK && !out.Synced.IsZero()
+	return out, err
+}
+
+// steamState is how the Steam account is doing, as at other stores. A sync
+// that failed stays so while it waits to be tried again.
+func steamState(st steamsync.Status) storesync.State {
+	switch {
+	case st.Problem == "steam.private":
+		return storesync.Private
+	case st.Problem != "":
+		return storesync.Failed
+	case st.Pending:
+		return storesync.Syncing
+	}
+	return storesync.OK
 }
 
 // localDay is t's date in the user's time zone; "" for the zero time.
@@ -64,45 +71,19 @@ func (s *server) localDay(r *http.Request, t time.Time) fuzzy.Date {
 	return fuzzy.DayOf(t.In(s.today(r).Location()))
 }
 
-// steamIDSave sets or clears the user's Steam ID, and syncs at once.
-func (s *server) steamIDSave(w http.ResponseWriter, r *http.Request) {
-	if s.Steam == nil {
-		s.notFound(w, r)
-		return
-	}
-	in := r.PostForm.Get("steam_id")
-	id, ok := steam.ParseID(in)
-	if in == "" || id == "" {
-		id, ok = "", true
-	}
+// connectSteam sets the user's Steam ID to what was typed, and syncs at
+// once. storesync.ErrInput: it isn't one.
+func (s *server) connectSteam(ctx context.Context, userID int64, input string) error {
+	id, ok := steam.ParseID(input)
 	if !ok {
-		s.renderStore(w, r, http.StatusUnprocessableEntity, store.ServiceSteam, reqCtx(r.Context()).printer.T("steam.invalid_id"), "steam_id", "")
-		return
+		return storesync.ErrInput
 	}
-	u := userID(r)
-	err := s.shared.Together(r.Context(), func(ctx context.Context) error {
-		if err := s.store.SetSteamID(ctx, u, id); err != nil {
+	return s.shared.Together(ctx, func(ctx context.Context) error {
+		if err := s.store.SetSteamID(ctx, userID, id); err != nil {
 			return err
 		}
-		return s.syncSteam(ctx, u)
+		return s.syncSteam(ctx, userID)
 	})
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	seeOther(w, r, storeURL(store.ServiceSteam))
-}
-
-func (s *server) steamSyncNow(w http.ResponseWriter, r *http.Request) {
-	if s.Steam == nil {
-		s.notFound(w, r)
-		return
-	}
-	if err := s.syncSteam(r.Context(), userID(r)); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	redirect(w, r, storeURL(store.ServiceSteam))
 }
 
 // syncSteam queues a sync at once, if the user has set a Steam ID.
@@ -143,17 +124,15 @@ func (s *server) fromSteam(r *http.Request, f url.Values, d *passData, latest fu
 	return nil
 }
 
-// stillFromSteam says again, on a sheet sent back, what in it is as Steam
-// had it.
-func (s *server) stillFromSteam(r *http.Request, d *passData) error {
+// stillFromSteam says again, on a sheet sent back with that start, for a
+// playthrough done or not, what in it is as Steam had it.
+func (s *server) stillFromSteam(r *http.Request, d *passData, sent fuzzy.Date, done bool) error {
 	started, all, err := s.steamInfers(r, r.PostForm.Get("steam"), d)
 	if err != nil {
 		return err
 	}
-	if sent, err := formDate(r.PostForm, "started"); err == nil && started != "" {
-		d.Inferred = sent == started
-	}
-	if r.PostForm.Get("completion") == "100%" && r.PostForm.Get("status") == "done" {
+	d.Inferred = started != "" && sent == started
+	if done && r.PostForm.Get("completion") == "100%" {
 		d.AllUnlocked = all
 	}
 	return nil

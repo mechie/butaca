@@ -312,6 +312,11 @@ func (s *Store) UpdateEntry(ctx context.Context, userID, id int64, ed EntryEdit)
 			return invalid("score", "error.score_board_games")
 		}
 		if custom {
+			// A podcast's title typed by the user is its own (ImportHints).
+			if _, err := tx.ExecContext(ctx, `UPDATE works SET metadata = json_remove(metadata, '$.antennapod.title_had_url')
+				WHERE id = ? AND title <> ? AND metadata ->> '$.antennapod.title_had_url'`, workID, ed.Title); err != nil {
+				return err
+			}
 			if _, err := tx.ExecContext(ctx, `UPDATE works SET title = ?, original_title = ?, release_date = ?, custom_genres = ?, updated_at = `+nowSQL+`
 				WHERE id = ?`, ed.Title, nullString(ed.OriginalTitle), ed.ReleaseDate.Null(), customGenres(ed.Genres), workID); err != nil {
 				return err

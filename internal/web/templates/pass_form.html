@@ -3,7 +3,7 @@
 {{define "content"}}
 {{$e := .Data.Entry}}{{$f := .Form}}{{$type := $e.Work.Type}}{{$start := .Data.Start}}{{$live := eq $type "live_event"}}
 {{with .Data.OnIt}}<a class="notice" href="/passes/{{pid .ID}}/finish?back=/entries/{{pid $e.ID}}">{{icon "check"}}<span>{{t "log.on_it"}}</span></a>{{end}}
-{{with .Data.Previous}}<p class="muted previous-pass" data-hook="previous-pass">{{if .Date}}{{t (printf "pass.previous.%s" $type) (date .Date)}}{{else}}{{t (printf "pass.previous_undated.%s" $type)}}{{end}}</p>{{end}}
+{{with .Data.Previous}}{{template "previous_pass" dict "Type" $type "Date" .Date}}{{end}}
 <form method="post" action="{{with .Data.Pass}}/passes/{{pid .ID}}/edit{{else}}/entries/{{pid $e.ID}}/{{if $start}}start{{else}}log{{end}}{{end}}" class="stack" data-task="page">
   {{if .Data.Pass}}{{template "was" .}}{{else}}{{template "once"}}{{end}}
   {{with .Data.Back}}<input type="hidden" name="back" value="{{.}}">{{end}}
@@ -20,7 +20,7 @@
   {{if or $start $live}}
   <input type="hidden" name="status" value="{{$f.Get "status"}}">
   {{else}}
-  <fieldset class="chips{{if eq .Field "status"}} invalid{{end}}">
+  <fieldset class="chips{{if eq .Field "status"}} invalid{{end}}" data-ends="done dropped">
     <legend>{{t "pass.status"}}</legend>
     {{$st := $f.Get "status"}}
     {{range .Data.Statuses}}<label class="chip"><input type="radio" name="status" value="{{.}}" required{{if eq . $st}} checked{{end}}><span>{{status .}}</span></label>{{end}}
@@ -100,7 +100,7 @@ while it's on. dict: Name, Label, Form, Page */}}
 {{define "pass_date"}}
 <fieldset class="date-field">
   <legend>{{t .Label}}</legend>
-  <label class="switch">{{t "pass.today"}}<input type="checkbox" role="switch" name="{{.Name}}_today" value="1" data-today="{{.Page.Today}}"{{if eq (.Form.Get (printf "%s_today" .Name)) "1"}} checked{{end}}></label>
+  {{$today := .Form.Get (printf "%s_today" .Name)}}<label class="switch">{{t "pass.today"}}<input type="checkbox" role="switch" name="{{.Name}}_today" value="{{if eq $today "own"}}own{{else}}1{{end}}" data-today="{{.Page.Today}}"{{if $today}} checked{{end}}></label>
   <fieldset class="date{{if eq .Page.Field .Name}} invalid{{end}}">
     {{template "date_fields" .}}
   </fieldset>

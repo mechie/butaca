@@ -24,6 +24,7 @@ func TestFixMatch(t *testing.T) {
 	if v := s.value(`input[name=q]`); v != "Northbound" {
 		t.Errorf("the search starts with %q", v)
 	}
+	s.wantContains(`#search-results [data-key="tmdb:101"]`, "Matched now") // searched as it opened
 	// Searching redraws only the results; the current work, which has no
 	// cover, offers only to get one.
 	step(s, "mark the page", chromedp.Evaluate[bool](`window.kept = true`))

@@ -15,6 +15,7 @@ import (
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/pid"
+	"github.com/mechie/butaca/internal/store"
 )
 
 // importSeed adds to seed what only the import reads: a person merged
@@ -192,6 +193,81 @@ func sameLibrary(t *testing.T, want, got map[string][]string) {
 		if _, ok := want[name]; !ok {
 			t.Errorf("unexpected table %s", name)
 		}
+	}
+}
+
+// An import writes every play, then every player: the history still tells
+// each play with who was there, and an edit since as one of its own.
+func TestImportedPlaysHistory(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	src, dst := dbtest.Migrated(t), dbtest.Migrated(t)
+	from, to := newUser(t, src, "alex@example.com"), newUser(t, dst, "alex@example.com")
+	game, err := (&store.Store{DB: src}).AddEntry(ctx, from, store.NewEntry{Type: "board_game", Title: "Harbor Lights"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range []store.PlayInput{
+		{Date: "2026-10-01", Outcome: "competitive", Played: true, Others: []string{"Sam"}, Winners: []string{"Sam"}},
+		{Date: "2026-10-02", Outcome: "coop_win", Others: []string{"Kai", "Sam"}},
+		{Date: "2026-10-03", Outcome: "coop_loss"},
+	} {
+		if _, err := (&store.Store{DB: src}).AddPlay(ctx, from, game, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(d *sql.DB, q string) {
+		t.Helper()
+		if _, err := d.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(src, `UPDATE plays SET created_at = '2020-10-04T10:00:00Z'`)
+	ids, err := pid.Load(ctx, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	importBytes(t, dst, to, exportBytes(t, src, from, false), ids)
+	run(dst, `UPDATE change_log SET at = strftime('%Y-%m-%dT%H:%M:%SZ', at, '-10 seconds')`)
+
+	s := &store.Store{DB: dst}
+	told := func() (out []string) {
+		t.Helper()
+		var entry int64
+		if err := dst.QueryRowContext(ctx, `SELECT id FROM library_entries`).Scan(&entry); err != nil {
+			t.Fatal(err)
+		}
+		changes, err := s.History(ctx, to, entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range changes {
+			if c.Table != "plays" {
+				continue
+			}
+			line := c.Op
+			for _, f := range c.Fields {
+				if f.Field == "date" || f.Field == "players" || f.Field == "winners" {
+					line += " " + f.After
+				}
+			}
+			out = append(out, line)
+		}
+		return out
+	}
+	want := []string{"insert 2026-10-03", `insert 2026-10-02 ["Kai","Sam"]`, `insert 2026-10-01 ["","Sam"] ["Sam"]`}
+	if got := told(); !slices.Equal(got, want) {
+		t.Errorf("imported plays told as %q, want %q", got, want)
+	}
+	var last int64
+	if err := dst.QueryRowContext(ctx, `SELECT id FROM plays WHERE date = '2026-10-03'`).Scan(&last); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdatePlay(ctx, to, last, store.PlayInput{Date: "2026-10-03", Outcome: "coop_loss", Others: []string{"Kai"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := told(), slices.Insert(want, 0, `update ["Kai"]`); !slices.Equal(got, want) {
+		t.Errorf("edited since, told as %q, want %q", got, want)
 	}
 }
 

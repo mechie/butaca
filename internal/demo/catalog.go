@@ -62,11 +62,12 @@ type tmdbWork struct {
 	// Anime: Japanese animation (genre 16), which the anime_off_tmdb job
 	// offers to move to AniList.
 	Anime bool
-	// Movies: the TMDB collection it belongs to, and the runtime in
-	// minutes (0: 104; -1: none known).
+	// Movies: the TMDB collection it belongs to.
 	Collection   int64
 	CollectionOf string
-	Runtime      int
+	// The runtime in minutes: a film's (0: 104; -1: none known), or a
+	// show's episodes', give or take (0: one of its own).
+	Runtime int
 	// Shows.
 	TVDB    int64
 	Status  string // "Returning Series", "Ended", "Canceled"
@@ -197,7 +198,7 @@ func (t tmdbWork) work(typ string, now time.Time) catalogWork {
 	raw["number_of_seasons"] = len(t.Seasons)
 	cw := catalog(typ, "tmdb", w, raw, t.Overview)
 	for _, se := range t.Seasons {
-		cw.episodes = append(cw.episodes, se.episodes(now, 22+int(t.ID%5)*8))
+		cw.episodes = append(cw.episodes, se.episodes(now, cmp.Or(t.Runtime, 22+int(t.ID%5)*8)))
 	}
 	return cw
 }

@@ -54,7 +54,7 @@ func TestCollections(t *testing.T) {
 		{"end.jpg", "book", "Orbit's End"}, {"", "book", "The Long Orbit"}, {"", "book", "The Short Orbit"}}) {
 		t.Errorf("covers %q, want the one there is, then a blank for each of the other two", in[0].Covers)
 	}
-	check(t, s.MoveInCollection(ctx, u, c, work(two), true))
+	check(t, s.MoveInCollection(ctx, u, c, work(two), MoveUp))
 	if got := order(); !slices.Equal(got, []string{"The Long Orbit", "The Short Orbit", "Orbit's End"}) {
 		t.Errorf("after move %v", got)
 	}
@@ -156,26 +156,125 @@ func TestMoveInCollection(t *testing.T) {
 			t.Errorf("positions %v, want Alpha %d Bravo %d Charlie %d", got, a, b, c3)
 		}
 	}
-	move := func(i int, up bool) {
+	move := func(i int, how string) {
 		t.Helper()
-		check(t, s.MoveInCollection(ctx, u, c, works[i], up))
+		check(t, s.MoveInCollection(ctx, u, c, works[i], how))
+	}
+	place := func(i int, before int64) {
+		t.Helper()
+		check(t, s.PlaceInCollection(ctx, u, c, works[i], before))
 	}
 
-	move(0, true) // the first can't go up: only renumbered
+	move(0, MoveUp) // the first can't go up: only renumbered
 	want(1, 2, 3)
-	move(2, false) // nor the last down
+	move(2, MoveDown) // nor the last down
 	want(1, 2, 3)
-	move(0, false)
+	move(0, MoveDown)
 	want(2, 1, 3)
-	move(2, true)
+	move(2, MoveUp)
 	want(3, 1, 2)
-	move(1, false)
+	move(1, MoveDown)
 	want(3, 2, 1)
-	move(1, true)
+	move(1, MoveUp)
 	want(3, 1, 2)
 
-	stranger := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: "Delta"}))
-	if err := s.MoveInCollection(ctx, u, c, must[Entry](t)(s.Entry(ctx, u, stranger)).Work.ID, true); !errors.Is(err, ErrNotFound) {
-		t.Errorf("moving a work that isn't in it: %v", err)
+	move(0, MoveTop)
+	want(1, 2, 3)
+	move(0, MoveBottom)
+	want(3, 1, 2)
+
+	// Dropped above another, or at the bottom.
+	place(0, works[1])
+	want(1, 2, 3)
+	place(0, works[2])
+	want(2, 1, 3)
+	place(1, 0)
+	want(1, 3, 2)
+	place(2, works[2]) // onto itself
+	want(1, 3, 2)
+
+	// A deleted work doesn't show, so a move doesn't stop at it.
+	_, err = s.DB.ExecContext(ctx, `UPDATE works SET deleted_at = '2026-01-01T00:00:00Z' WHERE id = ?`, works[2])
+	check(t, err)
+	move(1, MoveUp)
+	want(2, 1, 3)
+	// Nor does the bottom come after it.
+	move(1, MoveBottom)
+	want(1, 2, 3)
+	place(0, 0)
+	want(2, 1, 3)
+	for name, err := range map[string]error{
+		"moving a deleted work": s.MoveInCollection(ctx, u, c, works[2], MoveTop),
+		"placing one above it":  s.PlaceInCollection(ctx, u, c, works[0], works[2]),
+	} {
+		if !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: %v, want ErrNotFound", name, err)
+		}
+	}
+
+	stranger := must[Entry](t)(s.Entry(ctx, u, must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: "Delta"})))).Work.ID
+	other := user(t, s, "robin@example.com")
+	for name, err := range map[string]error{
+		"moving a work that isn't in it":       s.MoveInCollection(ctx, u, c, stranger, MoveUp),
+		"placing a work that isn't in it":      s.PlaceInCollection(ctx, u, c, stranger, 0),
+		"placing one above one that isn't":     s.PlaceInCollection(ctx, u, c, works[0], stranger),
+		"moving in someone else's collection":  s.MoveInCollection(ctx, other, c, works[0], MoveUp),
+		"placing in someone else's collection": s.PlaceInCollection(ctx, other, c, works[0], 0),
+	} {
+		if !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: %v, want ErrNotFound", name, err)
+		}
+	}
+	var refused *ValidationError
+	if err := s.MoveInCollection(ctx, u, c, works[0], "sideways"); !errors.As(err, &refused) {
+		t.Errorf("moving sideways: %v, want it refused", err)
+	}
+	want(2, 1, 3)
+}
+
+// Several entries go in at once, in the order given and after what's
+// there; those already in don't count, and one that's missing, someone
+// else's collection or a shared one adds nothing.
+func TestCollectEntries(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u, other := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
+	add := func(u int64, title string) int64 {
+		return must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: title}))
+	}
+	one, two, three, theirs := add(u, "Paper Moons"), add(u, "Glass Harbor"), add(u, "Night Ferry"), add(other, "Salt Roads")
+	c := must[int64](t)(s.CollectionByName(ctx, u, "Rainy day", "custom"))
+	check(t, s.CollectEntry(ctx, u, two, "Rainy day", "custom"))
+	has := func(want ...string) {
+		t.Helper()
+		_, items, err := s.Collection(ctx, u, c)
+		check(t, err)
+		var got []string
+		for i, it := range items {
+			got = append(got, it.Title)
+			if it.Position != i+1 {
+				t.Errorf("%s at position %d, want %d", it.Title, it.Position, i+1)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("collection holds %v, want %v", got, want)
+		}
+	}
+	for _, bad := range []struct {
+		user, collection int64
+		entries          []int64
+	}{{u, c, []int64{three, theirs}}, {u, c, []int64{three, 999}}, {other, c, []int64{theirs}}, {u, c + 1, []int64{three}}} {
+		if n, err := s.CollectEntries(ctx, bad.user, bad.collection, bad.entries); !errors.Is(err, ErrNotFound) || n != 0 {
+			t.Errorf("%+v: %d added, %v", bad, n, err)
+		}
+	}
+	has("Glass Harbor")
+	if n := must[int](t)(s.CollectEntries(ctx, u, c, []int64{three, two, one, three})); n != 2 {
+		t.Errorf("%d added, want 2", n)
+	}
+	has("Glass Harbor", "Night Ferry", "Paper Moons")
+	if n := must[int](t)(s.CollectEntries(ctx, u, c, []int64{one})); n != 0 {
+		t.Errorf("%d added again", n)
 	}
 }

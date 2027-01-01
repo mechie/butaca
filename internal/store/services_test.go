@@ -65,6 +65,7 @@ func TestOwnedOnSteam(t *testing.T) {
 	if onSteam(u, owned) {
 		t.Error("on Steam before any sync")
 	}
+	check(t, s.SetSteamID(ctx, u, "76561190000000001"))
 	check(t, s.SaveSteamGames(ctx, u, []SteamOwned{{AppID: 1, Name: "Game 1"}}, time.Now()))
 	for _, c := range []struct {
 		name        string

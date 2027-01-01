@@ -10,6 +10,7 @@ import (
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/titles"
 )
 
 // inboxWishlist is the games tab with the wishlist games that are out.
@@ -43,43 +44,40 @@ func searchWishes(games []store.WishlistGame, query string) []store.WishlistGame
 	if query == "" {
 		return games
 	}
-	return slices.DeleteFunc(slices.Clone(games), func(g store.WishlistGame) bool { return !nameHolds(g.Name, query) })
+	search := titles.NewSearch(query)
+	return slices.DeleteFunc(slices.Clone(games), func(g store.WishlistGame) bool { return !search.In(g.Name) })
 }
 
-// storeWishlistSave is steamWishlistSave for an account at another store.
+// storeWishlistSave turns reading the wishlist of the user's account at a
+// store on or off, and reads it at once.
 func (s *server) storeWishlistSave(w http.ResponseWriter, r *http.Request) {
-	service := r.PathValue("service")
-	if s.Stores == nil || !s.Stores.CanWish(service) {
+	service, on := r.PathValue("service"), r.PostForm.Get("wishlist") == "1"
+	ctx, u := r.Context(), userID(r)
+	var err error
+	switch {
+	case service == store.ServiceSteam && s.Steam != nil:
+		err = s.steamWishlist(ctx, u, on)
+	case s.Stores != nil && s.Stores.CanWish(service):
+		err = s.Stores.SetWishlist(ctx, u, service, on)
+	default:
 		s.notFound(w, r)
 		return
 	}
-	if err := s.Stores.SetWishlist(r.Context(), userID(r), service, r.PostForm.Get("wishlist") == "1"); err != nil {
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	seeOther(w, r, storeURL(service))
 }
 
-// steamWishlistSave turns reading the Steam wishlist on or off, and reads
-// it at once.
-func (s *server) steamWishlistSave(w http.ResponseWriter, r *http.Request) {
-	if s.Steam == nil {
-		s.notFound(w, r)
-		return
-	}
-	ctx, u := r.Context(), userID(r)
-	on := r.PostForm.Get("wishlist") == "1"
-	err := s.shared.Together(ctx, func(ctx context.Context) error {
-		if err := s.store.SetSteamWishlist(ctx, u, on); err != nil || !on {
+// steamWishlist is SetWishlist for the Steam account.
+func (s *server) steamWishlist(ctx context.Context, userID int64, on bool) error {
+	return s.shared.Together(ctx, func(ctx context.Context) error {
+		if err := s.store.SetSteamWishlist(ctx, userID, on); err != nil || !on {
 			return err
 		}
-		return s.syncSteam(ctx, u)
+		return s.syncSteam(ctx, userID)
 	})
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	seeOther(w, r, storeURL(store.ServiceSteam))
 }
 
 // wishTrack adds a wishlist game to the library, as gameTrack does an
@@ -97,23 +95,28 @@ func (s *server) wishTrack(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	backlog := then == afterBacklog
 	entryID, ok := s.addGame(w, r, g.EntryID, func(ctx context.Context) (int64, error) {
 		g, err := s.store.Wish(ctx, u, id, app)
 		return g.EntryID, err
-	}, g.IGDBID, g.CoverURL, store.NewEntry{Title: g.Name, ReleaseDate: g.Release, Backlog: backlog, ExternalIDs: g.ExternalIDs})
+	}, g.IGDBID, g.CoverURL, store.NewEntry{Title: g.Name, ReleaseDate: g.Release, Backlog: then == afterBacklog, ExternalIDs: g.ExternalIDs})
 	if !ok {
 		return
 	}
-	if !backlog {
+	switch then {
+	case afterBacklog:
+		s.gameBacklogged(w, r, entryID)
+	case afterStart:
+		// Probably on the store that has it wished for. Finished already,
+		// it was played somewhere else, or it would be among the games
+		// owned there.
 		q := url.Values{"service": {g.Service}}
 		if g.Service == store.ServiceSteam {
 			q.Set("platform", store.SteamPlatform)
 		}
 		seeOther(w, r, s.sheetURL(entryID, then, q))
-		return
+	default:
+		s.inboxDone(w, r, entryID, g.EntryID == 0, url.Values{}, s.gamesTabURL(r.PostForm))
 	}
-	s.gameBacklogged(w, r, entryID)
 }
 
 // wishSkip hides a wishlist game from the inbox for good, or brings it

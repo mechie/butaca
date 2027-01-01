@@ -116,15 +116,28 @@ func TestSearchAndAdd(t *testing.T) {
 	if again := w.Header().Get("Location"); !strings.HasPrefix(again, entry+"/start") || toastOf(t, w) != "toast.already_have" {
 		t.Errorf("second add went to %s, toast %s", again, toastOf(t, w))
 	}
+	// Its done sheet, fetched over the page, says so itself.
+	w = alexC.req(http.MethodPost, "/add/catalog", form("source", "tmdb", "id", "201", "type", "show", "then", "done"))
+	sheet := w.Header().Get("Location")
+	if sheet != entry+"/finish?have=1" || toastOf(t, w) != "toast.already_have" {
+		t.Errorf("finished again went to %s, toast %s", sheet, toastOf(t, w))
+	}
+	if n := w.Result().Cookies()[0].MaxAge; n != 3600 {
+		t.Errorf("its toast waits %d s for the sheet to be closed", n)
+	}
+	lacks(t, "a page of its own", alexC.get(sheet), "Already in your library")
+	fetching := *alexC
+	fetching.mode = "cors"
+	contains(t, "the sheet", fetching.get(sheet), "Already in your library")
 	w = alexC.req(http.MethodPost, "/add/catalog", form("source", "tmdb", "id", "201", "type", "show", "then", "backlog"))
 	if v := toastValues(t, w); w.Header().Get("Location") != entry || v.Get("s") != "added to the backlog" {
 		t.Errorf("second add to the backlog went to %s, toast %v", w.Header().Get("Location"), v)
 	}
 	contains(t, "backlogged again", alexC.get(entry), `class="pill">Backlog`)
 	// Another user gets their own entry for the same shared work.
-	theirs := robin.post("/add/catalog", form("source", "tmdb", "id", "201", "type", "show", "then", "none"))
-	if theirs == entry {
-		t.Error("shared the entry, not just the work")
+	theirs, onSheet := strings.CutSuffix(robin.post("/add/catalog", form("source", "tmdb", "id", "201", "type", "show", "then", "done")), "/finish")
+	if theirs == entry || !onSheet {
+		t.Errorf("robin's went to %s, sheet %v: their own entry, new, want its done sheet", theirs, onSheet)
 	}
 	contains(t, "robin's item", robin.get(theirs), "Season 2")
 	var shows, seasons int

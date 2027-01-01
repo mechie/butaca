@@ -120,17 +120,18 @@ func (s *server) actionLine(r *http.Request, p *i18n.Printer, a store.Action) (a
 	}
 	if len(entries) == 1 {
 		// Oldest first, each change by its details, or by its headline
-		// when that says it all ("With Alex", "Moved to the Trash"). The
-		// work's own fields are the catalog's, not the action's.
+		// when that says it all ("With Alex", "Moved to the Trash"); a
+		// recommendation by both, as only the headline says whose it is.
+		// The work's own fields are the catalog's, not the action's.
 		for _, c := range slices.Backward(entries[0].Changes) {
 			if c.Table == "works" || !c.Shown() {
 				continue
 			}
-			if h := describeChange(p, c); len(h.Details) > 0 {
-				l.Details = append(l.Details, h.Details...)
-			} else {
+			h := describeChange(p, c)
+			if len(h.Details) == 0 || c.Table == "recommendations" {
 				l.Details = append(l.Details, h.Text)
 			}
+			l.Details = append(l.Details, h.Details...)
 		}
 		if w := entries[0].Waiting; w > 0 && !a.Undone() {
 			l.Details = append(l.Details, p.N("assist.waiting_review", w))

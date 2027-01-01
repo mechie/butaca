@@ -29,7 +29,7 @@ const addTypeCookie = "addtype"
 
 // addForm is step one of adding something: what it is. With a type and
 // a query it searches that type's provider; adding by hand is always
-// there too. Step two is the log sheet (or nothing, for the backlog).
+// there too. Step two is the start or done sheet (or nothing, for the backlog).
 func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	typ := q.Get("type")
@@ -44,7 +44,7 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 		typ = c.Value
 	}
 	form := url.Values{"type": {typ}, "title": {query}, "q": {query}}
-	found := s.search(r, typ, query, q["src"])
+	found := s.search(r, typ, query, q["src"], searchFirstWait)
 	if main := mainSource[typ]; main != "" && s.source(main) == nil && found.Problem != "add.no_results" {
 		// The line that says the main source is missing says it all.
 		found.Problem, found.Failed = "", nil
@@ -109,6 +109,9 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	// Share mode (see share.go): keep the link and ask who recommended it.
 	if shared != "" {
 		form.Set("shared", shared)
+		for _, k := range []string{"people", "free_text", "note"} {
+			form.Set(k, q.Get(k)) // filled in already, when saving the share failed
+		}
 		names, err := s.store.PeopleChoices(r.Context(), userID(r))
 		if err != nil {
 			s.fail(w, r, err)
@@ -198,7 +201,7 @@ func (s *server) add(w http.ResponseWriter, r *http.Request) {
 }
 
 // sheetURL is the sheet that then (afterStart or afterDone) opens on an
-// entry: starting a pass, or logging one finished. q carries what's
+// entry: starting a pass, or the done sheet of a new one. q carries what's
 // already known, such as a season or Steam's hours.
 func (s *server) sheetURL(entryID int64, then string, q url.Values) string {
 	if q == nil {
@@ -206,8 +209,7 @@ func (s *server) sheetURL(entryID int64, then string, q url.Values) string {
 	}
 	sheet := "/start"
 	if then == afterDone {
-		sheet = "/log"
-		q.Set("status", "done")
+		sheet = "/finish"
 	}
 	if len(q) == 0 {
 		return s.entryURL(entryID) + sheet

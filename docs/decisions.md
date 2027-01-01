@@ -139,6 +139,12 @@ backups, a nearly full disk and a runner that stopped passing
   `replaced-*` folder. `serve` and `migrate` then stop and say where it is
   (`db.MovedAside`). They don't move it back: which of the two libraries
   is wanted is the operator's to say.
+- **The data and backup folders are full paths** (`fullPath`), as the
+  socket is: from a folder reached through a link, the system took
+  `../data` from the folder itself and SQLite from the link, so a restore
+  could replace the wrong file. Rejected: settling on either place, which
+  starts an empty library for who has theirs in the other. The setups that
+  have to work are the rows of `TestSetups`.
 
 ### Snapshots leave out the sign-ins at stores (2026-12-28)
 Epic's token does what its launcher can, itch.io's never expires, and
@@ -192,6 +198,12 @@ write path can forget it, a stock `sqlite3` shell included.
   list puts the other entries' places back with it, and is refused once
   the backlog changed since (an entry placed among the new keys would
   land elsewhere among the old ones).
+- **A save of a play is one change** (2026-12-30), whoever it adds, drops
+  or makes the winner: a line for each player would say little and undo by
+  halves. The log doesn't say which transaction wrote a change, so the
+  history tells a save by the order `UpdatePlay` writes in (`tellPlays`).
+  Undoing a play just logged leaves its players on it, for the Trash to
+  bring back.
 - **A restore's undo trashes the row again as of when it was trashed**,
   so that trash can still be undone after it.
 - **Checked by a model test**: `FuzzUndo` (`internal/store`) undoes
@@ -203,7 +215,8 @@ write path can forget it, a stock `sqlite3` shell included.
   alone, one would leave the rest behind. A pass's season picked within
   the same show is the exception. An undo is refused if it would leave
   the entry merged away, on a work gone since or one the user holds
-  again, or a pass off its work's live seasons.
+  again, a pass off its work's live seasons, or a winner on a play that
+  its outcome says nobody won.
 - **Back from the Trash** (restored or undone), a pass whose season has
   gone since is a whole-show pass; a recommender the entry lists again
   since is refused, as adding them again is.
@@ -261,18 +274,26 @@ aliases are whole tokens: `person_aliases`, one alias to many people,
 rather than `people.aliases JSON`.
 A name, a tag's and a collection's too, is one whatever its capitals, in
 any alphabet (`store.SameName`: SQLite's `NOCASE` knows only A to Z), but
-its accents tell it apart.
+its accents tell it apart. The suggestions as people are typed set accents
+aside, the name spelled as typed first.
 
 ### Plays and live events (2026-10-24)
 - A co-op play is won or lost by the table, so it counts toward the win
   rate by its outcome; an unfinished play has no winner and is out of the
   win rate, like a given-up pass.
+- **A play is edited in the sheet it's logged in** (2026-12-30), opened by
+  its pencil, with Delete inside as in a pass's form, not a bin beside the
+  pencil. A play known by its year or month gets the fields that can say
+  so, as a calendar would make up a day. The form has only the user's
+  score: anyone else's, from an import, stays as it was.
 - **Live events** keep venue, city and performers in `passes.details`;
   edits merge (`json_patch`), so keys an import adds stay.
 
 ### Collections (2026-10-27, 2026-11-28)
 - **Own collections are by hand**: positions are integers, renumbered on
   a move, so an import's gaps and ties sort out on the first move.
+  One made on its own page starts as a plain collection, as series
+  mostly come from providers; one named on a title's page is a series.
 - **Series fill shared collections**, read-only, like AniList chains: a
   book's Hardcover series and a film's TMDB collection. Refreshed by the
   sweep while a work of the series is in a library; this is also how an
@@ -292,6 +313,11 @@ its accents tell it apart.
 - **A shared collection's missing works can be added from its page**;
   the user's own collections offer none (a work there they lack is a
   deleted entry: the Trash restores it).
+- **An own collection is filled from its page** (2026-12-28): a sheet
+  searches the library and adds all that's ticked at once. What's ticked
+  goes along with each search and stays in sight above what it finds, so
+  one round can take titles from several. The server draws it from the
+  request (`entry`), so it works without JavaScript.
 
 ### Notes render a Markdown subset (2026-12-06)
 - **Stored as typed**; only their display changes, so the export, MCP
@@ -546,7 +572,7 @@ Imported custom works are matched afterwards (`internal/match`).
   same provider, so an identical title is accepted unless another work
   shares it (a remake), and a subtitle match needs the year or author. A
   match marked `uncertain` (a hedged import line, a title or other title
-  an email was taken out of, or a podcast named for its feed's host)
+  an email or URL was taken out of, or a podcast named for its feed's host)
   always goes to review. Provider titles are trimmed as they come in; a
   work without one is never stored, and a season without one is named
   by its number, as TMDB names them ("Season 2").
@@ -570,6 +596,11 @@ Imported custom works are matched afterwards (`internal/match`).
 ### A wrong match is fixed from the entry (2026-11-28)
 Providers hold duplicates and namesakes. Fix match moves the entry onto
 another work.
+- **It opens with the title searched**, at the source the match came from
+  only, and waits a second for it at most: a slower one's results come in
+  once the page is there. What "AntennaPod import" keeps from providers
+  isn't sent, nor put in the search box: an email or URL in the title is
+  left out, and a podcast named for its feed's host isn't searched for.
 - **Only the user's entry moves.** Provider works are shared, so the old
   one stays as it is, and nothing is merged into it: it was a different
   record.
@@ -615,8 +646,10 @@ listened (`docs/research/antennapod.md` has the format).
   done by the user. An entry with its own passes only gets activity rows,
   so it isn't consumed twice. A podcast is found by the refs its earlier
   imports left (under any spelling of its feed's URL, so one renamed
-  since is still found), then by feed URL, then by title. Rows in the
-  Trash aren't looked at: a re-import after a rollback imports afresh.
+  since is still found), then by feed URL, then by title (but one that
+  held a URL neither finds nor is found: what's left can be any
+  podcast's, until the user renames it). Rows in the Trash aren't looked
+  at: a re-import after a rollback imports afresh.
 - **A rollback keeps the user's own work**: an entry the import made
   that has since had a pass or activity logged by hand stays, and only
   the import's rows go.
@@ -626,9 +659,11 @@ listened (`docs/research/antennapod.md` has the format).
   token in no fixed place, and a short token looks like a public feed's
   ID, so no check of a URL can tell them apart. Matching searches by
   title and compares feed URLs locally; the cost is that a renamed or
-  generic podcast goes to review.
-- **Emails in titles aren't sent or stored**: some private feeds put the
-  subscriber's address there.
+  generic podcast goes to review. A URL in a title is taken out of what's
+  searched too, and so is the feed's own address without its "https://",
+  its host as "xn--…" or in its own letters (`golang.org/x/net/idna`).
+- **Emails and addresses in titles aren't sent or stored**: some private
+  feeds put the subscriber's email or the feed's address there.
 
 ### Steam import (2026-10-28)
 - **The key is server config, the Steam ID the user's**: an env ID
@@ -649,6 +684,11 @@ listened (`docs/research/antennapod.md` has the format).
   any cover, one job each. A game without one shows no thumbnail, only its
   width kept blank so the text lines up: a placeholder ticket would claim
   a type's art it doesn't have.
+- **Its page is the other stores'** (2026-12-31): an account is connected
+  by its ID and disconnected with a button, and changing it is doing both.
+  Disconnected, its games leave Owned on and the inbox. What was ignored
+  and the wishlist's setting stay for the next account connected; what was
+  skipped in the wishlist, and recorded play, for the same one.
 
 ### Steam playtime (2026-12-24)
 - **Play is the growth of Steam's total**, recorded by sync in
@@ -931,7 +971,9 @@ filtered otherwise; a link adds the scored where they run out. **Games
 also ask completion, books format**: imported lists rarely said either,
 and asking while scoring keeps the backfill to one pass. **Notes show
 beside the picker**: imports invent no scores, so what a list said of a
-title stays in its notes.
+title stays in its notes. **The scores rest just above the tab bar**, in
+the thumb's reach, however little the card holds; toasts float higher on
+this page, clear of them (2026-12-28).
 
 ### Android share target (2026-10-28)
 - **GET, not POST**: a plain navigation, so no cross-origin POST for
@@ -999,7 +1041,13 @@ wrapping pills, which did three jobs and took several rows on a phone.
 - **A script per feature, no build step**: add.js, people.js, image.js
   and reorder.js load deferred after app.js, which holds what they share
   (`window.butaca`) and the one table of every attribute they read.
-- **Settings save as they change**; Save buttons stay for no-JS.
+- **Settings save as they change**; Save buttons stay for no-JS. A
+  store's page stays as it saves: only its regions are drawn again
+  (`data-autosave="id…"`), by a sync's polls too, and never the form, so
+  what the user set stays put. A change that wasn't saved goes back to
+  what the server has, with a message. One still being saved as the page
+  is left is sent all the same. Only choices and boxes save so: what is
+  typed, as a store's account, has a button.
 
 ### Long lists grow as you scroll; search replaces find-in-page (2026-12-08)
 Every list the user's own actions grow without limit (Library, the
@@ -1020,6 +1068,30 @@ more.
 - **A list sorted by hand grows too** (the backlog): the rows a batch
   adds drag like the first ones, and a row dropped under the last row
   loaded goes just below it, not to the bottom of rows not loaded yet.
+
+### Searching a list finds words however they're typed (2026-12-28)
+Library, People, Collections, the inbox's games and the assistants'
+`search_library` find "Història d'una Ànima" from "anima historia", with
+either apostrophe (`titles.Search`).
+- **Each word may be anywhere in the title**, inside another too ("anima"
+  in "L'Ànima"), but all in the same title: the Catalan one or the
+  original, not some in each.
+- **What's typed without a space stays together**: "x-men" isn't an "x"
+  and a "men". Punctuation folds away as in matching; a search of nothing
+  else ("?") looks for it as typed. Marks on letters that aren't Latin
+  count, as in matching: they can tell two words apart.
+- **The assistants' `entry` and `person` want the words together, in
+  order** (`titles.NewPhrase`): they answer with the one match they find,
+  and "The Thing" would have been "Something in the Water". The same title
+  or name but for capitals comes first (`titles.Caseless`), then but for
+  accents and punctuation (`titles.Same`), then as part of a longer one.
+  Those last two say it isn't exactly what was asked: folding makes
+  "Alien³" "Alien".
+- **A SQL function, `holds`, folds on the way** (`db.Functions`), rather
+  than a folded column every write of a title would have to keep: with
+  10,000 entries, Library's page for a search took about 0.2 s, 0.08 s
+  more than with `LIKE`. Only queries call it, so a snapshot still opens
+  in any SQLite.
 
 ### Pages' data is typed (2026-12-08)
 Each page's `Data` is the type `pageData` names: `writePage` refuses
@@ -1099,12 +1171,43 @@ saved.
 - **Each date has a Today switch** that greys the picker in place. The
   server never reads it: what the picker shows is saved, even for a
   sheet left open past midnight.
+- **Picking Done or Gave up turns it on** for a finish date still empty,
+  and off again if the status goes back. Not from one of those to the
+  other: a pass that had ended already didn't end today. A day of the
+  user's own stays, whatever is picked.
 - **"Today" is the phone's date**: travel, around New Year especially,
   would put things in the wrong year. Without JavaScript, the server's
   `TZ`.
 - **Start is its own sheet** asking only what's known at the start; the
   done sheet has the notes, since finishing is when most get written.
 - **Live events are logged, never started.**
+
+### Finishing, giving up and rating are sheets where a tap saves (2026-12-28)
+- **Already finished is the done sheet**, for a pass never started here
+  (`/entries/{id}/finish`): most are logged the day they end, and the log
+  form asked six things before Save. All details leads there with what's
+  known, and what was typed on the sheet, filled in; notes and names go
+  by the tab's storage, so the address (and the browser's history) holds
+  none. What the sheet takes from a store (the service, the
+  platform, a start inferred from Steam) it shows, as it can't be changed
+  there. A live event needs its place, so it gets the whole form.
+- **A show's sheet asks which season**, unless a season's own button
+  opened it.
+- **Log another keeps the whole form**: past times rarely ended today, and
+  the sheet takes only whole days.
+- **It comes back to the inbox or collection it was opened from.** An
+  inbox row goes once its title is added, even if the sheet is closed, so
+  a toast says so. From Add's search, saving goes to the title and
+  closing back to the results; from adding by hand or sharing, both go to
+  the title, which was added.
+- **A wishlist's Finished names no store**: a game still wished for there
+  was played somewhere else.
+- **Give up is in the title's menu**, not beside Done: it's rare, and next
+  to it would be tapped by mistake. It opens the same sheet, so it's
+  dated, and so does Give up on a game not played for long.
+- **A Rate badge opens the title with the score sheet up** (`?rate=`),
+  drawn open by the server so it works without JavaScript; app.js then
+  drops the query, so Back and a reload don't bring the sheet up again.
 
 ### Searching several providers at once (2026-11-07)
 Where a type has two providers, "Search in" chips are checkboxes.
@@ -1182,8 +1285,7 @@ and the user would want it fixed:
 - **People**: names that fold alike (case, accents, punctuation), or one
   named like another's alias. Merge keeps the one used more.
 - **Twice**: two entries of a type whose titles fold alike and whose
-  known years agree. Fix match on the one entered by hand (or the later
-  of two from providers) merges them.
+  known years agree. They merge from the row (below).
 - **Covers**: titles entered by hand, of a type that has covers. A
   provider work's cover comes with it.
 - **100%**: a game with every Steam achievement unlocked and
@@ -1228,6 +1330,42 @@ and the user would want it fixed:
   problem, so it comes back when they change (a new year, a renamed
   person); a missing cover has none. Dismissed lists them, with Show again; that's the undo, as
   the toast's Undo belongs to an entry's history and these aren't in it.
+
+### Library health merges a title in the library twice (2026-12-30)
+Merge, on a pair's row, opens a page that says which entry is kept, what
+moves over and that there's no Undo, before anything does
+(`store.MergeEntries`). It merges only pairs Library health finds, and
+does what Fix match onto the other's work would, with no search.
+- **Kept**: a provider's over one entered by hand, always. Of two alike,
+  AniList's, the one with all the other's seasons, the one with more
+  logged, or the older; the page can swap them.
+- **Seasons** go by number, unless AniList has one of the two, as it
+  numbers them its own way, or a provider's season logged has none to go
+  to. Then the page asks where each season with something logged goes,
+  with the likeliest picked (`match.MapMerged`: the one of the same name,
+  else of the same number). A new season is as one entered by hand, by its
+  number if that's free, else, or with AniList's, after the others. A
+  season with only watches in the Trash isn't asked about: with AniList's,
+  they're of the whole show if restored.
+- **A pass on both counts once** unless unticked: same season, both
+  finished, both given up or both still open, and dates that don't
+  contradict each other (two open ones may have started on other days of
+  a year), nor change the years they count in. The kept one takes the
+  finer dates, what it lacks, and everyone and the notes of both; the
+  other goes to the Trash. Two different scores are the user's pick;
+  the page says what else they differ in, and the kept one's stays.
+- **What's owned stays owned**: Steam's games follow onto the kept
+  game, and a service only the counted-once pass named is kept by hand.
+- **The work entered by hand goes** with its cover, unless the kept one
+  is by hand too and has none; such a one takes its date, original title,
+  genres and store links where it has none. A provider's stays in the catalog.
+- **Not from here**: two games entered by hand that go by different IDs
+  at one store. The page says so and offers Not a problem.
+- **Nothing the page didn't say**: the form carries a hash of what moves
+  over (`EntriesMerge.Plan`), and is refused, shown again as things are
+  now, if that has changed since.
+- **Rejected: merging in one tap**, as nothing takes it back; and **Merge
+  all**, as two films can share a title.
 
 ### Stats is the year in review (2026-11-12)
 Stats opens on this year's review; a year's list is Library's year
@@ -1343,6 +1481,33 @@ like one.
   coverage line (it read as noise).
 - **Durations read "2h 12min"** in both languages, a no-break space
   between hours and minutes; from 10h, whole hours. Game playtime too.
+
+### Fits tonight and Surprise me (2026-12-30)
+The backlog narrows to what fits in the time there is (`?fits=`, in
+minutes), and picks a title at random (`internal/store/fits.go`).
+- **What counts is a sitting**: a film's runtime, a show's usual episode,
+  a board game's playing time. The assistants' `backlog` counts the same
+  way (`store.SittingSQL`); `search_library` keeps a show's whole length,
+  which is what a library is searched by. Rejected: a show's episodes in
+  all, by which next to none fits an evening.
+- **A show's episode is worked out as asked**, from the runtimes of the
+  episodes out: `works.minutes` over `aired_episodes` would run short
+  while some have none yet. Only the backlog's rows pay for it.
+- **Titles of no known length show only under Any length** (books, games,
+  films with no runtime): a time's list says how many it leaves out.
+  Rejected: a choice of their own among the times.
+- **What isn't out yet shows only under Any length** too, a provider's
+  film, show or game with no date included: it can't be watched tonight.
+  One known only by its year or month is out once that's over, as a
+  wishlist game is; or all that's announced for a year would show from
+  1 January.
+  Assistants asking for a length don't get it either, by the UTC day.
+- **Every title is as likely to be picked**, wherever it is in the
+  backlog, so its bottom comes up too. Live events and what isn't out yet
+  are left out, under Any length as well.
+- **A pick's address holds its seed and place**: Another one goes on in
+  that order, so none repeats until all have come up, and nothing is
+  written for it.
 
 ### Genres (2026-12-16)
 - **One vocabulary for every provider**, Butaca's own (`genre_names`,
@@ -1550,9 +1715,12 @@ model are in `research/mcp.md`, "Writes".
   connection isn't offered the write tools. Rejected: a scope per action,
   which turns consent into a checklist for little gain.
 - **Only what Undo reverses**: rows of the user's entries (entries,
-  passes, their companions). Not settings, connections, users, export,
-  people, collections, merges, rematches or purges. A pass links
-  existing people and never creates one: people have no Undo.
+  passes, their companions, who recommended them). Not settings,
+  connections, users, export, people, collections, merges, rematches or
+  purges. A pass or a recommendation links existing people and never
+  creates one: people have no Undo.
+- **A recommender the entry has stays as it is**, as on its form: the
+  answer says so, and a note or date sent with it is dropped.
 - **Ambiguity is refused with candidates**, never guessed: a title, a
   season, a person.
 - **Bulk adds go through matching**: a list of titles is matched as

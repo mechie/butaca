@@ -225,14 +225,17 @@ func TestReadAndAssemble(t *testing.T) {
 	}
 }
 
-func TestAssembleScrubsEmail(t *testing.T) {
+func TestAssembleScrubsTitles(t *testing.T) {
 	listened := []time.Time{time.Date(2025, 3, 1, 12, 0, 0, 0, time.UTC)}
 	p := Assemble([]Feed{
 		{URL: "https://example.com/a.rss", Title: "Harbor Tales (private feed for someone@example.com)", Listens: listened},
 		{URL: "https://example.com/b.rss", Title: "someone@example.com", Listens: listened},
 		{URL: "https://example.com/c.rss", Title: "Open Water", Listens: listened},
+		// Taken out as a feed's address, before what looks like an email in
+		// it is and leaves the rest.
+		{URL: "https://example.com:8443/rss/a-token", Title: "Small Hours sam:secret@example.com:8443/rss/a-token", Listens: listened},
 	}, time.UTC)
-	want := map[string]bool{"Harbor Tales": true, "example.com": true, "Open Water": false}
+	want := map[string]bool{"Harbor Tales": true, "example.com": true, "Open Water": false, "Small Hours": true}
 	if len(p.Podcasts) != len(want) {
 		t.Fatalf("%+v", p.Podcasts)
 	}

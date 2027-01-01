@@ -16,6 +16,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db/dbtest"
@@ -195,6 +198,7 @@ var features = []struct{ name, query string }{
 	{"a custom show with a season added by hand", `SELECT count(*) FROM works s JOIN works p ON p.id = s.parent_id WHERE p.is_custom AND s.sort_index = 2`},
 	// What provider works carry.
 	{"a Catalan title", `SELECT count(*) FROM works WHERE titles ->> '$.ca' IS NOT NULL`},
+	{"titles with accents, to search without them", `SELECT count(*) > 1 FROM v_library WHERE title || coalesce(original_title, '') || coalesce(titles, '') GLOB '*[à-ōÀ-Ö]*'`},
 	{"an original title", `SELECT count(*) FROM works WHERE original_title IS NOT NULL AND parent_id IS NULL`},
 	{"a long description (folded behind More)", `SELECT count(*) FROM works WHERE length(metadata ->> '$.overview') > 160`},
 	{"a description with a bare link", `SELECT count(*) FROM works WHERE metadata ->> '$.overview' LIKE '%https://%'`},
@@ -257,7 +261,10 @@ var features = []struct{ name, query string }{
 	{"playthroughs with no store, of a game owned on one and of one on several", `SELECT count(DISTINCT n) > 1 FROM (SELECT min(2, count(DISTINCT o.service)) AS n
 		FROM v_passes p JOIN v_owned o ON o.entry_id = p.entry_id WHERE p.service IS NULL GROUP BY p.id)`},
 	{"an assistant's action on several games", `SELECT count(*) FROM agent_actions WHERE tool = 'set_owned' AND count > 1`},
+	{"a recommender an assistant noted", `SELECT count(*) FROM agent_actions a JOIN change_log c ON c.id BETWEEN a.first_change AND a.last_change
+		WHERE a.tool = 'add_recommender' AND c.table_name = 'recommendations'`},
 	{"a game over 50 hours", `SELECT count(*) FROM v_passes WHERE hours > 50`},
+	{"a person's name with an accent", `SELECT count(*) FROM people WHERE deleted_at IS NULL AND name GLOB '*[à-ō]*'`},
 	{"companions", `SELECT count(*) FROM pass_people`},
 	{"a live event still to go to", `SELECT count(*) FROM v_library WHERE type = 'live_event' AND in_backlog AND pass_count = 0`},
 	{"live events in two cities", `SELECT count(DISTINCT details ->> '$.city') - 1 FROM v_passes WHERE details ->> '$.city' IS NOT NULL`},
@@ -334,6 +341,7 @@ var features = []struct{ name, query string }{
 	{"a competitive play lost", `SELECT count(*) FROM plays p JOIN play_players pp ON pp.play_id = p.id WHERE p.outcome = 'competitive' AND pp.is_self AND NOT pp.is_winner`},
 	{"a co-op win", `SELECT count(*) FROM plays WHERE outcome = 'coop_win' AND deleted_at IS NULL`},
 	{"a co-op loss", `SELECT count(*) FROM plays WHERE outcome = 'coop_loss'`},
+	{"a play corrected since", `SELECT count(*) FROM change_log WHERE table_name = 'play_players' AND op = 'delete' AND entry_id IS NOT NULL`},
 	{"an unfinished play", `SELECT count(*) FROM plays WHERE outcome = 'unfinished'`},
 	{"a board game score", `SELECT count(*) FROM library_entries WHERE score IS NOT NULL`},
 	{"a score with a decimal (a show's seasons scored apart)", `SELECT count(*) FROM v_library WHERE score <> CAST(score AS INTEGER)`},
@@ -342,6 +350,11 @@ var features = []struct{ name, query string }{
 	// Around the entries.
 	{"a backlog of several types", `SELECT count(DISTINCT type) - 3 FROM v_library WHERE in_backlog`},
 	{"a backlog longer than e2e's batch of ten, so it grows", `SELECT count(*) - 10 FROM v_library WHERE in_backlog`},
+	{"a film on it that fits in an evening", `SELECT count(*) FROM v_library l JOIN works w ON w.id = l.work_id WHERE l.in_backlog AND l.type = 'movie' AND w.minutes <= 120 AND w.release_date <= date('now')`},
+	{"a film on it that doesn't fit in two hours", `SELECT count(*) FROM v_library l JOIN works w ON w.id = l.work_id WHERE l.in_backlog AND l.type = 'movie' AND w.minutes > 120`},
+	{"a film on it that would fit but isn't out yet", `SELECT count(*) FROM v_library l JOIN works w ON w.id = l.work_id WHERE l.in_backlog AND l.type = 'movie' AND w.minutes <= 120 AND w.release_date > date('now')`},
+	{"a show on it of episodes of known length", `SELECT count(*) FROM v_library l JOIN works w ON w.id = l.work_id WHERE l.in_backlog AND l.type = 'show' AND w.minutes > 0`},
+	{"a board game on it of known playing time", `SELECT count(*) FROM v_library l JOIN works w ON w.id = l.work_id WHERE l.in_backlog AND l.type = 'board_game' AND w.metadata ->> '$.playingtime' > 0`},
 	{"tags", `SELECT count(*) FROM entry_tags`},
 	{"a recommendation by a person", `SELECT count(*) FROM recommendations WHERE person_id IS NOT NULL`},
 	{"a recommendation by something else", `SELECT count(*) FROM recommendations WHERE free_text IS NOT NULL`},
@@ -383,6 +396,17 @@ var features = []struct{ name, query string }{
 	{"a title in the library twice, from TMDB and by hand", `SELECT count(*) FROM v_library a JOIN works aw ON aw.id = a.work_id
 		JOIN v_library b ON b.title = a.title AND b.type = a.type JOIN works bw ON bw.id = b.work_id AND bw.is_custom AND NOT aw.is_custom
 		WHERE aw.external_ids ->> '$.tmdb' IS NOT NULL`},
+	{"a watch on both of those, scored otherwise", `SELECT count(*) FROM v_library a JOIN works aw ON aw.id = a.work_id AND NOT aw.is_custom
+		JOIN v_library b ON b.title = a.title AND b.type = a.type JOIN works bw ON bw.id = b.work_id AND bw.is_custom
+		JOIN v_passes ap ON ap.entry_id = a.entry_id JOIN v_passes bp ON bp.entry_id = b.entry_id AND bp.finished = ap.finished AND bp.score <> ap.score`},
+	{"an anime show in the library twice, a season on both and one AniList lacks", `SELECT count(*) FROM library_entries a JOIN works aw ON aw.id = a.work_id AND aw.external_ids ->> '$.anilist' IS NOT NULL
+		JOIN works hw ON hw.title = aw.title AND hw.type = 'show' AND hw.is_custom JOIN library_entries h ON h.work_id = hw.id
+		JOIN v_passes ap ON ap.entry_id = a.id JOIN v_passes hp ON hp.entry_id = h.id AND hp.finished = ap.finished AND hp.score <> ap.score
+		WHERE EXISTS (SELECT 1 FROM v_passes l JOIN works s ON s.id = l.season_work_id WHERE l.entry_id = h.id
+			AND s.sort_index > (SELECT max(sort_index) FROM works WHERE parent_id = aw.id AND deleted_at IS NULL))`},
+	{"a book in the library from both of its sources", `SELECT count(*) FROM v_library a JOIN works aw ON aw.id = a.work_id
+		JOIN v_library b ON b.title = a.title AND b.type = a.type JOIN works bw ON bw.id = b.work_id
+		WHERE aw.external_ids ->> '$.openlibrary' IS NOT NULL AND bw.external_ids ->> '$.hardcover' IS NOT NULL`},
 	{"a Steam playthrough with no hours", `SELECT count(*) FROM steam_games g JOIN works w ON w.external_ids ->> '$.steam' = g.app_id JOIN library_entries e ON e.work_id = w.id
 		JOIN passes p ON p.entry_id = e.id WHERE g.minutes > 0 AND p.status = 'done' AND p.hours IS NULL AND p.started IS NULL`},
 	{"a game in progress not played for months", `SELECT count(*) FROM steam_games g JOIN works w ON w.external_ids ->> '$.steam' = g.app_id JOIN library_entries e ON e.work_id = w.id
@@ -539,6 +563,88 @@ func TestSeedFeatures(t *testing.T) {
 	}
 }
 
+// Each title, name and collection in the demo is found however it's typed:
+// in capitals, without its accents, with either apostrophe, its words in
+// another order.
+func TestSearchAsTyped(t *testing.T) {
+	t.Parallel()
+	s, u := newStore(t)
+	if err := Seed(t.Context(), s, u, time.Now(), ""); err != nil {
+		t.Fatal(err)
+	}
+	typed := func(name string) []string {
+		var bare strings.Builder
+		for _, r := range norm.NFD.String(name) {
+			if !unicode.Is(unicode.Mn, r) {
+				bare.WriteRune(r)
+			}
+		}
+		words := strings.Fields(name)
+		slices.Reverse(words)
+		return []string{name, strings.ToUpper(name), bare.String(), strings.ReplaceAll(name, "'", "’"), strings.ReplaceAll(name, "’", "'"), strings.Join(words, " ")}
+	}
+	check := func(list string, names map[int64][]string, find func(q string) ([]int64, error)) {
+		t.Helper()
+		if len(names) == 0 {
+			t.Errorf("no %s to search", list)
+		}
+		for id, ns := range names {
+			for _, n := range ns {
+				for _, q := range typed(n) {
+					if ids, err := find(q); err != nil || !slices.Contains(ids, id) {
+						t.Errorf("%s: %q doesn't find %q (%v)", list, q, n, err)
+					}
+				}
+			}
+		}
+	}
+	names := func(query string) map[int64][]string {
+		t.Helper()
+		rows, err := s.DB.QueryContext(t.Context(), query, u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		out := map[int64][]string{}
+		for rows.Next() {
+			var id int64
+			var n string
+			if err := rows.Scan(&id, &n); err != nil {
+				t.Fatal(err)
+			}
+			out[id] = append(out[id], n)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	check("titles", names(`SELECT entry_id, title FROM v_library WHERE user_id = ?1
+		UNION SELECT entry_id, original_title FROM v_library WHERE user_id = ?1 AND original_title <> ''
+		UNION SELECT entry_id, value FROM v_library l, json_each(l.titles) WHERE user_id = ?1`), func(q string) (ids []int64, err error) {
+		rows, err := s.Library(t.Context(), u, store.Filter{Query: q})
+		for _, r := range rows {
+			ids = append(ids, r.EntryID)
+		}
+		return ids, err
+	})
+	check("people", names(`SELECT id, name FROM people WHERE user_id = ?1 AND deleted_at IS NULL
+		UNION SELECT person_id, alias FROM person_aliases WHERE user_id = ?1`), func(q string) (ids []int64, err error) {
+		ps, _, err := s.FindPeople(t.Context(), u, q, store.Window{})
+		for _, p := range ps {
+			ids = append(ids, p.ID)
+		}
+		return ids, err
+	})
+	check("collections", names(`SELECT id, name FROM collections WHERE user_id = ?1 AND deleted_at IS NULL`), func(q string) (ids []int64, err error) {
+		cs, _, err := s.FindCollections(t.Context(), u, q, store.AllCollections, store.Window{})
+		for _, c := range cs {
+			ids = append(ids, c.ID)
+		}
+		return ids, err
+	})
+}
+
 // Each provider's snapshots are in the shape its Describe reads, so the
 // entry pages show the descriptions the seed wrote. All of them, but
 // the TMDB film left without one.
@@ -605,7 +711,8 @@ func TestSeedCovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	covered := 0
+	covered := map[string]bool{}
+	var bare []string
 	for rows.Next() {
 		var title, typ, file string
 		if err := rows.Scan(&title, &typ, &file); err != nil {
@@ -621,7 +728,11 @@ func TestSeedCovers(t *testing.T) {
 		if typ == "podcast" {
 			t.Errorf("podcast %s has a stand-in", title)
 		}
-		covered++
+		if file == "" {
+			bare = append(bare, title)
+			continue
+		}
+		covered[title] = true
 		if !covers.FileName.MatchString(file) || !strings.HasSuffix(file, ".jpg") {
 			t.Errorf("%s: cover %q, want a .jpg", title, file)
 			continue
@@ -646,8 +757,13 @@ func TestSeedCovers(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if covered != len(demoCovers) {
-		t.Errorf("%d works have stand-ins, want %d", covered, len(demoCovers))
+	for _, title := range bare { // fine for a title in the library twice, on one of the two
+		if !covered[title] {
+			t.Errorf("%s has no cover", title)
+		}
+	}
+	if len(covered) != len(demoCovers) {
+		t.Errorf("%d titles have stand-ins, want %d", len(covered), len(demoCovers))
 	}
 	var photos int
 	if err := s.DB.QueryRowContext(t.Context(), `SELECT count(*) FROM people WHERE photo_path IS NOT NULL AND deleted_at IS NULL`).Scan(&photos); err != nil {

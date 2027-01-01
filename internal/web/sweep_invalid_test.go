@@ -20,9 +20,11 @@ var (
 // taps are buttons, with nothing typed to keep: a refused one answers
 // with a message rather than a form.
 var taps = map[string]bool{
-	"POST /entries/{id}/score":                true,
-	"POST /passes/{id}/status":                true,
-	"POST /year/{year}/rank/{type}/{id}/move": true,
+	"POST /entries/{id}/score":                 true,
+	"POST /passes/{id}/score":                  true,
+	"POST /passes/{id}/status":                 true,
+	"POST /year/{year}/rank/{type}/{id}/move":  true,
+	"POST /collections/{id}/works/{work}/move": true,
 }
 
 // choice says whether a page offers field name as a choice of values

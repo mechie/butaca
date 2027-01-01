@@ -17,25 +17,27 @@ func TestBacklog(t *testing.T) {
 		return must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: typ, Title: title, Backlog: true}))
 	}
 	g1, b1, g2, g3 := add("game", "G1"), add("book", "B1"), add("game", "G2"), add("game", "G3")
-	games := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "game", Window{}))) }
+	games := func() []string {
+		return backlogTitles(must[[]BacklogRow](t)(s.Backlog(ctx, u, BacklogFilter{Type: "game"}, Window{})))
+	}
 	if got := games(); !slices.Equal(got, []string{"G1", "G2", "G3"}) {
 		t.Fatalf("initial %v", got)
 	}
-	check(t, s.MoveBacklog(ctx, u, g3, "game", MoveUp))
+	check(t, s.MoveBacklog(ctx, u, g3, BacklogFilter{Type: "game"}, MoveUp))
 	if got := games(); !slices.Equal(got, []string{"G1", "G3", "G2"}) {
 		t.Errorf("up: %v", got)
 	}
-	check(t, s.MoveBacklog(ctx, u, g3, "game", MoveUp))
-	check(t, s.MoveBacklog(ctx, u, g3, "game", MoveUp)) // already first: no-op
+	check(t, s.MoveBacklog(ctx, u, g3, BacklogFilter{Type: "game"}, MoveUp))
+	check(t, s.MoveBacklog(ctx, u, g3, BacklogFilter{Type: "game"}, MoveUp)) // already first: no-op
 	if got := games(); !slices.Equal(got, []string{"G3", "G1", "G2"}) {
 		t.Errorf("up twice: %v", got)
 	}
-	check(t, s.MoveBacklog(ctx, u, g3, "game", MoveBottom))
-	check(t, s.MoveBacklog(ctx, u, g1, "game", MoveDown))
+	check(t, s.MoveBacklog(ctx, u, g3, BacklogFilter{Type: "game"}, MoveBottom))
+	check(t, s.MoveBacklog(ctx, u, g1, BacklogFilter{Type: "game"}, MoveDown))
 	if got := games(); !slices.Equal(got, []string{"G2", "G1", "G3"}) {
 		t.Errorf("bottom then down: %v", got)
 	}
-	check(t, s.MoveBacklog(ctx, u, g3, "game", MoveTop))
+	check(t, s.MoveBacklog(ctx, u, g3, BacklogFilter{Type: "game"}, MoveTop))
 	if got := games(); !slices.Equal(got, []string{"G3", "G2", "G1"}) {
 		t.Errorf("top: %v", got)
 	}
@@ -72,43 +74,45 @@ func TestBacklog(t *testing.T) {
 	if err := s.PlaceBacklogAfter(ctx, u, g1, 999); !errors.Is(err, ErrNotFound) {
 		t.Errorf("below a missing entry: %v", err)
 	}
-	if got := rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "game", Window{Offset: 1, Limit: 1}))); !slices.Equal(got, []string{"G2"}) {
+	if got := backlogTitles(must[[]BacklogRow](t)(s.Backlog(ctx, u, BacklogFilter{Type: "game"}, Window{Offset: 1, Limit: 1}))); !slices.Equal(got, []string{"G2"}) {
 		t.Errorf("second row alone: %v", got)
 	}
-	check(t, s.MoveBacklog(ctx, u, g3, "game", MoveTop))
-	check(t, s.MoveBacklog(ctx, u, g1, "game", MoveBottom))
-	check(t, s.MoveBacklog(ctx, u, g2, "game", MoveBottom))
+	check(t, s.MoveBacklog(ctx, u, g3, BacklogFilter{Type: "game"}, MoveTop))
+	check(t, s.MoveBacklog(ctx, u, g1, BacklogFilter{Type: "game"}, MoveBottom))
+	check(t, s.MoveBacklog(ctx, u, g2, BacklogFilter{Type: "game"}, MoveBottom))
 	if got := games(); !slices.Equal(got, []string{"G3", "G1", "G2"}) {
 		t.Errorf("reset: %v", got)
 	}
 	// The book stays where it was relative to everything.
-	all := rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", Window{})))
+	all := backlogTitles(must[[]BacklogRow](t)(s.Backlog(ctx, u, BacklogFilter{}, Window{})))
 	if len(all) != 4 || !slices.Contains(all, "B1") {
 		t.Errorf("all %v", all)
 	}
 	// Across types, up and down step over every entry, and a drop can go
 	// above an entry of another type.
-	everything := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", Window{}))) }
-	check(t, s.MoveBacklog(ctx, u, b1, "", MoveTop))
-	check(t, s.MoveBacklog(ctx, u, b1, "", MoveDown))
+	everything := func() []string {
+		return backlogTitles(must[[]BacklogRow](t)(s.Backlog(ctx, u, BacklogFilter{}, Window{})))
+	}
+	check(t, s.MoveBacklog(ctx, u, b1, BacklogFilter{}, MoveTop))
+	check(t, s.MoveBacklog(ctx, u, b1, BacklogFilter{}, MoveDown))
 	if got := everything(); !slices.Equal(got, []string{"G3", "B1", "G1", "G2"}) {
 		t.Errorf("book top then down: %v", got)
 	}
-	check(t, s.MoveBacklog(ctx, u, b1, "", MoveBottom))
-	check(t, s.MoveBacklog(ctx, u, b1, "", MoveUp))
+	check(t, s.MoveBacklog(ctx, u, b1, BacklogFilter{}, MoveBottom))
+	check(t, s.MoveBacklog(ctx, u, b1, BacklogFilter{}, MoveUp))
 	if got := everything(); !slices.Equal(got, []string{"G3", "G1", "B1", "G2"}) {
 		t.Errorf("book bottom then up: %v", got)
 	}
-	check(t, s.MoveBacklog(ctx, u, g2, "game", MoveUp))
+	check(t, s.MoveBacklog(ctx, u, g2, BacklogFilter{Type: "game"}, MoveUp))
 	if got := everything(); !slices.Equal(got, []string{"G3", "G2", "G1", "B1"}) {
 		t.Errorf("game up over the book: %v", got)
 	}
 	check(t, s.PlaceBacklog(ctx, u, b1, g3))
-	check(t, s.MoveBacklog(ctx, u, g2, "game", MoveDown))
+	check(t, s.MoveBacklog(ctx, u, g2, BacklogFilter{Type: "game"}, MoveDown))
 	if got := everything(); !slices.Equal(got, []string{"B1", "G3", "G1", "G2"}) {
 		t.Errorf("book above G3, then G2 down: %v", got)
 	}
-	check(t, s.MoveBacklog(ctx, u, g1, "game", MoveBottom))
+	check(t, s.MoveBacklog(ctx, u, g1, BacklogFilter{Type: "game"}, MoveBottom))
 	// Logging a pass takes it off the backlog.
 	must[int64](t)(s.AddPass(ctx, u, g2, PassInput{Status: "in_progress", Started: "2026"}))
 	if got := games(); !slices.Equal(got, []string{"G3", "G1"}) {
@@ -146,8 +150,10 @@ func TestBacklogDuplicateKeys(t *testing.T) {
 	if _, err := s.DB.ExecContext(ctx, `UPDATE library_entries SET backlog_rank = 'n' WHERE user_id = ?`, u); err != nil {
 		t.Fatal(err)
 	}
-	books := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "book", Window{}))) }
-	check(t, s.MoveBacklog(ctx, u, c, "", MoveUp))
+	books := func() []string {
+		return backlogTitles(must[[]BacklogRow](t)(s.Backlog(ctx, u, BacklogFilter{Type: "book"}, Window{})))
+	}
+	check(t, s.MoveBacklog(ctx, u, c, BacklogFilter{}, MoveUp))
 	if got := books(); !slices.Equal(got, []string{"A", "C", "B"}) {
 		t.Errorf("up among equal keys: %v", got)
 	}
@@ -170,12 +176,12 @@ func TestBacklogKeysStayShort(t *testing.T) {
 	}
 	a, b := add("A"), add("B")
 	for i := range 300 {
-		check(t, s.MoveBacklog(ctx, u, []int64{a, b}[i%2], "", MoveBottom))
+		check(t, s.MoveBacklog(ctx, u, []int64{a, b}[i%2], BacklogFilter{}, MoveBottom))
 	}
 	for i := range 300 {
 		add(fmt.Sprintf("Book %d", i))
 	}
-	got := rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "book", Window{})))
+	got := backlogTitles(must[[]BacklogRow](t)(s.Backlog(ctx, u, BacklogFilter{Type: "book"}, Window{})))
 	if len(got) != 302 || got[0] != "A" || got[1] != "B" || got[301] != "Book 299" {
 		t.Errorf("order %v…", got[:3])
 	}
@@ -194,10 +200,10 @@ func TestBacklogEdgesMoveNothing(t *testing.T) {
 	a := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "A", Backlog: true}))
 	b := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "B", Backlog: true}))
 	for _, typ := range []string{"", "game"} {
-		check(t, s.MoveBacklog(ctx, u, b, typ, MoveDown))
-		check(t, s.MoveBacklog(ctx, u, a, typ, MoveUp))
+		check(t, s.MoveBacklog(ctx, u, b, BacklogFilter{Type: typ}, MoveDown))
+		check(t, s.MoveBacklog(ctx, u, a, BacklogFilter{Type: typ}, MoveUp))
 	}
-	if got := rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", Window{}))); !slices.Equal(got, []string{"A", "B"}) {
+	if got := backlogTitles(must[[]BacklogRow](t)(s.Backlog(ctx, u, BacklogFilter{}, Window{}))); !slices.Equal(got, []string{"A", "B"}) {
 		t.Errorf("after moving past the ends: %v", got)
 	}
 }
@@ -229,8 +235,17 @@ func TestBacklogMoveValidation(t *testing.T) {
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
 	a := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "A", Backlog: true}))
-	if err := s.MoveBacklog(ctx, u, a, "", "sideways"); !isInvalid(err, "move") {
+	if err := s.MoveBacklog(ctx, u, a, BacklogFilter{}, "sideways"); !isInvalid(err, "move") {
 		t.Errorf("unknown move: %v", err)
 	}
 	check(t, s.PlaceBacklog(ctx, u, a, a))
+}
+
+// backlogTitles are the titles of the backlog's rows, in order.
+func backlogTitles(rows []BacklogRow) []string {
+	var out []Row
+	for _, r := range rows {
+		out = append(out, r.Row)
+	}
+	return rowTitles(out)
 }

@@ -2,6 +2,7 @@ package web
 
 import (
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -70,7 +71,7 @@ func TestSeasonRows(t *testing.T) {
 	t.Parallel()
 	c := newClient(t)
 	entry := c.post("/add", form("type", "show", "title", "Paper Moons", "seasons", "2", "then", "none"))
-	seasons := regexp.MustCompile(`href="`+entry+`/log\?season=(`+idRE+`)"`).FindAllStringSubmatch(c.get(entry), -1)
+	seasons := regexp.MustCompile(`href="`+entry+`/finish\?season=(`+idRE+`)"`).FindAllStringSubmatch(c.get(entry), -1)
 	if len(seasons) != 2 {
 		t.Fatalf("%d seasons to log, want 2", len(seasons))
 	}
@@ -82,19 +83,23 @@ func TestSeasonRows(t *testing.T) {
 	if tick == nil {
 		t.Fatal("a season under way has no tick to the done sheet")
 	}
-	contains(t, "watching", item, `href="#pass-`+tick[1]+`"`, `id="pass-`+tick[1]+`"`, `/log?season=`+s2)
-	lacks(t, "watching", item, `/log?season=`+s1, "Rewatch")
+	contains(t, "watching", item, `href="#pass-`+tick[1]+`"`, `id="pass-`+tick[1]+`"`, `/finish?season=`+s2)
+	lacks(t, "watching", item, `/finish?season=`+s1, "Rewatch")
 
 	c.post("/passes/"+tick[1]+"/finish", form("score", "0"))
 	item = c.get(entry)
-	contains(t, "done, no score", item, `<a class="rate-pill" href="/passes/`+tick[1]+`/edit"`)
-	lacks(t, "done, no score", item, "season-done", `/log?season=`+s1)
+	contains(t, "done, no score", item, `<summary class="rate-pill" aria-label="Rate Paper Moons S1">Rate</summary>`, `action="/passes/`+tick[1]+`/score"`)
+	contains(t, "its badge at home", c.get("/"), `aria-label="Rate Paper Moons · Paper Moons S1"`)
+	lacks(t, "done, no score", item, "season-done", `/finish?season=`+s1)
 
 	c.post(entry+"/log", form("season", s1, "status", "done", "finished_y", "2025", "score", "8"))
 	c.post(entry+"/log", form("season", s1, "status", "done", "finished_y", "2026"))
 	item = c.get(entry)
 	contains(t, "watched three times", item, "Rewatch ×2", `<span class="score" data-hook="score" title="Score">8</span>`)
-	lacks(t, "watched three times", item, "rate-pill")
+	// The row has its score; the two watches without one can still get it.
+	if n := strings.Count(item, `class="rate-pill"`); n != 2 {
+		t.Errorf("watched three times, two of them unrated: %d Rate buttons, want 2", n)
+	}
 }
 
 // With two seasons under way, each is finished from its row; the cards
@@ -103,7 +108,7 @@ func TestTwoSeasonsUnderWay(t *testing.T) {
 	t.Parallel()
 	c := newClient(t)
 	entry := c.post("/add", form("type", "show", "title", "Paper Moons", "seasons", "2", "then", "none"))
-	seasons := regexp.MustCompile(`href="`+entry+`/log\?season=(`+idRE+`)"`).FindAllStringSubmatch(c.get(entry), -1)
+	seasons := regexp.MustCompile(`href="`+entry+`/finish\?season=(`+idRE+`)"`).FindAllStringSubmatch(c.get(entry), -1)
 	if len(seasons) != 2 {
 		t.Fatalf("%d seasons to log, want 2", len(seasons))
 	}
@@ -131,5 +136,5 @@ func TestBoardGameLatestPlays(t *testing.T) {
 	lacks(t, "four plays", item, "1 Oct 2026")
 	all := c.get(e + "?plays=all")
 	contains(t, "all plays", all, "1 Oct 2026", "4 Oct 2026")
-	lacks(t, "all plays", all, "plays=all")
+	lacks(t, "all plays", all, "plays=all#plays")
 }

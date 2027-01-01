@@ -50,33 +50,37 @@ var tourExtra = []string{
 	"/add?type=movie&q=Lighthouse",                    // results, one in the library, and more to fetch
 	"/add?type=movie&q=" + url.QueryEscape(slowQuery), // a provider still searching
 	"/share?text=Night%20Ferry",
-	"/library?status=done&type=game", // the demo's saved view, with its delete link
-	"/library?q=zzzz",                // nothing matches: its illustration
-	"/library?sort=title",            // longer than a batch: it grows as it's scrolled
-	"/collections?q=glass",           // a long list's search
-	"/people?q=zzzz",                 // a long list's search that finds nothing: a line
-	"/backlog?type=live_event",       // an empty backlog: its illustration
-	"/offline",                       // the service worker's fallback
-	"/add/local?type=movie&q=night",  // app.js asks it as a title is typed
-	"/import",                        // only Home's notice in a brand-new library links it: here, why not
-	"/stats/2025/wrapped#people",     // Wrapped plays from its first card: the people card, with photos
+	"/library?status=done&type=game",       // the demo's saved view, with its delete link
+	"/library?q=zzzz",                      // nothing matches: its illustration
+	"/library?sort=title",                  // longer than a batch: it grows as it's scrolled
+	"/collections?q=glass",                 // a long list's search
+	"/people?q=zzzz",                       // a long list's search that finds nothing: a line
+	"/backlog?type=live_event",             // an empty backlog: its illustration
+	"/backlog?fits=30&type=movie",          // nothing that short: its illustration
+	"/backlog/surprise?type=comic&fits=30", // nothing to pick: its illustration
+	"/offline",                             // the service worker's fallback
+	"/add/local?type=movie&q=night",        // app.js asks it as a title is typed
+	"/import",                              // only Home's notice in a brand-new library links it: here, why not
+	"/stats/2025/wrapped#people",           // Wrapped plays from its first card: the people card, with photos
 }
 
 // tourEvery are routes the tour visits at every URL it finds, not only
 // the first: each of the demo's review items is a different case, and so
-// is each collection (the user's own, or shared from a provider), and
-// each store.
-var tourEvery = []string{"/review/{id}", "/collections/{id}", "/settings/stores/{service}"}
+// is each collection (the user's own, or shared from a provider), each
+// store, and each pair to merge.
+var tourEvery = []string{"/review/{id}", "/collections/{id}", "/entries/{id}/merge", "/settings/stores/{service}"}
 
 // tourStates are the other states of a route the tour visits too, as
 // queries: the first URL of the route a link leads to whose query holds
-// one (whatever else it holds).
+// one (whatever else it holds). An empty value stands for any.
 var tourStates = map[string][]string{
-	"/inbox":        {"show=seasons", "show=coming", "show=played", "show=unplayed&store=gog", "show=unplayed", "show=wishlist", "show=ignored"},
-	"/health":       {"dismissed=1"},
-	"/library":      {"dir=desc&sort=type"},
-	"/stats/all":    {"stalled=all"},
-	"/entries/{id}": {"plays=all"},
+	"/inbox":              {"show=seasons", "show=coming", "show=played", "show=unplayed&store=gog", "show=unplayed", "show=wishlist", "show=ignored"},
+	"/health":             {"dismissed=1"},
+	"/library":            {"dir=desc&sort=type"},
+	"/stats/all":          {"stalled=all"},
+	"/backlog":            {"fits=120"},
+	"/entries/{id}":       {"plays=all", "rate="},
+	"/passes/{id}/finish": {"status=dropped"},
 }
 
 // tourKnown are pages, or folds on them (by setup, path prefix and fold
@@ -476,7 +480,7 @@ func (s *session) crawl(routes []string, visit func(path string)) {
 				r := routes[i]
 				_, ok := chosen[r]
 				state := stateOf(r, query)
-				if !ok || slices.Contains(tourEvery, r) && query == "" || state != "" && !slices.ContainsFunc(order, func(o string) bool {
+				if !ok || slices.Contains(tourEvery, r) && (query == "" || strings.HasPrefix(query, "from=") && r == "/entries/{id}/merge") || state != "" && !slices.ContainsFunc(order, func(o string) bool {
 					op, oq, _ := strings.Cut(o, "?")
 					return re.MatchString(op) && stateOf(r, oq) == state
 				}) {
@@ -521,7 +525,9 @@ func stateOf(route, query string) string {
 	got, _ := url.ParseQuery(query)
 	for _, q := range tourStates[route] {
 		want, _ := url.ParseQuery(q)
-		if !slices.ContainsFunc(slices.Collect(maps.Keys(want)), func(k string) bool { return got.Get(k) != want.Get(k) }) {
+		if !slices.ContainsFunc(slices.Collect(maps.Keys(want)), func(k string) bool {
+			return !got.Has(k) || want.Get(k) != "" && got.Get(k) != want.Get(k)
+		}) {
 			return q
 		}
 	}
@@ -696,7 +702,7 @@ var tourScript = `(root => {
 // spillsIn lists text inside root that sticks out of the sides of the box
 // it sits in (the nearest element with a border, background or shadow),
 // as a word too long for a chip. Text an overflow rule clips or scrolls
-// is meant to.
+// is meant to. A select whose text can run under its arrow is listed too.
 var spillsIn = `(root => {
 	const visible = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"; };
 	const name = el => (el.getAttribute("aria-label") || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 40);
@@ -717,6 +723,12 @@ var spillsIn = `(root => {
 			for (const r of range.getClientRects()) if (r.width > 0) over = Math.max(over, left - r.left, r.right - right);
 		}
 		if (over > 0.5) spills.push(el.tagName.toLowerCase() + ' "' + name(el) + '" by ' + Math.ceil(over) + "px");
+	}
+	// A select's text runs up to its padding, and app.css draws the arrow
+	// in it: 10px, as far from the edge as the text is.
+	for (const el of root.querySelectorAll("select")) {
+		const cs = getComputedStyle(el);
+		if (visible(el) && parseFloat(cs.paddingRight) < parseFloat(cs.paddingLeft) + 10) spills.push("select[name=" + el.name + "] under its arrow");
 	}
 	return spills;
 })`

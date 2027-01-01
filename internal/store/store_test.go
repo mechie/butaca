@@ -449,6 +449,7 @@ func TestLibraryFilters(t *testing.T) {
 		{"Q9 over 50 hours", Filter{Types: []string{"game"}, HoursMin: 50}, []string{"Hollow Lanterns"}},
 		{"Q9 100%", Filter{Completion: "100%"}, []string{"Hollow Lanterns"}},
 		{"query with wildcard", Filter{Query: "%"}, nil},
+		{"query in another order", Filter{Query: "static sált"}, []string{"Salt and Static"}},
 		{"unscored", Filter{Scores: Unscored, Sort: "title"}, []string{"Iron Garden", "Paper Moons", "Tidebreaker"}},
 	}
 	for _, c := range cases {

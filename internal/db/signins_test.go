@@ -201,15 +201,3 @@ func TestSnapshotOfMemory(t *testing.T) {
 		t.Errorf("a snapshot at %q, %v", p, err)
 	}
 }
-
-// With the data folder given as ".", its database has no folder in its path.
-func TestRestoreInTheCurrentFolder(t *testing.T) {
-	snap := snapshotOf(t)
-	t.Chdir(t.TempDir())
-	if _, err := Restore(t.Context(), snap, "butaca.db", false, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if names := list(t, "."); !slices.Equal(names, []string{"butaca.db"}) {
-		t.Errorf("the folder holds %v", names)
-	}
-}

@@ -47,7 +47,24 @@ func (s *session) addByHand(typ, title, then, release string) {
 	if release != "" {
 		s.typeIn(addForm+` input[name=release_y]`, release)
 	}
-	s.tapToLoad(addForm + ` button[name=then][value=` + then + `]`)
+	button := addForm + ` button[name=then][value=` + then + `]`
+	if then == "done" && typ != "live_event" && typ != "board_game" {
+		s.allDetails(button)
+		return
+	}
+	s.tapToLoad(button)
+}
+
+// allDetails taps what opens the done sheet, and goes on to its whole form.
+func (s *session) allDetails(sel string) {
+	s.t.Helper()
+	if s.c.noJS {
+		s.tapToLoad(sel)
+		s.tapToLoad(`main form.done > a[href]`)
+		return
+	}
+	s.tap(sel)
+	s.tapToLoad(`[role=dialog] form > a[href]`)
 }
 
 // scoreChip is the log sheet's score n.
@@ -136,8 +153,8 @@ func TestAddByHandAndLogFinished(t *testing.T) {
 	s := start(t)
 	const title = "The Paper Lantern"
 	s.addByHand("movie", title, "done", "2019")
-	if p := s.path(); !strings.HasSuffix(p, "/log?status=done") {
-		t.Fatalf("after adding: %s, want the log sheet", p)
+	if p := s.path(); !strings.Contains(p, "/log?") {
+		t.Fatalf("after adding: %s, want the log form", p)
 	}
 	if got := s.value(`input[name=status]:checked`); got != "done" {
 		t.Errorf("log sheet status = %q, want done", got)
@@ -346,9 +363,15 @@ func touch(typ input.DispatchTouchEventType, x, y float64) chromedp.Action[chrom
 // screen first, so onto should be near it.
 func (s *session) dragRow(id, onto string, frac float64) {
 	s.t.Helper()
-	handle := `ol[data-reorder] ` + row(id) + ` [data-hook=handle]`
+	s.dragOnto(row(id), row(onto), frac)
+}
+
+// dragOnto is dragRow for rows named by selector.
+func (s *session) dragOnto(li, onto string, frac float64) {
+	s.t.Helper()
+	handle := `ol[data-reorder] ` + li + ` [data-hook=handle]`
 	step(s, "wait for "+handle, chromedp.WaitVisible(chromedp.CSS(handle)))
-	args, _ := json.Marshal([]any{handle, `ol[data-reorder] ` + row(onto), frac})
+	args, _ := json.Marshal([]any{handle, `ol[data-reorder] ` + onto, frac})
 	at := step(s, "measure the drag", chromedp.Evaluate[[]float64](`(([h, onto, frac]) => {
 		document.querySelector(h).closest("li").scrollIntoView({block: "center"});
 		const a = document.querySelector(h).getBoundingClientRect();
@@ -357,10 +380,14 @@ func (s *session) dragRow(id, onto string, frac float64) {
 	})(`+string(args)+`)`))
 	x, y, to := at[0], at[1], at[2]
 	s.taps++
-	step(s, "drag "+id, chromedp.Steps(
+	step(s, "drag "+li, chromedp.Steps(
 		touch(input.DispatchTouchEventTypeTouchStart, x, y),
 		touch(input.DispatchTouchEventTypeTouchMove, x, (y+to)/2),
 		touch(input.DispatchTouchEventTypeTouchMove, x, to),
+		// The finger rests before it lifts: a flick can cost the next tap
+		// its click.
+		chromedp.Sleep(200*time.Millisecond),
+		touch(input.DispatchTouchEventTypeTouchMove, x, to+1),
 		touch(input.DispatchTouchEventTypeTouchEnd, 0, 0),
 	))
 	// The page can get the touch's end after the browser has answered for
@@ -490,6 +517,65 @@ func TestFuzzyDates(t *testing.T) {
 	}
 }
 
+// A play logged wrong is put right from its pencil, in the sheet it was
+// logged in, and the toast's Undo puts it back whole.
+func TestEditPlay(t *testing.T) {
+	s := start(t)
+	s.addByHand("board_game", "Lighthouse Keepers", "none", "")
+	here := "/entries/" + s.entryID()
+	form := `form[action="` + here + `/plays"]`
+	s.tap(`details:has(` + form + `) summary`)
+	s.set(form+` input[name=date]`, "2025-05-10")
+	s.typeIn(form+` input[name=players]`, "Alex, Sam")
+	s.set(form+` input[name=my_score]`, "41")
+	s.tap(form + ` label:has(input[name=others_won])`)
+	s.tapToLoad(form + ` [data-hook=save]`)
+
+	play := `article[data-hook=play]`
+	winners := func(want ...string) {
+		t.Helper()
+		if got := s.texts(play + ` [data-hook=winner]`); !slices.Equal(got, want) {
+			t.Errorf("won by %q, want %q", got, want)
+		}
+	}
+	winners("Alex", "Sam")
+	s.tap(play + ` a[href$="/edit"]`)
+	edit := `.sheet form[action$="/edit"]`
+	s.wantContains(edit+` h1`, "Lighthouse Keepers")
+	if d, score := s.value(edit+` input[name=date]`), s.value(edit+` input[name=my_score]`); d != "2025-05-10" || score != "41" {
+		t.Errorf("the sheet shows %s and %s points", d, score)
+	}
+	sam := s.attrs(edit+` input[name=winner]`, "value")[1] // after Alex
+	was := func(field string) bool { return s.count(edit+` input[name=`+field+`][value="`+sam+`"]:checked`) == 1 }
+	// Won and being there go together.
+	s.tap(edit + ` label:has(input[name=player][value="` + sam + `"])`)
+	if was("player") || was("winner") {
+		t.Errorf("Sam, taken off: there %v, won %v", was("player"), was("winner"))
+	}
+	s.tap(edit + ` label:has(input[name=winner][value="` + sam + `"])`)
+	if !was("player") || !was("winner") {
+		t.Errorf("Sam, who won: there %v, won %v", was("player"), was("winner"))
+	}
+	s.tap(edit + ` label:has(input[name=player][value="` + sam + `"])`)
+	s.set(edit+` input[name=my_score]`, "43")
+	s.set(edit+` input[name=date]`, "2025-05-11")
+	s.tapToLoad(edit + ` [data-hook=save]`)
+	if p := s.path(); p != here {
+		t.Errorf("after saving: %s, want %s", p, here)
+	}
+	winners("Alex")
+	if got := s.texts(play + ` [data-hook=person]`); !slices.Equal(got, []string{"Me 43"}) {
+		t.Errorf("who else is on it: %q, want just me with 43", got)
+	}
+	s.wantContains(play+` [data-hook=card-head]`, "11 May 2025")
+	s.wantContains(play, "43")
+
+	s.tapToLoad(`[data-toast] form[action="` + here + `/undo"] button`)
+	winners("Alex", "Sam")
+	s.wantContains(play+` [data-hook=card-head]`, "10 May 2025")
+	s.wantContains(play, "41")
+}
+
 func TestBoardGamePlays(t *testing.T) {
 	s := start(t)
 	s.addByHand("board_game", "Lighthouse Keepers", "none", "")
@@ -560,9 +646,10 @@ func TestBoardGamePlays(t *testing.T) {
 	// Trash brings the play back.
 	here := "/entries/" + id
 	s.open(here)
-	del := lost + ` a[href^="/plays/"]`
-	playID := strings.Split(s.attr(del, "href"), "/")[2]
-	s.tapToLoad(del)
+	pencil := lost + ` a[href^="/plays/"]`
+	playID := strings.Split(s.attr(pencil, "href"), "/")[2]
+	s.tap(pencil)
+	s.tapToLoad(`a[href="/plays/` + playID + `/delete"]`)
 	s.tapToLoad(`[data-hook=confirm]`)
 	if p := s.path(); p != here {
 		t.Errorf("after deleting the play: %s, want %s", p, here)

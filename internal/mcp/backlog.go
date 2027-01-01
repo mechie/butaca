@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/kit/mcp"
 )
 
@@ -38,9 +39,9 @@ func (l *Library) backlog(ctx context.Context, raw json.RawMessage) (string, err
 	}
 	rows, err := scan[row](ctx, l.DB, `
 		SELECT row_number() OVER (ORDER BY l.backlog_rank, l.entry_id) AS pos, l.entry_id, `+l.title()+` AS title, l.type, l.release_year,
-		  l.status, l.ongoing, l.recommenders, substr(l.added_at, 1, 10) AS added, w.minutes, count(*) OVER () AS total
+		  l.status, l.ongoing, l.recommenders, substr(l.added_at, 1, 10) AS added, `+store.SittingSQL("w")+` AS minutes, count(*) OVER () AS total
 		FROM v_library l JOIN works w ON w.id = l.work_id
-		WHERE l.user_id = ?1 AND l.in_backlog = 1 AND (?2 = '' OR l.type = ?2) AND (?4 = 0 OR w.minutes <= ?4)
+		WHERE l.user_id = ?1 AND l.in_backlog = 1 AND (?2 = '' OR l.type = ?2) AND (?4 = 0 OR `+store.SittingSQL("w")+` <= ?4 AND `+store.OutSQL("w", "date('now')")+`)
 		  AND `+ownedWhere+`
 		ORDER BY l.backlog_rank, l.entry_id
 		LIMIT ?3`, l.User.ID, a.Type, limit, a.MaxMinutes, on, l.User.ID, on, on, l.User.ID)

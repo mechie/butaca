@@ -1,6 +1,7 @@
 package web
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -74,8 +75,14 @@ func TestHistoryInWords(t *testing.T) {
 				need("history.field." + table + "." + c)
 			}
 		}
+		if table == "plays" {
+			for _, f := range store.PlayFields { // its players', from their own table
+				need("history.field.plays." + f)
+			}
+			need("history.plays.update_of")
+		}
 		for c := range fields {
-			if !cols[c] {
+			if !cols[c] && !(table == "plays" && slices.Contains(store.PlayFields, c)) {
 				t.Errorf("historyFields has %s.%s, which the schema doesn't", table, c)
 			}
 		}
@@ -125,8 +132,28 @@ func TestDescribeChange(t *testing.T) {
 	if strings.Join(l.Details, "|") != "Genres: Drama → Comedy, Science fiction" {
 		t.Errorf("custom genres: %q", l.Details)
 	}
+	l = describeChange(p, store.Change{Table: "plays", Op: "update", Label: "2026-10-02", Fields: []store.FieldChange{
+		{Field: "my_score", Before: "41"}, {Field: "winners", After: `["Sam"]`}, {Field: "players", Before: `["","Alex"]`, After: `["","Alex","Sam"]`},
+	}})
+	if l.Text != "Changed the play of 2 Oct 2026" || strings.Join(l.Details, "|") != "Players: Me, Alex → Me, Alex, Sam|Won: Sam|My score: removed" {
+		t.Errorf("a play's edit: %q %q", l.Text, l.Details)
+	}
+	l = describeChange(p, store.Change{Table: "plays", Op: "update", Fields: []store.FieldChange{{Field: "players", Before: `["Alex, Sam"]`, After: `["Alex","Sam"]`}}})
+	if strings.Join(l.Details, "|") != "Players: “Alex, Sam” → Alex, Sam" {
+		t.Errorf("a name with a comma: %q", l.Details)
+	}
+	l = describeChange(p, store.Change{Table: "plays", Op: "update", Label: "2026-10-02", Fields: []store.FieldChange{{Field: "date", Before: "2026-10-01", After: "2026-10-02"}}})
+	if l.Text != "Changed a play" || strings.Join(l.Details, "|") != "Date: 1 Oct 2026 → 2 Oct 2026" {
+		t.Errorf("a play's date changed: %q %q", l.Text, l.Details)
+	}
+	if l := describeChange(p, store.Change{Table: "plays", Op: "update"}); l.Text != "Changed a play" {
+		t.Errorf("an undated play's edit: %q", l.Text)
+	}
 	if l := describeChange(p, store.Change{Table: "pass_people", Op: "insert", Label: "Alex"}); l.Text != "With Alex" {
 		t.Errorf("companion: %q", l.Text)
+	}
+	if l := describeChange(p, store.Change{Table: "recommendations", Op: "update", Label: "Alex"}); l.Text != "Changed recommendation by Alex" {
+		t.Errorf("a recommendation's edit: %q", l.Text)
 	}
 }
 

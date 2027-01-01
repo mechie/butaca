@@ -14,7 +14,7 @@ func TestTypeStrips(t *testing.T) {
 	book := strings.TrimSuffix(c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "start")), "/start")
 	c.post(book+"/log", form("status", "in_progress", "started_y", "2026"))
 	c.post("/add", form("type", "game", "title", "Quiet Valley", "then", "backlog"))
-	movie := strings.TrimSuffix(c.post("/add", form("type", "movie", "title", "Northbound", "then", "done")), "/log?status=done")
+	movie := strings.TrimSuffix(c.post("/add", form("type", "movie", "title", "Northbound", "then", "done")), "/finish")
 	c.post(movie+"/log", form("status", "done", "finished_y", "2026"))
 
 	home := c.get("/")

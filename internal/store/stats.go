@@ -249,15 +249,16 @@ func (s *Store) ScoreSpread(ctx context.Context, userID int64, year int) (counts
 	return sc.Spread, sc.Scored, err
 }
 
-// BacklogCounts returns the backlog's size per type. The backlog holds
-// entries, so a show counts once, not per season.
-func (s *Store) BacklogCounts(ctx context.Context, userID int64) ([]TypeCount, error) {
+// BacklogCounts returns how many backlog entries match f, per type. The
+// backlog holds entries, so a show counts once, not per season.
+func (s *Store) BacklogCounts(ctx context.Context, userID int64, f BacklogFilter) ([]TypeCount, error) {
+	cond, args := f.where()
 	rows, err := queryList(ctx, s.q(ctx), func(r scanner) (TypeCount, error) {
 		var t TypeCount
 		return t, r.Scan(&t.Type, &t.Count)
 	}, `SELECT w.type, count(*) FROM library_entries e JOIN works w ON w.id = e.work_id
-		WHERE e.user_id = ? AND e.deleted_at IS NULL AND e.in_backlog = 1
-		GROUP BY w.type`, userID)
+		WHERE e.user_id = ? AND e.deleted_at IS NULL AND e.in_backlog = 1 AND `+cond+`
+		GROUP BY w.type`, append([]any{userID}, args...)...)
 	slices.SortFunc(rows, func(a, b TypeCount) int {
 		return cmp.Compare(slices.Index(WorkTypes, a.Type), slices.Index(WorkTypes, b.Type))
 	})

@@ -207,20 +207,25 @@ read tools.
 the app's providers, matcher and refresher). A tool acting on an entry
 finds it by id, or by title (and season number), and refuses an
 ambiguous title, listing the candidates with the ids to retry with;
-passes and actions are named by id. Companions must be
-people already in the library, by name or alias. Each answers with what
+passes and actions are named by id. Companions and recommenders must be
+people already in the library, by alias (which may be a group's) or
+name, as `titles.Plain` folds them: accents don't count, and a hyphen is
+a space ("jean luc" is "Jean-Luc", "jeanluc" isn't). A name nobody has is
+refused with those there are, and one several could have with those. Each answers with what
 it changed, in words, as an entry's history tells it, and the action's
-id. Dates default to today in UTC (the server knows no time zone).
+id. Dates default to today in UTC (the server knows no time zone), but a
+recommendation's to none.
 
 | Tool | Does | Annotations |
 | --- | --- | --- |
 | `find_work` | searches the providers for works to add, marking those in the library | read-only, open world |
-| `add_work` | adds a work by provider ID or link, to the backlog or not; a work in the library returns its entry | idempotent, open world |
+| `add_work` | adds a work by provider ID or link, to the backlog or not, with who recommended it and what they said; a work in the library returns its entry, its new recommenders added | idempotent, open world |
 | `import_works` | up to 50 titles (type, year, creator, a link when known), as imports do: each is added as a custom entry with a match row, matched by the background job; sure matches are taken, doubtful ones wait in the review queue, as does a sure one that would merge into an entry the user has (`KeepApart`: Undo couldn't take that back); titles in the library are skipped; `dry_run` says what would happen | open world |
 | `set_owned` | up to 200 games by title or entry ID, marked owned on one store (`platform` for a physical copy); a title several games share, or none in the library, is listed and left; it takes no store away and adds nothing to the library, but a `platform` replaces the console known; `dry_run` says what would happen | idempotent |
 | `start_pass`, `finish_pass`, `edit_pass` | a pass's status, dates, score, notes and companions; `finish_pass` marks the pass in progress done (with no season named, whichever season's it is), or adds a done one; companions left out stay as they are | idempotent |
 | `delete_pass` | deletes a pass | destructive |
 | `take_off_backlog` | takes an entry off the backlog; it stays in the library | idempotent |
+| `add_recommender` | who recommended an entry, with what they said and when, if told; one it has already stays as it is, note and date too | idempotent |
 | `undo_action` | undoes an action of this connection's | destructive |
 
 **Recording** (`store.Record`). A write tool's call runs in one
@@ -228,7 +233,8 @@ transaction, which every store method called with its context joins and
 which first checks the connection is still live, so a revoke stops a
 write that hasn't committed; it ends by inserting an `agent_actions` row: user, grant, tool, what it
 acted on, and the first and last `change_log` IDs the transaction wrote.
-A call that changed nothing leaves no row. Provider fetches happen before
+A call that changed nothing leaves no row, nor one that only filled in
+the catalog (`store.RecordAs`). Provider fetches happen before
 the transaction, never inside it. Entry history marks the changes inside
 an action's range with the connection's name. A write connection's row
 in Settings → Assistant connections links its activity: its actions,

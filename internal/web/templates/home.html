@@ -81,9 +81,9 @@
         <span class="sr">{{.Title}}{{with .SeasonTitle}} · {{seasonTitle .}}{{end}}{{if .Score}}, {{t "score.label"}} {{.Score}}{{else if .ScoreDeclined}}, {{t "score.none"}}{{end}}</span>
         {{if .Score}}<span class="corner" data-hook="score" aria-hidden="true">{{.Score}}</span>
         {{else if .ScoreDeclined}}<span class="corner declined" data-hook="no-score" aria-hidden="true">/</span>
-        {{else if eq .Status "done"}}<span class="corner rate">{{t "home.rate"}}</span>
-        {{else}}<span class="corner status status-{{.Status}}">{{status .Status}}</span>{{end}}
+        {{else if ne .Status "done"}}<span class="corner status status-{{.Status}}">{{status .Status}}</span>{{end}}
       </a>
+      {{if and (eq .Status "done") (not .Score) (not .ScoreDeclined)}}<a class="rate-corner" href="/entries/{{pid .EntryID}}?rate={{pid .ID}}" aria-label="{{t "action.rate" .Title}}{{with .SeasonTitle}} · {{seasonTitle .}}{{end}}"><span class="corner rate">{{t "home.rate"}}</span></a>{{end}}
     </li>
     {{end}}
   </ul>

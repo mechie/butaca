@@ -69,7 +69,7 @@ func (sd *seeder) movies() {
 	sd.done(summers, 440, 0)
 	// Matched to a same-named film by mistake, then back: rematches in its history.
 	for _, w := range []tmdbWork{
-		{ID: 910008, Title: "Borrowed Summers", Released: sd.date(30, 15), Overview: "A television film about a summer camp."},
+		{ID: 910014, Title: "Borrowed Summers", Released: sd.date(30, 15), Overview: "A television film about a summer camp."},
 		{ID: 910004, Title: "Borrowed Summers", Released: sd.date(1, 200), IMDb: "tt9100004"},
 	} {
 		sd.do("rematching", func() error {
@@ -628,10 +628,14 @@ func (sd *seeder) boardGames() {
 		Designer: "Lena Hart", Description: "Build piers, bid for cargo and race the tide.\n\n\"Ships don't wait.\"",
 		Escaped: "Build piers, bid for cargo and race the tide.&#10;&#10;&quot;Ships don't wait.&quot;"}.work(), false)
 	sd.play(harbour, store.PlayInput{Date: sd.day(90), Outcome: "competitive", Played: true, IWon: true, MyScore: 54, Others: []string{"Alex", "Sam"}})
-	sd.play(harbour, store.PlayInput{Date: sd.day(47), Outcome: "competitive", Played: true, MyScore: 41, Others: []string{"Alex", "Jordan"}, Winners: []string{"Jordan"}})
+	jordans := store.PlayInput{Date: sd.day(47), Outcome: "competitive", Played: true, MyScore: 41, Others: []string{"Alex", "Jordan"}, Winners: []string{"Alex"}}
+	misheard := sd.play(harbour, jordans)
 	sd.play(harbour, store.PlayInput{Date: sd.day(12), Outcome: "unfinished", Played: true, Others: []string{"the twins"}, Notes: "Called it at midnight."})
 	sd.play(harbour, store.PlayInput{Date: sd.day(150), Outcome: "competitive", Played: true, MyScore: 38, Others: []string{"Sam"}, Winners: []string{"Sam"}})
 	sd.play(harbour, store.PlayInput{Date: sd.day(210), Outcome: "competitive", Played: true, IWon: true, MyScore: 47, Others: []string{"Alex", "Riley"}, Notes: "First game with the long pier."})
+	// Logged with the wrong winner, and put right since.
+	jordans.Winners = []string{"Jordan"}
+	sd.do("correcting a play", func() error { return sd.s.UpdatePlay(sd.ctx, sd.u, misheard, jordans) })
 	sd.do("scoring a board game", func() error { return sd.s.RateEntry(sd.ctx, sd.u, harbour, store.Rating{Score: 8}) })
 	rescue, _ := sd.catalog(bggGame{ID: 8800002, Name: "Lighthouse Rescue", Year: y(3), Players: [2]int{1, 4}, Minutes: 45,
 		Designer: "Oskar Brandt", Description: "Keep the lamp lit and the boats off the rocks, together.",
@@ -650,7 +654,7 @@ func (sd *seeder) boardGames() {
 
 func (sd *seeder) backlog() {
 	// The backlog, in order: provider works and custom ones.
-	sd.catalog(tmdbWork{ID: 910020, Title: "The Unfinished Map", Released: sd.date(0, 10), Catalan: "El mapa inacabat",
+	sd.catalog(tmdbWork{ID: 910020, Title: "The Unfinished Map", Released: sd.date(0, 10), Catalan: "El mapa inacabat", Runtime: 142,
 		Overview: "A sequel nobody expected to the film nobody saw."}.movie(), true)
 	sd.catalog(openLibraryBook{Key: "OL999800003W", Title: "Orchards of the North", Author: "June Okafor", Year: sd.yearsAgo(2), Cover: 999800003,
 		Description: "Three generations tend the same apple orchard while the valley around it empties."}.work(), true)
@@ -663,16 +667,23 @@ func (sd *seeder) backlog() {
 		Released: sd.date(1, 70), Status: "Returning Series", Catalan: "Estels sobre Lisboa",
 		Overview: "A kite-maker's family, three generations, one shop.",
 		Seasons:  []tmdbSeason{{930041, "Temporada 1", sd.date(1, 70), 8}}}.show(sd.now), true)
+	// One nobody has started, a sitting of whose is an episode.
+	sd.catalog(tmdbWork{ID: 930009, Title: "The Signal Box", Released: sd.date(3, 40), Status: "Ended", Runtime: 47,
+		Overview: "A branch line closes, and its last signalman keeps the lamps lit.",
+		Seasons:  []tmdbSeason{{930091, "Season 1", sd.date(3, 40), 6}, {930092, "Season 2", sd.date(2, 30), 6}}}.show(sd.now), true)
 	sd.add("book", "A Year of Small Rooms", sd.released(3), 0, true)
 	sd.add("comic", "There's No Way I'm Inheriting the Lighthouse! Unless..., Vol. 2", sd.released(1), 0, true)
 	// An event still to go to: logged on its date, never started.
 	sd.add("live_event", "Lanterns on the Water", sd.day(-20), 0, true)
-	sd.catalog(tmdbWork{ID: 910021, Title: "Ferryman's Song", Released: sd.date(4, 33), IMDb: "tt9100021",
+	sd.catalog(tmdbWork{ID: 910021, Title: "Ferryman's Song", Released: sd.date(4, 33), IMDb: "tt9100021", Runtime: 88,
 		Overview: "A river ferryman's last crossing."}.movie(), true)
-	sd.catalog(tmdbWork{ID: 910022, Title: "Return to the Glass Orchard", Released: sd.date(0, 3),
+	sd.catalog(tmdbWork{ID: 910022, Title: "Return to the Glass Orchard", Released: sd.date(0, 3), Runtime: 118,
 		Collection: 920001, CollectionOf: "The Glass Orchard Collection",
 		Overview: "The apprentice, now a master, finds the orchard has stopped growing."}.movie(), true)
-	// Its TMDB collection, shared, with a third film still to come.
+	// Short enough for tonight, but not out yet.
+	sd.catalog(tmdbWork{ID: 910024, Title: "The Last Timetable", Released: sd.date(-1, 0), Runtime: 96,
+		Overview: "A station clerk writes one more timetable for trains that no longer run."}.movie(), true)
+	// The Glass Orchard's TMDB collection, shared, with a third film still to come.
 	sd.series("tmdb", 920001, tmdbCollection{ID: 920001, Name: "The Glass Orchard Collection", Parts: []tmdbWork{
 		{ID: 910090, Title: "The Glass Orchard: Last Harvest", Released: sd.date(-1, 0),
 			Overview: "The orchard's last season, and the workshop's."},
@@ -687,7 +698,7 @@ func (sd *seeder) backlog() {
 	})
 	// Reordered, and a show's news marked seen: lines in their histories.
 	sd.do("moving up the backlog", func() error {
-		return sd.s.MoveBacklog(sd.ctx, sd.u, sd.entries["Ferryman's Song"], "", store.MoveUp)
+		return sd.s.MoveBacklog(sd.ctx, sd.u, sd.entries["Ferryman's Song"], store.BacklogFilter{}, store.MoveUp)
 	})
 	sd.do("marking news seen", func() error { return sd.s.SkipNews(sd.ctx, sd.u, sd.entries["The Tidewater Inn"]) })
 }
@@ -761,9 +772,33 @@ func (sd *seeder) health() {
 	// Zoe, typed without the accent, becomes a second Zoë.
 	sd.pass(crossing, store.PassInput{Status: "done", Started: sd.day(1200), Finished: sd.day(1200), Score: 7,
 		Companions: []string{"Zoe"}})
-	// The same film added by hand before, with no year.
+	// The same film added by hand before, with no year: that watch, scored
+	// otherwise, and an earlier one.
 	again := sd.add("movie", "Low Tide Crossing", "", 0, false)
 	sd.done(again, 1300, 0)
+	sd.done(again, 1200, 8)
+	sd.tag(again, "ferries")
+	sd.do("recommending", func() error { return sd.s.AddRecommendation(sd.ctx, sd.u, again, "Morgan", "", "", "") })
+	sd.do("noting", func() error {
+		_, err := sd.s.UpdateEntry(sd.ctx, sd.u, again, store.EntryEdit{Title: "Low Tide Crossing", Notes: "The one with the lighthouse at the end."})
+		return err
+	})
+
+	// A book from both of its sources, wanted again.
+	sd.catalog(hardcoverBook{ID: 970030, Title: "Ninety Lanterns", Slug: "ninety-lanterns",
+		Released: fmt.Sprintf("%d-10-08", sd.yearsAgo(9)), Pages: 344, Authors: []string{"June Okafor"},
+		Description: "A lamplighter's daughter keeps a harbour town lit through the longest winter on record."}.work(), true)
+
+	// The anime show entered by hand before, its seasons numbered as they
+	// were watched: two that AniList has too, and one it doesn't.
+	courier := sd.entries["Starlight Courier"]
+	byHand := sd.add("show", "Starlight Courier", "", 5, false)
+	sd.entries["Starlight Courier"] = courier
+	if ss := sd.seasons(byHand); len(ss) == 5 {
+		sd.pass(byHand, store.PassInput{SeasonID: ss[0].ID, Status: "done", Started: sd.day(600), Finished: sd.day(560), Score: 8, Companions: []string{"Alex"}})
+		sd.pass(byHand, store.PassInput{SeasonID: ss[1].ID, Status: "done", Started: sd.day(120), Finished: sd.day(95), Score: 7})
+		sd.pass(byHand, store.PassInput{SeasonID: ss[4].ID, Status: "done", Finished: sd.day(210), Notes: "The recap special."})
+	}
 
 	// Read the year before it came out, as written down.
 	salt := sd.add("book", "The Salt Archive", sd.released(0), 0, false)

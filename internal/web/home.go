@@ -16,7 +16,7 @@ type homeData struct {
 	Types         []string
 	InProgress    []store.Row
 	AllInProgress int
-	UpNext        []store.Row
+	UpNext        []store.BacklogRow
 	Recent        []store.RecentPass
 	ToReview      int
 	ToRate        int
@@ -54,7 +54,7 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 		more = len(inProgress)
 		inProgress = inProgress[:6]
 	}
-	upNext, err := s.store.Backlog(ctx, u, typ, store.Window{Limit: 3})
+	upNext, err := s.store.Backlog(ctx, u, store.BacklogFilter{Type: typ}, store.Window{Limit: 3})
 	if err != nil {
 		s.fail(w, r, err)
 		return

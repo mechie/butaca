@@ -34,6 +34,7 @@ type storeForm struct {
 	NotEnded  string      // the toast when disconnecting didn't end the sign-in there; "": to sign out everywhere
 	Privacy   string      // where the store's games are made public; "": nowhere
 	Area      bool        // whole pages are pasted
+	Private   string      // storesync.ErrPrivate; "": the state says enough
 	Unwished  string      // the wishlist wasn't read; "": no reason known
 	Bookmark  string      // the page where a bookmark can read them too (app.js); "": it has none
 	// Shown: what's typed is no secret, so a refused form has it again.
@@ -50,22 +51,23 @@ const connectTimeout = 30 * time.Second
 type storeLine struct {
 	Service string
 	Class   string // the dot's: status-…; "": none
+	Syncing bool
 	Text    string
 	Action  string // a message ID: what a store not in use offers
 	URL     string // where Action goes
 }
 
-// storeData is a store's page: Steam's own settings, or the account there
-// (or the file brought) and the form.
+// storeData is a store's page: the account there, or the file brought, and
+// the form.
 type storeData struct {
 	Service, Name string
-	Steam         *steamSettings
+	Off           string // why the server can't read it; "": it can
 	Line          storeLine
 	Status        storesync.Status
 	Synced        string       // when it was last read whole, if Line doesn't say
 	Inbox         string       // the untracked games' page
 	SignedOut     string       // why it needs the form again; "": it doesn't
-	NoWishlist    string       // why the wishlist is missing; "": it isn't
+	Problem       string       // what's wrong with what was read, or kept it from being; "": nothing to say
 	Privacy       string       // where to make its games public; "": they are, or nowhere
 	Form          *storeFields // nil: nothing to fill in
 	Again         bool         // the form brings another file
@@ -110,26 +112,66 @@ func (f storeForm) fields(p *i18n.Printer, name string, file bool, value string)
 
 func storeURL(service string) string { return "/settings/stores/" + url.PathEscape(service) }
 
-// storeStatuses are the stores the server can read, but Steam.
+// storeStatuses are the stores the server can read.
 func (s *server) storeStatuses(ctx context.Context, userID int64) ([]storesync.Status, error) {
-	if s.Stores == nil {
-		return nil, nil
+	var out []storesync.Status
+	if s.Steam != nil {
+		st, err := s.steamStatus(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, st)
 	}
-	return s.Stores.Statuses(ctx, userID)
+	if s.Stores == nil {
+		return out, nil
+	}
+	list, err := s.Stores.Statuses(ctx, userID)
+	return append(out, list...), err
+}
+
+// storeStatus is one of them. storesync.ErrService: the server doesn't
+// read it.
+func (s *server) storeStatus(ctx context.Context, userID int64, service string) (storesync.Status, error) {
+	if service == store.ServiceSteam && s.Steam != nil {
+		return s.steamStatus(ctx, userID)
+	}
+	if s.Stores != nil {
+		list, err := s.Stores.Statuses(ctx, userID)
+		if err != nil {
+			return storesync.Status{}, err
+		}
+		for _, st := range list {
+			if st.Service == service {
+				return st, nil
+			}
+		}
+	}
+	return storesync.Status{}, storesync.ErrService
+}
+
+func (s *server) canImport(service string) bool {
+	return s.Stores != nil && s.Stores.CanImport(service)
+}
+
+// canConnect says whether a store has an account to connect.
+func (s *server) canConnect(service string) bool {
+	if service == store.ServiceSteam {
+		return s.Steam != nil
+	}
+	return s.Stores != nil && s.Stores.CanConnect(service)
 }
 
 // storeLines are the stores as Settings lists them, by name.
 func (s *server) storeLines(r *http.Request) ([]storeLine, error) {
 	ctx, u := r.Context(), userID(r)
-	steam, err := s.steamLine(ctx, reqCtx(ctx).printer, u)
-	if err != nil {
-		return nil, err
-	}
 	list, err := s.storeStatuses(ctx, u)
 	if err != nil {
 		return nil, err
 	}
-	lines := []storeLine{steam}
+	var lines []storeLine
+	if s.Steam == nil {
+		lines = append(lines, storeLine{Service: store.ServiceSteam, Text: reqCtx(ctx).printer.T("steam.disabled")})
+	}
 	for _, st := range list {
 		lines = append(lines, s.storeLine(r, st))
 	}
@@ -138,49 +180,11 @@ func (s *server) storeLines(r *http.Request) ([]storeLine, error) {
 	return lines, nil
 }
 
-func (s *server) steamLine(ctx context.Context, p *i18n.Printer, userID int64) (storeLine, error) {
-	l := storeLine{Service: store.ServiceSteam}
-	if s.Steam == nil {
-		l.Text = p.T("steam.disabled")
-		return l, nil
-	}
-	id, err := s.store.SteamID(ctx, userID)
-	if err != nil {
-		return l, err
-	}
-	if id == "" {
-		l.Action, l.URL = "stores.connect", storeURL(l.Service)
-		return l, nil
-	}
-	st, err := s.Steam.Status(ctx, userID)
-	if err != nil {
-		return l, err
-	}
-	counts, err := s.store.StoreCounts(ctx, userID)
-	if err != nil {
-		return l, err
-	}
-	state := storesync.OK
-	switch {
-	case st.Pending && st.Problem == "":
-		state = storesync.Syncing
-	case st.Problem == "steam.private":
-		state = storesync.Private
-	case st.Problem != "":
-		state = storesync.Failed
-	}
-	l.Class, l.Text = stateWords(p, state)
-	if state == storesync.OK {
-		l.Text = p.N("steam.count", counts[store.ServiceSteam].Games)
-	}
-	return l, nil
-}
-
 func (s *server) storeLine(r *http.Request, st storesync.Status) storeLine {
 	p := reqCtx(r.Context()).printer
 	l := storeLine{Service: st.Service}
 	switch {
-	case st.State == storesync.None && s.Stores.CanImport(st.Service):
+	case st.State == storesync.None && s.canImport(st.Service):
 		l.Action, l.URL = "import.action", storeURL(st.Service)
 		return l
 	case st.State == storesync.None:
@@ -191,6 +195,7 @@ func (s *server) storeLine(r *http.Request, st storesync.Status) storeLine {
 		return l
 	}
 	l.Class, l.Text = stateWords(p, st.State)
+	l.Syncing = st.State == storesync.Syncing
 	if st.State == storesync.OK {
 		if st.Account {
 			l.Text = p.N("steam.count", st.Games)
@@ -240,25 +245,15 @@ func (s *server) storeData(r *http.Request, service, typed string, refused bool)
 	ctx, u := r.Context(), userID(r)
 	p := reqCtx(ctx).printer
 	d := storeData{Service: service, Name: serviceName(p, service)}
-	if service == store.ServiceSteam {
-		st, err := s.steamSettings(ctx, r)
-		d.Steam = &st
+	if service == store.ServiceSteam && s.Steam == nil {
+		d.Off, d.Status.State = p.T("steam.disabled"), storesync.None
+		return d, nil
+	}
+	var err error
+	if d.Status, err = s.storeStatus(ctx, u, service); err != nil {
 		return d, err
 	}
-	list, err := s.storeStatuses(ctx, u)
-	if err != nil {
-		return d, err
-	}
-	found := false
-	for _, st := range list {
-		if st.Service == service {
-			d.Status, found = st, true
-		}
-	}
-	if !found {
-		return d, storesync.ErrService
-	}
-	form, file := storeForms[service], s.Stores.CanImport(service)
+	form, file := storeForms[service], s.canImport(service)
 	d.Line = s.storeLine(r, d.Status)
 	synced := ""
 	if d.Counted() {
@@ -270,15 +265,21 @@ func (s *server) storeData(r *http.Request, service, typed string, refused bool)
 		if d.Status.Account {
 			d.Line.Text = synced
 		}
+		if synced == "" {
+			d.Line.Class, d.Line.Text = "", p.T("steam.never_synced")
+		}
 	case storesync.Failed:
 		d.Synced = synced
 	case storesync.Private:
 		d.Synced, d.Privacy = synced, form.Privacy
+		if form.Private != "" {
+			d.Problem = p.T(form.Private)
+		}
 	case storesync.SignedOut:
 		d.Synced, d.SignedOut = synced, signedOutText(p, service)
 	}
 	if d.Status.NoWishlist {
-		d.NoWishlist, d.Privacy = p.T(cmp.Or(form.Unwished, "wish.unread")), form.Privacy
+		d.Problem, d.Privacy = p.T(cmp.Or(form.Unwished, "wish.unread")), form.Privacy
 	}
 	d.Again = file && state != storesync.None
 	if file || refused || !d.Status.Account || state == storesync.SignedOut {
@@ -314,7 +315,12 @@ func (s *server) storeSave(w http.ResponseWriter, r *http.Request) {
 	name, form := serviceName(p, service), storeForms[service]
 	var err error
 	switch {
-	case s.Stores != nil && s.Stores.CanImport(service):
+	case service == store.ServiceSteam && s.Steam != nil:
+		if err = s.connectSteam(ctx, u, input); err != nil && !errors.Is(err, storesync.ErrInput) {
+			s.fail(w, r, err)
+			return
+		}
+	case s.canImport(service):
 		var data []byte
 		if data, err = broughtFiles(r, input); err == nil {
 			_, err = s.Stores.Import(ctx, u, service, data)
@@ -379,12 +385,18 @@ func broughtFiles(r *http.Request, input string) ([]byte, error) {
 }
 
 func (s *server) storeSync(w http.ResponseWriter, r *http.Request) {
-	service := r.PathValue("service")
-	if s.Stores == nil || !s.Stores.CanConnect(service) {
+	service, u := r.PathValue("service"), userID(r)
+	if !s.canConnect(service) {
 		s.notFound(w, r)
 		return
 	}
-	if err := s.Stores.SyncNow(r.Context(), userID(r), service); err != nil {
+	var err error
+	if service == store.ServiceSteam {
+		err = s.syncSteam(r.Context(), u)
+	} else {
+		err = s.Stores.SyncNow(r.Context(), u, service)
+	}
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -392,19 +404,24 @@ func (s *server) storeSync(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) storeDisconnect(w http.ResponseWriter, r *http.Request) {
-	service := r.PathValue("service")
-	if s.Stores == nil || !s.Stores.CanConnect(service) && !s.Stores.CanImport(service) {
+	service, u := r.PathValue("service"), userID(r)
+	if !s.canConnect(service) && !s.canImport(service) {
 		s.notFound(w, r)
 		return
 	}
-	ended, err := s.Stores.Disconnect(r.Context(), userID(r), service)
+	ended, err := true, error(nil)
+	if service == store.ServiceSteam {
+		err = s.store.SetSteamID(r.Context(), u, "")
+	} else {
+		ended, err = s.Stores.Disconnect(r.Context(), u, service)
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	msg := "toast.store_disconnected"
 	switch {
-	case s.Stores.CanImport(service):
+	case s.canImport(service):
 		msg = "toast.removed"
 	case !ended:
 		msg = cmp.Or(storeForms[service].NotEnded, "toast.store_not_ended")
@@ -428,7 +445,7 @@ type signedOutStore struct{ URL, Text string }
 func (s *server) signedOutStores(p *i18n.Printer, accounts []store.StoreAccount) []signedOutStore {
 	var out []signedOutStore
 	for _, a := range accounts {
-		if !a.SignedOut || s.Stores == nil || !s.Stores.CanConnect(a.Service) {
+		if !a.SignedOut || !s.canConnect(a.Service) {
 			continue
 		}
 		out = append(out, signedOutStore{URL: storeURL(a.Service), Text: signedOutText(p, a.Service)})

@@ -91,6 +91,15 @@ func (f *sweepFixture) values(t testing.TB, d *sql.DB, r sweepRoute, login strin
 			t.Fatalf("ids: column %s is %T", c, v)
 		}
 	}
+	if strings.Contains(r.form, "{plan}") {
+		rows.Close()
+		row := func(c string) int64 { return vals[slices.Index(cols, c)].(int64) }
+		m, err := (&store.Store{DB: d}).MergeEntriesPreview(t.Context(), f.users[login], row("id"), row("from"), nil)
+		if err != nil {
+			t.Fatalf("plan: %v", err)
+		}
+		out["plan"] = m.Plan()
+	}
 	return out
 }
 
@@ -217,6 +226,9 @@ func TestRouteSweep(t *testing.T) {
 				if m, ok := r.missing[col]; ok {
 					missing = m
 				} else if rawCols[col] {
+					continue
+				}
+				if slices.Contains(strings.Fields(r.common), col) {
 					continue
 				}
 				if own[col] == theirs[col] {

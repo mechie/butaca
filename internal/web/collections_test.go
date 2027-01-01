@@ -137,6 +137,13 @@ func TestInboxSeries(t *testing.T) {
 	c.post(next, form("then", "backlog"))
 	contains(t, "after backlogging", c.get("/inbox"), "Wide Orbit")
 	contains(t, "backlog", c.get("/backlog"), "Between Stations")
+	// Finished adds it before its sheet is saved, so that's said if the
+	// sheet is closed instead.
+	next = regexp.MustCompile(`action="(/inbox/series/` + idRE + `/track)"`).FindStringSubmatch(c.get("/inbox"))[1]
+	w := c.req(http.MethodPost, next, form("then", "done"))
+	if v := toastValues(t, w); v.Get("m") != "toast.added" || v.Get("t") != "Wide Orbit" || !strings.HasSuffix(w.Header().Get("Location"), "/finish?back=%2Finbox") {
+		t.Errorf("finished: on to %q, toast %v", w.Header().Get("Location"), v)
+	}
 
 	c.post("/inbox/series/"+c.id(orbit.CollectionID)+"/skip", form())
 	c.post("/inbox/series/"+c.id(salt.CollectionID)+"/unfollow", form())
@@ -217,5 +224,98 @@ func TestQuietTapsSay(t *testing.T) {
 	out := regexp.MustCompile(`action="(` + coll + `/works/` + idRE + `/remove)"`).FindStringSubmatch(c.get(coll + "?edit=1"))[1]
 	if v := toastValues(t, c.req(http.MethodPost, out, nil)); v.Get("m") != "toast.removed" || v.Get("t") != "Paper Moons" {
 		t.Errorf("collection removal toast %v", v)
+	}
+}
+
+// The sheet that fills a collection: it lists the library as a search
+// finds it, keeps what's ticked whatever it shows, marks what's in
+// already, and adds what's ticked.
+func TestFillCollection(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	entry := map[string]string{}
+	for title, typ := range map[string]string{"Paper Moons": "movie", "Glass Harbor": "book", "Night Ferry": "movie", "Harbor Lights": "book"} {
+		entry[title] = strings.TrimPrefix(c.post("/add", form("type", typ, "title", title, "then", "none")), "/entries/")
+	}
+	coll := c.post("/collections", form("name", "Rainy day", "kind", "custom"))
+	contains(t, "empty collection", c.get(coll), "Nothing in it yet.", `href="`+coll+`/add" data-sheet`)
+	c.post("/entries/"+entry["Night Ferry"]+"/collections", form("name", "Rainy day"))
+	lacks(t, "edited", c.get(coll+"?edit=1"), coll+"/add")
+
+	tick := func(title string) string { return `name="entry" value="` + entry[title] + `"` }
+	all := c.get(coll + "/add")
+	contains(t, "sheet", all, "Add to Rainy day", tick("Paper Moons"), tick("Glass Harbor"), "Already in it", ">Add titles</button>")
+	lacks(t, "sheet", all, tick("Night Ferry"), " checked", "Ticked too", "Show more")
+	// What's ticked stays: in its row, or above when the search hides it.
+	// What's in already, or isn't an entry, can't be.
+	found := c.get(coll + "/add?q=harbor&entry=" + entry["Harbor Lights"] + "&entry=" + entry["Paper Moons"] + "&entry=" + entry["Paper Moons"] +
+		"&entry=" + entry["Night Ferry"] + "&entry=x&entry=" + c.id(999))
+	contains(t, "searched", found, tick("Glass Harbor")+` autocomplete`, tick("Harbor Lights")+` checked`, "Ticked too",
+		tick("Paper Moons")+` checked autocomplete="off"><span>Paper Moons</span>`, ">Add 2 titles</button>")
+	lacks(t, "searched", found, "Night Ferry")
+	contains(t, "one ticked", c.get(coll+"/add?entry="+entry["Paper Moons"]), ">Add 1 title</button>")
+	contains(t, "nothing found", c.get(coll+"/add?q=zzz"), "Nothing matches.")
+	few := c.get(coll + "/add?n=2")
+	contains(t, "two rows", few, `name="n" value="52"`, `data-grow="2"`)
+	if n := strings.Count(few, `<li class="row"`); n != 2 {
+		t.Errorf("%d rows, want 2", n)
+	}
+
+	w := c.req(http.MethodPost, coll+"/works", url.Values{"entry": {entry["Paper Moons"], entry["Night Ferry"], entry["Glass Harbor"]}})
+	if v := toastValues(t, w); w.Header().Get("Location") != coll || v.Get("m") != "toast.collected" || v.Get("t") != "Rainy day" || v.Get("s") != "2 titles" {
+		t.Errorf("filled: to %s, toast %v", w.Header().Get("Location"), v)
+	}
+	contains(t, "filled", c.get(coll), "0 of 3 done", "Paper Moons", "Glass Harbor")
+	if m := toastOf(t, c.req(http.MethodPost, coll+"/works", form("entry", entry["Paper Moons"]))); m != "toast.collected_already" {
+		t.Errorf("filled again: toast %q", m)
+	}
+
+	none := c.req(http.MethodPost, coll+"/works", form("q", "harbor"))
+	if none.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("none ticked: %d", none.Code)
+	}
+	contains(t, "none ticked", none.Body.String(), "Tick at least one title.", `name="q" value="harbor"`, "Harbor Lights")
+	for _, bad := range []string{"x", c.id(999)} {
+		if w := c.req(http.MethodPost, coll+"/works", form("entry", bad)); w.Code != http.StatusNotFound {
+			t.Errorf("entry %q: %d", bad, w.Code)
+		}
+	}
+	for _, path := range []string{"/collections/x", "/collections/" + c.id(999)} {
+		if w := c.req(http.MethodGet, path+"/add", nil); w.Code != http.StatusNotFound {
+			t.Errorf("%s/add: %d", path, w.Code)
+		}
+		if w := c.req(http.MethodPost, path+"/works", form("entry", entry["Paper Moons"])); w.Code != http.StatusNotFound {
+			t.Errorf("%s/works: %d", path, w.Code)
+		}
+	}
+}
+
+// With an empty library there's nothing to tick, and a shared
+// collection isn't the user's to fill.
+func TestFillCollectionRefused(t *testing.T) {
+	t.Parallel()
+	d := dbtest.Migrated(t)
+	c := newApp(t, d)
+	coll := c.post("/collections", form("name", "Rainy day", "kind", "custom"))
+	contains(t, "empty library", c.get(coll+"/add"), "Your library is empty.")
+
+	st := &store.Store{DB: d}
+	u, err := (&store.Shared{DB: d}).EnsureUser(t.Context(), alex, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddFromCatalog(t.Context(), u.ID, store.CatalogWork{Type: "book", Title: "The Long Orbit", Source: "hardcover",
+		ExternalIDs: map[string]any{"hardcover": 501, "hardcover_series": 77}}, false); err != nil {
+		t.Fatal(err)
+	}
+	orbit, err := (&store.Shared{DB: d}).ApplySeries(t.Context(), "hardcover", "77", &provider.Series{Name: "Orbit Cycle",
+		Members: []provider.SeriesMember{{Number: "1", Candidate: provider.Candidate{Source: "hardcover", ID: "501", Type: "book", Title: "The Long Orbit"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared := "/collections/" + c.id(orbit.CollectionID)
+	lacks(t, "shared", c.get(shared), shared+"/add")
+	if w := c.req(http.MethodGet, shared+"/add", nil); w.Code != http.StatusNotFound {
+		t.Errorf("filling a shared collection: %d", w.Code)
 	}
 }

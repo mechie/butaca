@@ -43,6 +43,25 @@ type collectionData struct {
 	Editing    bool
 }
 
+// collectionAddData is the sheet that fills one of the user's own
+// collections from their library: the entries Query finds, Grow of them,
+// and the Others ticked, which it doesn't show. Picked counts the ticked,
+// and More is how many rows Show more asks for (0: they all show).
+type collectionAddData struct {
+	Collection   store.Collection
+	Query        string
+	Rows         []pickRow
+	Others       []store.EntryTitle
+	Picked, More int
+	Grow         growth
+}
+
+// pickRow is an entry to tick, or one In the collection already.
+type pickRow struct {
+	store.Row
+	Picked, In bool
+}
+
 func (s *server) collections(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	query := strings.TrimSpace(q.Get("q"))
@@ -72,7 +91,8 @@ func (s *server) collections(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) collectionNew(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, http.StatusOK, "collection_new", "more", "", collectionNewData{Kinds: store.CollectionKinds})
+	s.renderPage(w, r, http.StatusOK, "collection_new", &page{Nav: "more",
+		Form: url.Values{"kind": {"custom"}}, Data: collectionNewData{Kinds: store.CollectionKinds}})
 }
 
 func (s *server) collectionAdd(w http.ResponseWriter, r *http.Request) {
@@ -153,8 +173,8 @@ func (s *server) absentResults(r *http.Request, c store.Collection, items []stor
 }
 
 // collectionTrack adds a work of a shared collection to the library.
-// Starting or finishing it goes on to the log sheet, which comes back
-// here; the backlog and just adding it stay here.
+// Starting or finishing it goes on to its sheet, which comes back here;
+// the backlog and just adding it stay here.
 func (s *server) collectionTrack(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.pathID(r, "id")
 	work, okWork := s.pathID(r, "work")
@@ -237,6 +257,119 @@ func (s *server) collectionDelete(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// collectionPick shows the sheet that fills a collection.
+func (s *server) collectionPick(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	data, err := s.collectionAddPage(r, id, r.URL.Query())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "collection_add", "more", "collections.add_titles", data)
+}
+
+// collectionAddPage is the sheet as the form says: its search q, how many
+// rows, and the entries ticked, which a search keeps.
+func (s *server) collectionAddPage(r *http.Request, id int64, form url.Values) (collectionAddData, error) {
+	ctx, u := r.Context(), userID(r)
+	c, items, err := s.store.Collection(ctx, u, id)
+	if err != nil {
+		return collectionAddData{}, err
+	}
+	if c.Shared {
+		return collectionAddData{}, store.ErrNotFound
+	}
+	data := collectionAddData{Collection: c, Query: strings.TrimSpace(form.Get("q"))}
+	in := map[int64]bool{}
+	for _, it := range items {
+		in[it.EntryID] = true
+	}
+	var picked []int64
+	for _, v := range form["entry"] {
+		if e, ok := s.IDs.Decode(v); ok && !in[e] && !slices.Contains(picked, e) {
+			picked = append(picked, e)
+		}
+	}
+	// In the library's own order.
+	g := s.growing(form)
+	f := store.Filter{Query: data.Query, Sort: "score", Desc: true, Window: g.window()}
+	rows, err := s.store.Library(ctx, u, f)
+	if err != nil {
+		return collectionAddData{}, err
+	}
+	counts, err := s.store.LibraryCounts(ctx, u, f)
+	if err != nil {
+		return collectionAddData{}, err
+	}
+	total := 0
+	for _, n := range counts {
+		total += n
+	}
+	data.Grow = s.grown(g, total, "", nil)
+	if data.Grow.More != "" {
+		data.More = g.Shown + s.batch()
+	}
+	if data.Others, err = s.store.EntryTitles(ctx, u, picked); err != nil {
+		return collectionAddData{}, err
+	}
+	data.Picked = len(data.Others)
+	for _, row := range rows {
+		p := pickRow{Row: row, In: in[row.EntryID], Picked: slices.Contains(picked, row.EntryID)}
+		data.Rows = append(data.Rows, p)
+		data.Others = slices.DeleteFunc(data.Others, func(e store.EntryTitle) bool { return e.EntryID == row.EntryID })
+	}
+	return data, nil
+}
+
+// collectionFill adds the entries ticked to a collection.
+func (s *server) collectionFill(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	var entries []int64
+	for _, v := range r.PostForm["entry"] {
+		e, ok := s.IDs.Decode(v)
+		if !ok {
+			s.notFound(w, r)
+			return
+		}
+		entries = append(entries, e)
+	}
+	if len(entries) == 0 {
+		data, err := s.collectionAddPage(r, id, r.PostForm)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		s.formError(w, r, &store.ValidationError{Field: "entry", Msg: "error.pick_titles"}, "collection_add",
+			&page{Nav: "more", Title: "collections.add_titles", Data: data})
+		return
+	}
+	n, err := s.store.CollectEntries(ctx, u, id, entries)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	c, _, err := s.store.Collection(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	t := toast{Msg: "toast.collected_already", Title: c.Name}
+	if n > 0 {
+		t.Msg, t.Summary = "toast.collected", reqCtx(ctx).printer.N("library.count", n)
+	}
+	s.setToast(w, t)
+	seeOther(w, r, s.collectionURL(id))
+}
+
 func (s *server) collectionMove(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.pathID(r, "id")
 	work, ok2 := s.pathID(r, "work")
@@ -244,7 +377,19 @@ func (s *server) collectionMove(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	if err := s.store.MoveInCollection(r.Context(), userID(r), id, work, r.PostFormValue("dir") == "up"); err != nil {
+	var err error
+	if b := r.PostFormValue("before"); b != "" {
+		// A drag and drop (reorder.js): above that work.
+		before, ok := s.IDs.Decode(b)
+		if !ok {
+			s.notFound(w, r)
+			return
+		}
+		err = s.store.PlaceInCollection(r.Context(), userID(r), id, work, before)
+	} else {
+		err = s.store.MoveInCollection(r.Context(), userID(r), id, work, r.PostFormValue("move"))
+	}
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}

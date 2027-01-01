@@ -3,8 +3,11 @@ a meta line with type, status, year and length (last, so a narrow
 screen cuts them first); its score, if any, trails. */}}
 {{define "row_head"}}
 {{template "row_lead" .}}
-{{if .Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{num .Score}}</span>{{else if .NoScore}}{{template "no_score"}}{{end}}
+{{template "row_score" .}}
 {{end}}
+
+{{/* A row's score. Takes a store.Row. */}}
+{{define "row_score"}}{{if .Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{num .Score}}</span>{{else if .NoScore}}{{template "no_score"}}{{end}}{{end}}
 
 {{/* A row's title, linked to its entry, with the medal of a game taken
 to 100% after it. Takes a store.Row, or a dict: EntryID, Title,
@@ -37,7 +40,12 @@ Until names changes. dict: Text, Until */}}
 {{template "thumb" dict "Cover" .CoverPath "Type" .Type "Title" .Title}}
 <span class="row-main">
 {{template "row_title" .}}
-<span class="meta" data-hook="meta">
+{{template "row_meta" .}}
+</span>
+{{end}}
+
+{{/* A row's second line: type, status, year and length. Takes a store.Row. */}}
+{{define "row_meta"}}<span class="meta" data-hook="meta">
   {{with .SeriesNumber}}{{t "collections.number" .}}{{else}}{{typ .Type}}{{end}}
   {{with .Status}} · <span class="status status-{{.}}">{{status .}}</span>{{end}}
   {{if .Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}
@@ -46,9 +54,7 @@ Until names changes. dict: Text, Until */}}
   {{with .ReleaseYear}} · {{.}}{{end}}
   {{with episodes .Length}} · {{.}}{{end}}
   {{with runtime .Length.Minutes}} · {{.}}{{end}}
-</span>
-</span>
-{{end}}
+</span>{{end}}
 
 {{/* A 2:3 cover for a tile: the thumbnail where it's small, the cover
 where it's wider (desktop), or a blank ticket with the type's glyph
@@ -139,29 +145,35 @@ back to its list over its name. dict: URL, Label, Name. */}}
    title. Takes the page, whose Data has the Entry. */}}
 {{define "entry_heading"}}{{template "named_heading" dict "URL" (printf "/entries/%s" (pid .Data.Entry.ID)) "Label" .Data.Entry.Work.Shown "Name" .Title}}{{end}}
 
-{{/* A board game play's fields, on the play sheet and on its page. A
-   form sent back shows what was sent; a new one starts on today, with
-   whoever played last. Takes the page, whose Data has Outcomes and
-   Players. */}}
+{{/* A board game play's fields, on the play sheet, on its page and on the
+   play's edit form. A form sent back shows what was sent, an edit form the
+   play; a new one starts on today, with whoever played last. An edit form
+   says who it showed ticked (there), for playRows. Takes the page, whose
+   Data has Outcomes and Players. */}}
 {{define "play_fields"}}{{$f := .Form}}{{$field := .Field}}
+      {{/* A day is a calendar's to pick; a play known by its month or year
+         keeps the fields that can say so. */}}
+      {{if $f.Has "date_y"}}{{template "date_input" dict "Name" "date" "Label" "plays.date" "Form" $f "Page" .}}{{else}}
       <div class="extras">
         <label class="field-chip{{if eq $field "date"}} invalid{{end}}">{{icon "calendar"}}<span class="sr">{{t "plays.date"}}</span>
           <input type="date" name="date" value="{{if $f}}{{$f.Get "date"}}{{else}}{{.Today}}{{end}}"></label>
-      </div>
+      </div>{{end}}
       <fieldset class="chips{{if eq $field "outcome"}} invalid{{end}}">
         <legend>{{t "plays.how"}}</legend>
         {{range $i, $o := .Data.Outcomes}}<label class="chip"><input type="radio" name="outcome" value="{{$o}}" required{{if $f}}{{if eq $o ($f.Get "outcome")}} checked{{end}}{{else if eq $i 0}} checked{{end}}><span>{{t (printf "outcome.%s" $o)}}</span></label>{{end}}
       </fieldset>
       <fieldset class="players">
         <legend>{{t "plays.players"}}</legend>
-        <div class="player">
+        <div class="player" data-player>
           <label class="who"><input type="checkbox" name="played" value="1"{{if or (not $f) (eq ($f.Get "played") "1")}} checked{{end}}>{{template "avatar" dict "Name" (t "plays.me") "Class" "av-self"}}<span class="name">{{t "plays.me"}}</span>{{icon "check"}}</label>
+          {{if and ($f.Has "was") (eq ($f.Get "played") "1")}}<input type="hidden" name="there" value="me">{{end}}
           <label class="won"><input type="checkbox" name="won" value="1"{{if eq ($f.Get "won") "1"}} checked{{end}}><span>{{icon "trophy"}}{{t "plays.winner"}}</span></label>
         </div>
         {{range .Data.Players}}
-        <div class="player">
-          <label class="who"><input type="checkbox" name="player" value="{{.Name}}"{{if $f}}{{if inList .Name (index $f "player")}} checked{{end}}{{else if .Last}} checked{{end}}>{{template "avatar" dict "ID" .ID "Name" .Name}}<span class="name">{{.Name}}</span>{{icon "check"}}</label>
-          <label class="won"><input type="checkbox" name="winner" value="{{.Name}}"{{if inList .Name (index $f "winner")}} checked{{end}}><span>{{icon "trophy"}}{{t "plays.winner"}}<span class="sr"> · {{.Name}}</span></span></label>
+        <div class="player" data-player>
+          <label class="who"><input type="checkbox" name="player" value="{{.Value}}"{{if $f}}{{if inList .Value (index $f "player")}} checked{{end}}{{else if .Last}} checked{{end}}>{{template "avatar" dict "ID" .ID "Name" .Name}}<span class="name">{{.Name}}</span>{{icon "check"}}</label>
+          {{if and ($f.Has "was") (inList .Value (index $f "player"))}}<input type="hidden" name="there" value="{{.Value}}">{{end}}
+          <label class="won"><input type="checkbox" name="winner" value="{{.Value}}"{{if inList .Value (index $f "winner")}} checked{{end}}><span>{{icon "trophy"}}{{t "plays.winner"}}<span class="sr"> · {{.Name}}</span></span></label>
         </div>
         {{end}}
         <div class="player new">
@@ -170,11 +182,13 @@ back to its list over its name. dict: URL, Label, Name. */}}
           <label class="won"><input type="checkbox" name="others_won" value="1"{{if eq ($f.Get "others_won") "1"}} checked{{end}}><span>{{icon "trophy"}}{{t "plays.winner"}}<span class="sr"> · {{t "plays.someone_else"}}</span></span></label>
         </div>
       </fieldset>
-      <div class="pair">
-        <label{{if eq $field "my_score"}} class="invalid"{{end}}><span>{{t "plays.my_score"}} <span class="muted">{{t "form.optional"}}</span></span>
+      {{/* A note being edited may have lines. */}}
+      <div class="{{if $f.Has "was"}}play-notes{{else}}pair{{end}}">
+        <label{{if eq $field "my_score"}} class="invalid"{{end}}><span>{{t "plays.my_score"}}{{if not ($f.Has "was")}} <span class="muted">{{t "form.optional"}}</span>{{end}}</span>
           <input name="my_score" value="{{$f.Get "my_score"}}" inputmode="numeric" pattern="-?[0-9]+" title="{{t "error.my_score"}}" autocomplete="off"></label>
-        <label><span>{{t "form.notes"}} <span class="muted">{{t "form.optional"}}</span></span>
-          <input name="notes" value="{{$f.Get "notes"}}" maxlength="{{maxNotes}}" autocomplete="off"></label>
+        <label><span>{{t "form.notes"}}{{if not ($f.Has "was")}} <span class="muted">{{t "form.optional"}}</span>{{end}}</span>
+          {{if $f.Has "was"}}<textarea name="notes" maxlength="{{maxNotes}}" rows="3">{{$f.Get "notes"}}</textarea>
+          {{- else}}<input name="notes" value="{{$f.Get "notes"}}" maxlength="{{maxNotes}}" autocomplete="off">{{end}}</label>
       </div>
 {{end}}
 
@@ -197,6 +211,9 @@ one sent again saves once (once.go). HTML checkers object to a hidden
 field's autocomplete, but without it Firefox fills a reloaded page's with
 the last one's, here and in "was": a key used already, and a new save lost. */}}
 {{define "once"}}<input type="hidden" name="once" value="{{newKey}}" autocomplete="off">{{end}}
+
+{{/* The time before the one being logged. */}}
+{{define "previous_pass"}}<p class="muted previous-pass" data-hook="previous-pass">{{if .Date}}{{t (printf "pass.previous.%s" .Type) (date .Date)}}{{else}}{{t (printf "pass.previous_undated.%s" .Type)}}{{end}}</p>{{end}}
 
 {{define "date_fields"}}
   <label><span class="sr">{{t "date.year"}}</span>
@@ -423,8 +440,10 @@ is the way without JavaScript. dict or page data: Pending, Again. */}}
 {{/* A search result's provider, linked to its page there when it has one. */}}
 {{define "result_source"}}{{$name := t (printf "provider.%s" .Source)}}{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noreferrer" aria-label="{{t "entry.on_source" $name}}">{{$name}}</a>{{else}}{{$name}}{{end}}{{end}}
 {{/* What a search result says about itself (an anime's format and
-   episodes, an author…), each part followed by a separator. */}}
-{{define "hint"}}{{with .Format}}{{animeFormat .}} · {{end}}{{with .Episodes}}{{tn "anime.episodes" .}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{end}}
+   episodes, an author…), and the same followed by a separator. */}}
+{{define "about_result"}}{{with .Format}}{{animeFormat .}}{{end}}{{if and .Format (or .Episodes .Hint)}} · {{end}}
+  {{- with .Episodes}}{{tn "anime.episodes" .}}{{end}}{{if and .Episodes .Hint}} · {{end}}{{.Hint}}{{end}}
+{{define "hint"}}{{if or .Format .Episodes .Hint}}{{template "about_result" .}} · {{end}}{{end}}
 {{/* A search result's preview at the top of its sheet: picture, title,
    what else is known and its overview. */}}
 {{define "result_head"}}<div class="sheet-head">
@@ -454,7 +473,7 @@ is the way without JavaScript. dict or page data: Pending, Again. */}}
       {{range $k, $v := $.Fields}}<input type="hidden" name="{{$k}}" value="{{$v}}">
       {{end}}<button class="primary" name="then" value="start">{{t "add.then_start"}}</button>
       <div class="pair">
-        <button name="then" value="done">{{t "add.then_done"}}</button>
+        <button name="then" value="done" data-sheet>{{t "add.then_done"}}</button>
         <button name="then" value="backlog">{{t "add.then_backlog"}}</button>
       </div>
       <button class="link" name="then" value="none">{{t "add.then_none"}}</button>
@@ -715,8 +734,9 @@ URL, Value, Meta, and bar's N, Max, Track, Class */}}
 <div class="actions">
   {{if eq $kind "none"}}
   <form method="post" action="/inbox/steam/{{$o.AppID}}/track">
+    {{with .Show}}<input type="hidden" name="show" value="{{.}}">{{end}}
     <button class="small primary" name="then" value="start">{{t "steam.track_start"}}</button>
-    <button class="small" name="then" value="done">{{t "steam.track_done"}}</button>
+    <button class="small" name="then" value="done" data-sheet>{{t "steam.track_done"}}</button>
   </form>
   {{else if eq $kind "choose"}}
   <a class="button small primary" href="/entries/{{pid $o.EntryID}}/play{{with .Show}}?show={{.}}{{end}}">{{t "play.choose"}}</a>
@@ -743,3 +763,7 @@ URL, Value, Meta, and bar's N, Max, Track, Class */}}
   </details>
 </div>
 {{end}}
+
+{{/* Where an entry's work comes from, for two that look alike: entered
+by hand, or its provider, with its year. */}}
+{{define "health_origin"}}{{with .Source}}{{t (print "provider." .)}}{{else}}{{t "health.own"}}{{end}}{{with .Work.ReleaseDate.Year}}, {{.}}{{end}}{{end}}

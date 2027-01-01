@@ -11,7 +11,7 @@ func TestStillPlaying(t *testing.T) {
 	t.Parallel()
 	var d *sql.DB
 	c, _, r, _ := newSteamClient(t, true, func(c *Config) { d = c.DB })
-	c.post("/settings/steam", form("steam_id", "76561190000000001"))
+	c.post("/settings/stores/steam", form("input", "76561190000000001"))
 	runJobs(t, r)
 	page, _, _ := strings.Cut(c.post("/inbox/steam/20/track", form("then", "start")), "/start")
 	c.post(page+"/start", form("service", "steam", "platform", "PC"))
@@ -23,7 +23,10 @@ func TestStillPlaying(t *testing.T) {
 	}
 
 	body := c.get(page)
-	contains(t, "unplayed for months", body, note, "Not played since 3 Aug 2026", `value="paused">Pause`, `value="dropped">Give up`, ">Still playing<")
+	contains(t, "unplayed for months", body, note, "Not played since 3 Aug 2026", `value="paused">Pause`, ">Still playing<")
+	if n := len(regexp.MustCompile(`/finish\?status=dropped&amp;back=[^"]+" data-sheet>Give up</a>`).FindAllString(body, -1)); n != 2 {
+		t.Errorf("%d Give ups on the dated sheet, want the menu's and this one", n)
+	}
 	c.checkCatalan(page)
 	stats := c.get("/stats/all")
 	contains(t, "stats", stats, `id="stalled"`, "last played 3 Aug 2026", `value="paused">Pause`)

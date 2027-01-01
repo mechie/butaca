@@ -1,12 +1,12 @@
 {{define "heading"}}{{template "named_heading" dict "URL" "/settings#stores" "Label" (t "settings.title") "Name" .Data.Name}}{{end}}
 
 {{define "content"}}{{$d := .Data}}
-{{if $d.Steam}}{{template "steam_account" .}}{{else}}
-<div id="store-status">
+{{with $d.Off}}<div class="card group"><p class="muted">{{.}}</p></div>{{else}}
+<div id="store-connect">
 {{if and $d.SignedOut (not .Error)}}<p class="error" role="alert">{{$d.SignedOut}}</p>{{end}}
 {{if and $d.Form (not $d.Again)}}{{template "store_form" .}}{{end}}
-{{if ne $d.Status.State "none"}}{{template "store_account" .}}{{end}}
 </div>
+{{if ne $d.Status.State "none"}}{{template "store_account" .}}{{end}}
 {{if $d.Again}}
 <section class="settings">
   <h2 class="label">{{t "stores.import_again"}}</h2>
@@ -48,60 +48,30 @@
 </form>
 {{end}}{{end}}
 
-{{/* How an account, or what a file brought, is doing. */}}
-{{define "store_account"}}{{$d := .Data}}
+{{/* How an account, or what a file brought, is doing. The regions a sync
+   redraws are around the wishlist's box, never over it, and what a sync
+   finds comes below it, so it stays where it is. */}}
+{{define "store_account"}}{{$d := .Data}}{{$syncing := eq $d.Status.State "syncing"}}
 <div class="card group">
-  <div class="setting-row"{{if eq $d.Status.State "syncing"}} data-poll="store-status"{{end}}>
-    <span role="status"><span class="status {{$d.Line.Class}}">{{$d.Line.Text}}</span>{{with $d.Status.Name}}<span class="meta grant-meta">{{.}}</span>{{end}}</span>
-    {{if eq $d.Status.State "syncing"}}<a class="button small" href="/settings/stores/{{$d.Service}}" data-fallback>{{t "action.reload"}}</a>
-    {{else if and $d.Status.Account (ne $d.Status.State "signed_out")}}<form method="post" action="/settings/stores/{{$d.Service}}/sync"><button class="small">{{t "steam.sync_now"}}</button></form>{{end}}
+  <div id="store-status" class="part"{{if $syncing}} data-poll="store-connect store-status store-games"{{end}}>
+    <div class="setting-row">
+      <span role="status"><span class="status{{with $d.Line.Class}} {{.}}{{end}}">{{$d.Line.Text}}</span> {{if or $d.Status.Name $d.Synced}}<span class="meta grant-meta">{{$d.Status.Name}}{{if and $d.Status.Name $d.Synced}} · {{end}}{{$d.Synced}}</span>{{end}}</span>
+      {{if $syncing}}<a class="button small" href="/settings/stores/{{$d.Service}}" data-fallback>{{t "action.reload"}}</a>
+      {{else if and $d.Status.Account (ne $d.Status.State "signed_out")}}<form method="post" action="/settings/stores/{{$d.Service}}/sync"><button class="small">{{t "steam.sync_now"}}</button></form>{{end}}
+    </div>
   </div>
-  {{with $d.Synced}}<p class="muted">{{.}}</p>{{end}}
-  {{with $d.Privacy}}<a class="button small step" href="{{.}}" target="_blank" rel="noreferrer">{{t "stores.privacy" $d.Name}}</a>{{end}}
-  {{if or $d.Status.Tracked $d.Status.Untracked}}<div class="links-list">
-    {{with $d.Status.Tracked}}<a href="/library?type=game&amp;owned={{$d.Service}}">{{t "stores.tracked" .}}</a>{{end}}
-    {{with $d.Status.Untracked}}<a href="{{$d.Inbox}}">{{t "stores.untracked" .}}</a>{{end}}
-  </div>
-  {{else if $d.Counted}}<p class="muted">{{tn "steam.count" $d.Status.Games}}</p>{{end}}
-  {{if $d.Status.CanWish}}<form method="post" action="/settings/stores/{{$d.Service}}/wishlist" class="stack" data-autosave>
+  {{if $d.Status.CanWish}}<form method="post" action="/settings/stores/{{$d.Service}}/wishlist" class="stack" autocomplete="off" data-autosave="store-connect store-status store-games">
     <label class="check"><input type="checkbox" name="wishlist" value="1"{{if $d.Status.Wishlist}} checked{{end}}> {{t "wish.setting"}}</label>
     <button data-save>{{t "action.save"}}</button>
   </form>{{end}}
-  {{with $d.NoWishlist}}<p class="error">{{.}}</p>{{end}}
-</div>
-{{end}}
-
-{{/* The user's Steam ID, its sync and wishlist. */}}
-{{define "steam_account"}}
-<div class="card group">
-  {{with .Data.Steam}}
-  {{if .Enabled}}
-  <form method="post" action="/settings/steam" class="stack" data-autosave>
-    <label{{if eq $.Field "steam_id"}} class="invalid"{{end}}>{{t "steam.id_label"}}
-      <input name="steam_id" value="{{if eq $.Field "steam_id"}}{{$.Form.Get "steam_id"}}{{else}}{{.SteamID}}{{end}}" inputmode="numeric" autocomplete="off" aria-describedby="steam-hint"
-        pattern="\s*(7656[0-9]{13}|(https?://)?(www\.)?steamcommunity\.com/profiles/[0-9]{17}/?)\s*" title="{{t "steam.invalid_id"}}"></label>
-    <p class="hint" id="steam-hint"><span>{{t "steam.id_hint"}}</span><span>{{t "steam.id_hint_public"}}</span></p>
-    <button data-save>{{t "action.save"}}</button>
-  </form>
-  {{if .SteamID}}
-  <div class="setting-row">
-    <span><span class="status{{if not .Status.Problem}} status-done{{end}}">{{if .LastSync}}{{t "steam.last_sync" (date .LastSync)}}{{else}}{{t "steam.never_synced"}}{{end}}</span>{{if .Status.Pending}} · {{t "steam.sync_pending"}}{{end}}</span>
-    <form method="post" action="/settings/steam/sync"><button class="small">{{t "steam.sync_now"}}</button></form>
+  <div id="store-games" class="part">
+    {{- with $d.Problem}}<p class="error">{{.}}</p>{{end}}
+    {{- with $d.Privacy}}<a class="button small step" href="{{.}}" target="_blank" rel="noreferrer">{{t "stores.privacy" $d.Name}}</a>{{end}}
+    {{- if or $d.Status.Tracked $d.Status.Untracked}}<div class="links-list">
+      {{with $d.Status.Tracked}}<a href="/library?type=game&amp;owned={{$d.Service}}">{{t "stores.tracked" .}}</a>{{end}}
+      {{with $d.Status.Untracked}}<a href="{{$d.Inbox}}">{{t "stores.untracked" .}}</a>{{end}}
+    </div>
+    {{- else if $d.Counted}}<p class="muted">{{tn "steam.count" $d.Status.Games}}</p>{{end -}}
   </div>
-  {{with .Status.Problem}}<p class="error">{{t .}}</p>{{end}}
-  <form method="post" action="/settings/steam/wishlist" class="stack" data-autosave>
-    <label class="check"><input type="checkbox" name="wishlist" value="1"{{if .WantsWishlist}} checked{{end}} aria-describedby="wishlist-hint"> {{t "wish.setting"}}</label>
-    <p class="hint" id="wishlist-hint"><span>{{t "wish.setting_hint"}}</span></p>
-    <button data-save>{{t "action.save"}}</button>
-  </form>
-  {{if .NoWishlist}}<p class="error">{{t "wish.none"}}</p>{{end}}
-  {{end}}
-  {{else}}
-  <p class="muted">{{t "steam.disabled"}}</p>
-  {{end}}
-  {{if or .SteamID .Summary.Tracked (index .Summary.Counts "played") (index .Summary.Counts "unplayed") (index .Summary.Counts "ignored")}}
-  <a class="setting-link" href="/inbox?show=played">{{tn "steam.inbox_link" (index .Summary.Counts "played")}}</a>
-  {{end}}
-  {{end}}
 </div>
 {{end}}

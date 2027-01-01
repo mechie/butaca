@@ -2,7 +2,9 @@ package web
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"html"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -132,39 +134,150 @@ func runJobs(t *testing.T, r *jobs.Runner) {
 
 func TestSteamSettings(t *testing.T) {
 	t.Parallel()
-	c, _, r, owned := newSteamClient(t, true)
-	page := c.get("/settings/stores/steam")
-	contains(t, "settings", page, `action="/settings/steam"`, `name="steam_id"`)
-	lacks(t, "settings before an ID", page, `action="/settings/steam/sync"`)
+	const path, account, other = "/settings/stores/steam", "76561190000000001", "76561190000000002"
+	c, robin, r, owned := newSteamClient(t, true)
+	page := c.get(path)
+	contains(t, "not connected", page, `action="/settings/stores/steam"`, `name="input"`, "SteamID64 (17 digits) or profile link", ">Connect<", `href="https://steamcommunity.com/my/edit/settings"`)
+	lacks(t, "not connected", page, "/sync", "/wishlist", "/disconnect", "data-poll", `role="alert"`)
 
-	w := c.req(http.MethodPost, "/settings/steam", form("steam_id", "https://steamcommunity.com/id/someone"))
-	if w.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("bad ID: %d", w.Code)
+	for _, input := range []string{"https://steamcommunity.com/id/someone", ""} {
+		w := c.req(http.MethodPost, path, form("input", input))
+		if w.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("%q: %d", input, w.Code)
+		}
+		contains(t, "refused", w.Body.String(), `class="invalid"`, `value="`+input+`"`, "That isn&#39;t a SteamID64")
 	}
-	contains(t, "refused ID", w.Body.String(), `class="invalid"`, `value="https://steamcommunity.com/id/someone"`)
 
-	if to := c.post("/settings/steam", form("steam_id", "https://steamcommunity.com/profiles/76561190000000001/")); to != "/settings/stores/steam" {
+	if to := c.post(path, form("input", " https://steamcommunity.com/profiles/"+account+"/ ")); to != path {
 		t.Errorf("saved to %q", to)
 	}
-	page = c.get("/settings/stores/steam")
-	contains(t, "settings with an ID", page, `value="76561190000000001"`, `action="/settings/steam/sync"`)
+	page = c.get(path)
+	contains(t, "connected", page, account, "Syncing…", `data-poll="store-connect store-status store-games"`, path+"/disconnect", path+"/wishlist")
+	lacks(t, "a sync under way", page, path+"/sync", "Not synced yet", `name="input"`)
 	runJobs(t, r)
 	if owned.calls != 1 {
-		t.Errorf("%d syncs after saving the ID", owned.calls)
+		t.Errorf("%d syncs after connecting", owned.calls)
 	}
-	page = c.get("/settings/stores/steam")
-	contains(t, "settings after a sync", page, `href="/inbox?show=played"`, "2 played games to sort")
+	page = c.get(path)
+	contains(t, "synced", page, "status-done", "Synced 24 Oct 2026", `href="/inbox?show=unplayed&amp;store=steam">3 not in your library`, path+"/sync")
+	lacks(t, "synced", page, "data-poll", "Syncing…", ">3 in your", `name="input"`)
 
-	if to := c.post("/settings/steam/sync", form("back", "/inbox")); to != "/inbox" {
+	if to := c.post(path+"/sync", nil); to != path {
 		t.Errorf("Sync now went to %q", to)
 	}
 	runJobs(t, r)
 	if owned.calls != 2 {
 		t.Errorf("%d syncs after Sync now", owned.calls)
 	}
-	// Clearing the ID stops the sync.
-	c.post("/settings/steam", form("steam_id", ""))
-	lacks(t, "settings after clearing", c.get("/settings/stores/steam"), `action="/settings/steam/sync"`)
+
+	// Disconnected, it stops, and what was sorted waits for the account:
+	// a game added, one ignored, and the wishlist's setting.
+	c.post("/inbox/steam/10/track", form("then", "backlog"))
+	c.post("/inbox/steam/20/ignore", form("ignore", "1"))
+	c.post(path+"/wishlist", form("wishlist", "1"))
+	runJobs(t, r)
+	for _, id := range []string{account, other} { // the same one again, and another
+		w := c.req(http.MethodPost, path+"/disconnect", nil)
+		if to := w.Header().Get("Location"); to != "/settings#stores" {
+			t.Errorf("disconnected, to %q", to)
+		}
+		contains(t, "toast", withToast(c, w, "/settings"), "Disconnected Steam")
+		contains(t, "disconnected", c.storeRow("steam"), ">Connect<")
+		page = c.get(path)
+		contains(t, "disconnected", page, `name="input"`)
+		lacks(t, "disconnected", page, account, "/disconnect", "/sync", "/wishlist", "in your library")
+		calls := owned.calls
+		c.post(path+"/sync", nil)
+		runJobs(t, r)
+		if owned.calls != calls {
+			t.Error("synced while disconnected")
+		}
+		lacks(t, "the inbox without it", c.get("/inbox?show=ignored"), "Moss Circuit")
+
+		c.post(path, form("input", id))
+		runJobs(t, r)
+		contains(t, id, c.get(path), id, "1 in your library", "1 not in your library", `value="1" checked`)
+		contains(t, id, c.get("/inbox?show=ignored"), "Moss Circuit")
+		lacks(t, id, c.get("/inbox?show=played"), "Moss Circuit", "Lantern Drift")
+	}
+	lacks(t, "another user", robin.get(path), account, other, "/disconnect")
+	c.checkCatalan(path)
+	robin.checkCatalan(path)
+}
+
+// Beside other stores, each page is its own store's.
+func TestSteamBesideOthers(t *testing.T) {
+	t.Parallel()
+	c, _, _, _ := newStoresClient(t, func(c *Config) {
+		c.Steam = &steamsync.Syncer{Store: &store.Store{DB: c.DB}, Shared: &store.Shared{DB: c.DB}, Queue: &jobs.Queue{DB: c.DB}, Steam: &fakeOwned{}, Log: c.Log, Now: c.Now}
+	})
+	contains(t, "Steam's", c.get("/settings/stores/steam"), "SteamID64 (17 digits) or profile link")
+	contains(t, "GOG's", c.get("/settings/stores/gog"), "Username or profile link", `action="/settings/stores/gog"`)
+	contains(t, "Steam's row", c.storeRow("steam"), ">Connect<")
+	if w := c.req(http.MethodGet, "/settings/stores/nowhere", nil); w.Code != http.StatusNotFound {
+		t.Errorf("a store there isn't: %d", w.Code)
+	}
+}
+
+// Another account's page has nothing of the one before it.
+func TestSteamAnotherAccount(t *testing.T) {
+	t.Parallel()
+	const path, other = "/settings/stores/steam", "76561190000000002"
+	for _, tc := range []struct {
+		name string
+		set  func(*fakeOwned)
+		says []string
+	}{
+		{"private", func(f *fakeOwned) { f.err = steam.ErrPrivate }, []string{"Private profile"}},
+		{"unreachable", func(f *fakeOwned) { f.err = errors.New("down") }, []string{"Last sync failed"}},
+		{"with no games", func(f *fakeOwned) { f.none = true }, []string{"Synced ", "0 games"}},
+	} {
+		c, _, r, owned := newSteamClient(t, true)
+		c.post(path, form("input", "76561190000000001"))
+		runJobs(t, r)
+		c.post("/inbox/steam/10/track", form("then", "backlog"))
+		contains(t, "the first", c.get(path), "1 in your library", "2 not in your library")
+		contains(t, "the first's", c.get("/library?type=game&owned=steam"), "Lantern Drift")
+		contains(t, "the first's", c.get("/inbox?show=played"), "Moss Circuit")
+		none := func(what string) {
+			t.Helper()
+			lacks(t, what, c.get("/library?type=game&owned=steam"), "Lantern Drift")
+			for _, show := range []string{"played", "unplayed"} {
+				lacks(t, what, c.get("/inbox?show="+show), "Moss Circuit")
+			}
+		}
+		c.post(path+"/disconnect", nil)
+		none("disconnected")
+		c.post(path, form("input", other))
+		none("syncing")
+		page := c.get(path)
+		contains(t, "syncing", page, other, "Syncing…")
+		lacks(t, "syncing", page, "in your library", " games", "Synced")
+		tc.set(owned)
+		runJobs(t, r)
+		none(tc.name)
+		page = c.get(path)
+		contains(t, tc.name, page, append(tc.says, other)...)
+		lacks(t, tc.name, page, "in your library")
+		if tc.name != "with no games" {
+			lacks(t, tc.name, page, "Synced", " games")
+		}
+	}
+}
+
+// An account that came with a library brought from elsewhere, before its
+// first sync here.
+func TestSteamNotSyncedYet(t *testing.T) {
+	t.Parallel()
+	var d *sql.DB
+	c, _, _, _ := newSteamClient(t, true, func(c *Config) { d = c.DB })
+	c.get("/settings") // makes the user
+	if _, err := d.ExecContext(t.Context(), `UPDATE users SET steam_id = '76561190000000001'`); err != nil {
+		t.Fatal(err)
+	}
+	page := c.get("/settings/stores/steam")
+	contains(t, "page", page, `<span class="status">Not synced yet</span>`, "76561190000000001", "/sync")
+	lacks(t, "page", page, "status-done", "0 games")
 }
 
 // Steam's row among the stores in Settings.
@@ -172,14 +285,14 @@ func TestSteamRow(t *testing.T) {
 	t.Parallel()
 	c, _, r, owned := newSteamClient(t, true)
 	contains(t, "not connected", c.storeRow("steam"), ">Connect<")
-	c.post("/settings/steam", form("steam_id", "76561190000000001"))
+	c.post("/settings/stores/steam", form("input", "76561190000000001"))
 	row := c.storeRow("steam")
-	contains(t, "syncing", row, "status-backlog", "Syncing…")
+	contains(t, "syncing", row, "status-backlog", "Syncing…", `data-poll="store-list"`)
 	lacks(t, "syncing", row, ">Connect<", " games")
 	runJobs(t, r)
 	row = c.storeRow("steam")
 	contains(t, "synced", row, "status-done", "3 games")
-	lacks(t, "synced", row, ">Connect<")
+	lacks(t, "synced", row, ">Connect<", "data-poll")
 	for _, tc := range []struct {
 		name        string
 		err         error
@@ -190,11 +303,16 @@ func TestSteamRow(t *testing.T) {
 		{"a bad key", &provider.StatusError{Status: http.StatusForbidden}, "status-paused", "Last sync failed"},
 	} {
 		owned.err = tc.err
-		c.post("/settings/steam/sync", nil)
+		c.post("/settings/stores/steam/sync", nil)
 		runJobs(t, r)
 		row := c.storeRow("steam")
 		contains(t, tc.name, row, tc.class, tc.says)
 		lacks(t, tc.name, row, " games")
+		page := c.get("/settings/stores/steam")
+		contains(t, tc.name, page, `class="status `+tc.class+`">`+tc.says, "Synced ", `action="/settings/stores/steam/sync"`)
+		if says := strings.Contains(page, "Make your game details public, then sync again."); says != (tc.err == steam.ErrPrivate) {
+			t.Errorf("%s: says what to do: %v", tc.name, says)
+		}
 	}
 }
 
@@ -219,7 +337,7 @@ func TestSteamTwoApps(t *testing.T) {
 	}{{"IGDB knows its app", "10", steamGames{}}, {"IGDB doesn't", "11", fakeGames{}}} {
 		c, _, r, owned := newSteamClient(t, true, withSources(tc.source))
 		owned.more = []steam.Game{{AppID: 11, Name: "Lantern Drift Demo", Minutes: 60}}
-		c.post("/settings/steam", form("steam_id", "76561190000000001"))
+		c.post("/settings/stores/steam", form("input", "76561190000000001"))
 		runJobs(t, r)
 		to := c.post("/inbox/steam/11/track", form("then", "start"))
 		if !strings.HasSuffix(to, "/start?hours=13.57&platform=PC&service=steam") {
@@ -234,10 +352,18 @@ func TestSteamDisabled(t *testing.T) {
 	t.Parallel()
 	c, _, _, _ := newSteamClient(t, false)
 	page := c.get("/settings/stores/steam")
-	lacks(t, "settings without a key", page, `name="steam_id"`)
-	if w := c.req(http.MethodPost, "/settings/steam", form("steam_id", "76561190000000001")); w.Code != http.StatusNotFound {
+	contains(t, "settings without a key", page, "Steam isn&#39;t set up on this server.")
+	lacks(t, "settings without a key", page, `name="input"`, "/disconnect", "store-status")
+	if w := c.req(http.MethodPost, "/settings/stores/steam", form("input", "76561190000000001")); w.Code != http.StatusNotFound {
 		t.Errorf("saving without a key: %d", w.Code)
 	}
+	for _, do := range []string{"/sync", "/wishlist", "/disconnect"} {
+		if w := c.req(http.MethodPost, "/settings/stores/steam"+do, nil); w.Code != http.StatusNotFound {
+			t.Errorf("%s without a key: %d", do, w.Code)
+		}
+	}
+	others, _, _, _ := newStoresClient(t)
+	contains(t, "no key, other stores", others.get("/settings/stores/steam"), "Steam isn&#39;t set up on this server.")
 	page = c.get("/inbox?show=played")
 	contains(t, "inbox without Steam", page, "New seasons of shows")
 	lacks(t, "inbox without Steam", page, `href="/inbox?show=played"`)
@@ -248,7 +374,7 @@ func TestSteamInboxNoLastPlayed(t *testing.T) {
 	t.Parallel()
 	c, _, r, owned := newSteamClient(t, true)
 	owned.undated = true
-	c.post("/settings/steam", form("steam_id", "76561190000000001"))
+	c.post("/settings/stores/steam", form("input", "76561190000000001"))
 	runJobs(t, r)
 	page := c.get("/inbox?show=played")
 	contains(t, "played", page, "Lantern Drift", `</span> · 13h</span>`)
@@ -259,7 +385,7 @@ func TestSteamInboxNoLastPlayed(t *testing.T) {
 func TestSteamInbox(t *testing.T) {
 	t.Parallel()
 	c, robin, r, _ := newSteamClient(t, true)
-	c.post("/settings/steam", form("steam_id", "76561190000000001"))
+	c.post("/settings/stores/steam", form("input", "76561190000000001"))
 	runJobs(t, r)
 
 	page := c.get("/inbox?show=played")
@@ -272,7 +398,7 @@ func TestSteamInbox(t *testing.T) {
 	none := c.get("/inbox?show=ignored")
 	contains(t, "nothing ignored", none, "Nothing here.")
 	lacks(t, "nothing ignored", none, `name="q"`)
-	searched := c.get("/inbox?show=played&q=moss")
+	searched := c.get("/inbox?show=played&q=circ%C3%BCit+moss")
 	contains(t, "searched", searched, "Moss Circuit")
 	lacks(t, "searched", searched, "Lantern Drift")
 	contains(t, "a game IGDB doesn't have", page, "not on IGDB")
@@ -323,6 +449,26 @@ func TestSteamInbox(t *testing.T) {
 		contains(t, "refused, "+x.status+" "+x.completion, sheet, x.has)
 		lacks(t, "refused, "+x.status+" "+x.completion, sheet, x.lacks)
 	}
+	// The done sheet has it all too, and hands it on to the whole form.
+	sheet = c.get(entry + "/finish?date=2026-10-20&service=steam&platform=PC&steam=10")
+	contains(t, "done sheet", sheet, `name="started" value="2026-06-14"`, `name="steam" value="10"`, inferred, unlocked, `value="100%" checked`)
+	link := regexp.MustCompile(`href="(` + entry + `/log\?[^"]+)"`).FindStringSubmatch(sheet)
+	if link == nil {
+		t.Fatal("no All details on the done sheet")
+	}
+	contains(t, "its whole form", c.get(html.UnescapeString(link[1])), `name="started_d" value="14"`, `name="finished_d" value="20"`,
+		`name="completion" value="100%" checked`, inferred, unlocked)
+	for _, x := range []struct{ started, completion, has, lacks string }{
+		{"2026-06-14", "beaten", inferred, unlocked},
+		{"2026-06-15", "100%", unlocked, inferred},
+	} {
+		w := c.req(http.MethodPost, entry+"/finish", form("steam", "10", "started", x.started, "completion", x.completion, "finished", "2026-06-01"))
+		if w.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("a finish before its start: %d", w.Code)
+		}
+		contains(t, "done sheet refused, "+x.started+" "+x.completion, w.Body.String(), x.has)
+		lacks(t, "done sheet refused, "+x.started+" "+x.completion, w.Body.String(), x.lacks)
+	}
 	lacks(t, "given up", c.get(entry+"/log?status=dropped&date=2026-10-20&steam=10"), "achievements unlocked", `value="100%" checked`)
 	// Not past the finish, nor from a game that isn't this entry's.
 	lacks(t, "finished before the first achievement", c.get(entry+"/log?status=done&date=2026-06-13&steam=10"), "Inferred from")
@@ -370,8 +516,8 @@ func TestSteamInbox(t *testing.T) {
 	to = c.post("/inbox/steam/20/track", form("then", "done"))
 	contains(t, "track", to, "&steam=20")
 	done := c.get(to)
-	contains(t, "finish sheet", done, `name="finished_y" value="2026"`, `name="finished_d" value="18"`)
-	lacks(t, "finish sheet", done, `name="finished_today" value="1" data-today="2026-10-24" checked`,
+	contains(t, "done sheet", done, `name="finished" value="2026-10-18"`, `name="service" value="steam"`, `name="platform" value="PC"`)
+	lacks(t, "done sheet", done,
 		"Inferred from" /* one of its achievements has no date */, "achievements unlocked", `value="100%" checked`)
 
 	if w := c.req(http.MethodPost, "/inbox/steam/20/track", form("then", "nonsense")); w.Code != http.StatusNotFound {
@@ -387,7 +533,7 @@ func TestSteamInbox(t *testing.T) {
 func TestSteamAdd(t *testing.T) {
 	t.Parallel()
 	c, robin, r, _ := newSteamClient(t, true)
-	c.post("/settings/steam", form("steam_id", "76561190000000001"))
+	c.post("/settings/stores/steam", form("input", "76561190000000001"))
 	runJobs(t, r)
 	const search = "/add?type=game&q=lantern"
 	page := c.get(search)
@@ -425,7 +571,7 @@ func TestTrackedMeanwhile(t *testing.T) {
 	for then, want := range map[string]int{"backlog": 1, "start": 0} {
 		src := &addsMeanwhile{}
 		c, _, r, _ := newSteamClient(t, true, withSources(src))
-		c.post("/settings/steam", form("steam_id", "76561190000000001"))
+		c.post("/settings/stores/steam", form("input", "76561190000000001"))
 		runJobs(t, r)
 		src.add = func() {
 			c.post("/add/catalog", form("source", "igdb", "id", "7010", "type", "game", "then", "none"))
@@ -454,7 +600,7 @@ func (mergedGame) Fetch(context.Context, string, string) (*provider.Work, error)
 func TestTrackedAsAnother(t *testing.T) {
 	t.Parallel()
 	c, _, r, _ := newSteamClient(t, true, withSources(mergedGame{}))
-	c.post("/settings/steam", form("steam_id", "76561190000000001"))
+	c.post("/settings/stores/steam", form("input", "76561190000000001"))
 	runJobs(t, r)
 	c.post("/add/catalog", form("source", "igdb", "id", "7011", "type", "game", "then", "none"))
 	for i, then := range []string{"start", "backlog"} {
@@ -485,11 +631,11 @@ func TestAddedGamesAchievements(t *testing.T) {
 		}
 		return n
 	}
-	c.post("/settings/steam/sync", form())
+	c.post("/settings/stores/steam/sync", form())
 	if n := jobsOf(steamsync.Kind); n != 0 {
 		t.Errorf("no Steam ID, but %d syncs queued", n)
 	}
-	c.post("/settings/steam", form("steam_id", "76561190000000001"))
+	c.post("/settings/stores/steam", form("input", "76561190000000001"))
 	runJobs(t, r)
 	for _, f := range []struct {
 		path string

@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -43,8 +44,7 @@ func TestSteamInbox(t *testing.T) {
 	steam := fakeSteam(t)
 	s := start(t, withEnv("STEAM_API_KEY=e2e-steam-key", "BUTACA_STEAM_API_BASE="+steam.URL))
 
-	s.open("/settings/stores/steam")
-	s.setToLoad(`input[name=steam_id]`, steamID)
+	s.connectSteam(steamID)
 
 	// The sync runs in the background; it takes a moment.
 	track := `form[action="/inbox/steam/101/track"]`
@@ -106,5 +106,34 @@ func TestSteamInbox(t *testing.T) {
 	s.open("/inbox")
 	if s.count(`form[action="/inbox/steam/102/track"] button[value=start]`) != 1 {
 		t.Error("the game didn't come back")
+	}
+}
+
+// Everything unlocked on Steam picks 100% on the sheet and on the whole
+// form it leads to, which says why until something else is picked, there
+// or on the sheet before.
+func TestAllDetailsKeepsSteamsCompletion(t *testing.T) {
+	steam := fakeSteam(t)
+	s := start(t, withEnv("STEAM_API_KEY=e2e-steam-key", "BUTACA_STEAM_API_BASE="+steam.URL))
+	s.connectSteam(steamID)
+	track := `form[action="/inbox/steam/101/track"]`
+	s.reloadUntil("its achievements to be counted", "/inbox?show=played", func() bool { return s.count(`li:has(`+track+`) [data-hook=medal]`) > 0 })
+
+	const why = `main form [data-until=completion]`
+	s.tap(track + ` button[name=then][value=done]`)
+	s.eventually("the done sheet", func(context.Context) bool { return s.count(sheet) == 1 })
+	s.tapToLoad(sheet + ` form > a[href]`)
+	s.wantSent("left alone", map[string]string{"completion": "100%"})
+	if s.count(why) != 1 {
+		t.Error("the form doesn't say why 100% is picked")
+	}
+
+	// The same sheet again, as a page.
+	s.open(strings.Replace(s.path(), "/log?", "/finish?", 1))
+	s.tap(`form.done label:has(input[name=completion][value=beaten]) span`)
+	s.tapToLoad(`form.done > a[href]`)
+	s.wantSent("picked on the sheet", map[string]string{"completion": "beaten"})
+	if s.count(why) != 0 {
+		t.Error("the form still says why 100% is picked, and it isn't")
 	}
 }

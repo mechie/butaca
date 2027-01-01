@@ -8,6 +8,7 @@ type sweepRoute struct {
 	// ids selects one row of the user's IDs (?1 is the user ID): a column
 	// per path wildcard and per {placeholder} in form. Columns in rawCols
 	// are used as they are; the rest are row IDs, encoded and swapped.
+	// {plan} is no column: it's what merging entry id with from would do.
 	ids string
 	// form is the POST body, or the GET query, with {column} placeholders.
 	form string
@@ -23,6 +24,9 @@ type sweepRoute struct {
 	// missing is, for a column that isn't a row ID, a value naming
 	// nothing; with it the column is swapped like a row ID.
 	missing map[string]string
+	// common are columns that are rows of shared works, which every user
+	// has the same.
+	common string
 	// again says why a route already in the table is called a second
 	// way, on other rows.
 	again string
@@ -59,8 +63,15 @@ const (
 	entryTag  = `SELECT et.entry_id AS id, et.tag_id AS tag FROM entry_tags et JOIN tags t ON t.id = et.tag_id WHERE t.user_id = ?1 AND t.deleted_at IS NULL ORDER BY 1, 2 LIMIT 1`
 	entryEdit = `SELECT c.row_id AS id, c.id AS change FROM change_log c WHERE c.user_id = ?1 AND c.table_name = 'library_entries' AND c.op = 'update'
 		AND c.before ->> 'work_id' = c.after ->> 'work_id' ORDER BY c.id LIMIT 1`
+	// A play and who was on it.
+	playedWith = `SELECT p.id, pp.person_id AS who FROM plays p JOIN library_entries e ON e.id = p.entry_id JOIN play_players pp ON pp.play_id = p.id
+		JOIN people pe ON pe.id = pp.person_id AND pe.deleted_at IS NULL WHERE e.user_id = ?1 AND p.deleted_at IS NULL ORDER BY p.id, who LIMIT 1`
 	anyView = `SELECT id FROM saved_views WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`
 	anyColl = `SELECT id FROM collections WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`
+	// A collection of the user's, and an entry it lacks.
+	collFill = `SELECT c.id, (SELECT e.id FROM library_entries e WHERE e.user_id = ?1 AND e.deleted_at IS NULL
+			AND e.work_id NOT IN (SELECT work_id FROM collection_works WHERE collection_id = c.id) ORDER BY e.id LIMIT 1) AS entry
+		FROM collections c WHERE c.user_id = ?1 AND c.deleted_at IS NULL ORDER BY c.id LIMIT 1`
 	// A shared series only the user reads (sweepSeries), and its next entry.
 	ownSeries = `SELECT c.id FROM collections c WHERE c.user_id IS NULL AND c.name LIKE 'Sweep Saga %'
 		AND EXISTS (SELECT 1 FROM collection_works cw JOIN library_entries e ON e.work_id = cw.work_id WHERE cw.collection_id = c.id AND e.user_id = ?1)
@@ -78,6 +89,11 @@ const (
 	collWork = `SELECT cw.collection_id AS id, cw.work_id AS work FROM collection_works cw JOIN collections c ON c.id = cw.collection_id JOIN works w ON w.id = cw.work_id
 		WHERE c.user_id = ?1 AND c.deleted_at IS NULL AND w.created_by = ?1
 		AND (SELECT count(*) FROM collection_works o WHERE o.collection_id = c.id AND o.position > cw.position) >= 2 ORDER BY 1, 2 LIMIT 1`
+	// A work and one two places below, to drop it on.
+	collDrop = `SELECT cw.collection_id AS id, cw.work_id AS work, o.work_id AS before FROM collection_works cw JOIN collections c ON c.id = cw.collection_id
+		JOIN collection_works o ON o.collection_id = c.id AND o.position >= cw.position + 2
+		JOIN works w ON w.id = cw.work_id JOIN works ow ON ow.id = o.work_id
+		WHERE c.user_id = ?1 AND c.deleted_at IS NULL AND w.created_by = ?1 AND ow.created_by = ?1 ORDER BY 1, 2, 3 LIMIT 1`
 	twoPeople = `SELECT a.id, b.id AS "from" FROM people a JOIN people b ON b.user_id = a.user_id AND b.id <> a.id AND b.deleted_at IS NULL WHERE a.user_id = ?1 AND a.deleted_at IS NULL ORDER BY a.id, b.id LIMIT 1`
 	// A title the health page finds without a cover, and one the user
 	// said isn't a problem.
@@ -86,6 +102,21 @@ const (
 		AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.work_id = w.id AND m.status IN ('pending', 'review'))
 		AND NOT EXISTS (SELECT 1 FROM health_dismissals d WHERE d.entry_id = e.id AND d.deleted_at IS NULL) ORDER BY e.id LIMIT 1`
 	dismissed = `SELECT entry_id AS a FROM health_dismissals WHERE user_id = ?1 AND problem = 'covers' AND deleted_at IS NULL ORDER BY id LIMIT 1`
+	// A title Library health finds twice, the one a merge keeps first, and
+	// the watch on both that the other has.
+	twoTitles = `SELECT k.id, h.id AS "from", hp.id AS pass, kp.id AS "with" FROM library_entries k JOIN works kw ON kw.id = k.work_id AND NOT kw.is_custom
+		JOIN library_entries h ON h.user_id = k.user_id AND h.deleted_at IS NULL JOIN works hw ON hw.id = h.work_id AND hw.is_custom AND hw.title = kw.title
+		JOIN passes kp ON kp.entry_id = k.id JOIN passes hp ON hp.entry_id = h.id AND hp.finished = kp.finished
+		WHERE k.user_id = ?1 AND k.deleted_at IS NULL AND kw.title = 'Low Tide Crossing'`
+	// An anime entered by hand too: S1 on both, S2, and one AniList lacks.
+	twoAnime = `SELECT k.id, h.id AS "from", k1.id AS k1, k2.id AS k2, k3.id AS k3, k4.id AS k4, h1.id AS h1, h2.id AS h2, h5.id AS h5, hp.id AS pass, kp.id AS "with" FROM library_entries k
+		JOIN works kw ON kw.id = k.work_id AND kw.external_ids ->> '$.anilist' IS NOT NULL
+		JOIN works hw ON hw.title = kw.title AND hw.type = 'show' AND hw.is_custom JOIN library_entries h ON h.work_id = hw.id AND h.user_id = k.user_id
+		JOIN works k1 ON k1.parent_id = kw.id AND k1.sort_index = 1 JOIN works k2 ON k2.parent_id = kw.id AND k2.sort_index = 2
+		JOIN works k3 ON k3.parent_id = kw.id AND k3.sort_index = 3 JOIN works k4 ON k4.parent_id = kw.id AND k4.sort_index = 4
+		JOIN works h1 ON h1.parent_id = hw.id AND h1.sort_index = 1 JOIN works h2 ON h2.parent_id = hw.id AND h2.sort_index = 2 JOIN works h5 ON h5.parent_id = hw.id AND h5.sort_index = 5
+		JOIN passes hp ON hp.season_work_id = h1.id AND hp.entry_id = h.id JOIN passes kp ON kp.season_work_id = k1.id AND kp.entry_id = k.id
+		WHERE k.user_id = ?1 AND k.deleted_at IS NULL AND h.deleted_at IS NULL AND kw.title = 'Starlight Courier'`
 	// A playthrough on no store, of a game owned on several, Epic too.
 	storeless = `SELECT p.id FROM v_passes p WHERE p.user_id = ?1 AND p.service IS NULL AND p.entry_id IN
 		(SELECT entry_id FROM entry_owned WHERE service = 'epic' AND state = 'owned') ORDER BY p.id LIMIT 1`
@@ -161,6 +192,8 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /entries/{id}/seasons/{season}/remove", ids: lastSeason},
 	{pattern: "GET /entries/{id}/log", ids: anyEntry},
 	{pattern: "POST /entries/{id}/log", ids: anyEntry, form: "status=done&finished_y=2026&score=8", invalid: "status=done&finished_y=2026&finished_m=13&score=8&notes=Sweep+notes"},
+	{pattern: "GET /entries/{id}/finish", ids: customEntry},
+	{pattern: "POST /entries/{id}/finish", ids: customEntry, form: "finished=2026-10-01&score=8", invalid: "finished=2026-13-01&score=8&notes=Sweep+notes"},
 	{pattern: "GET /entries/{id}/start", ids: gameEntry},
 	{pattern: "POST /entries/{id}/start", ids: gameEntry, form: "started_today=1&started_y=2026&notes=Again", invalid: "started_y=2026&started_m=13&notes=Again"},
 	{pattern: "POST /entries/{id}/still", ids: anyEntry},
@@ -179,6 +212,9 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /entries/{id}/history/{change}/undo", ids: entryEdit},
 	{pattern: "POST /entries/{id}/undo", ids: entryEdit, form: "from={change}&to={change}"},
 	{pattern: "POST /entries/{id}/plays", ids: gameEntry, form: "date=2026-10-01&outcome=competitive&won=1&player=Sam&winner=Sam", invalid: "date=2026-13-01&outcome=competitive&won=1&players=Sam"},
+	{pattern: "GET /plays/{id}/edit", ids: anyPlay},
+	{pattern: "POST /plays/{id}/edit", ids: playedWith, form: "date=2026-10-02&outcome=competitive&played=1&player={who}&winner={who}&players=Sweep+player",
+		invalid: "date=2026-13-02&outcome=competitive&played=1&player={who}&winner={who}&players=Sweep+player&my_score=12"},
 	{pattern: "GET /plays/{id}/delete", ids: anyPlay},
 	{pattern: "POST /plays/{id}/delete", ids: anyPlay},
 
@@ -188,6 +224,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /passes/{id}/delete", ids: anyPass},
 	{pattern: "GET /passes/{id}/finish", ids: openPass},
 	{pattern: "POST /passes/{id}/finish", ids: openPass, form: "score=9", invalid: "score=11&notes=Sweep+notes"},
+	{pattern: "POST /passes/{id}/score", ids: anyPass, form: "score=6", invalid: "score=11"},
 	{pattern: "POST /passes/{id}/status", ids: openPass, form: "status=paused", invalid: "status=sideways"},
 	{pattern: "POST /passes/{id}/still", ids: stillPlaying},
 	{pattern: "GET /passes/{id}/split", ids: wholePass},
@@ -206,7 +243,8 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /year/{year}/rank/{type}/{id}/add", ids: unranked},
 	{pattern: "POST /year/{year}/rank/{type}/{id}/remove", ids: ranked},
 	{pattern: "POST /year/{year}/rank/{type}/{id}/move", ids: ranked, form: "move=down", invalid: "move=sideways"},
-	{pattern: "GET /backlog"},
+	{pattern: "GET /backlog", form: "type=movie&fits=120&n=2"},
+	{pattern: "GET /backlog/surprise", form: "fits=120&seed=5&place=1"},
 	{pattern: "GET /stats"},
 	{pattern: "GET /stats/all"},
 	{pattern: "GET /stats/{year}", ids: `SELECT 2025 AS year WHERE ?1`},
@@ -222,10 +260,13 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /collections/new"},
 	{pattern: "GET /collections/{id}", ids: anyColl},
 	{pattern: "POST /collections/{id}/edit", ids: anyColl, form: "name=Renamed&kind=custom", invalid: "name=&kind=series&notes=Sweep+notes"},
+	{pattern: "GET /collections/{id}/add", ids: collFill, form: "q=a&n=2&entry={entry}"},
+	{pattern: "POST /collections/{id}/works", ids: collFill, form: "entry={entry}", invalid: "q=sweep"},
 	{pattern: "GET /collections/{id}/delete", ids: anyColl},
 	{pattern: "POST /collections/{id}/delete", ids: anyColl},
 	{pattern: "POST /collections/{id}/follow", ids: ownSeries, form: "follow=0"},
-	{pattern: "POST /collections/{id}/works/{work}/move", ids: collWork, form: "dir=down"},
+	{pattern: "POST /collections/{id}/works/{work}/move", ids: collWork, form: "move=down", invalid: "move=sideways"},
+	{pattern: "POST /collections/{id}/works/{work}/move", ids: collDrop, form: "before={before}", again: "a place, not a step"},
 	{pattern: "POST /collections/{id}/works/{work}/remove", ids: collWork},
 	{pattern: "POST /collections/{id}/works/{work}/track", ids: seriesWork, form: "then=backlog"},
 	{pattern: "POST /entries/{id}/collections", ids: anyEntry, form: "name=Sweep", invalid: "name="},
@@ -251,6 +292,12 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /entries/{id}/split", ids: brokenPlay},
 	{pattern: "POST /entries/{id}/split", ids: brokenPlay},
 
+	{pattern: "GET /entries/{id}/merge", ids: twoTitles, form: "from={from}"},
+	{pattern: "POST /entries/{id}/merge", ids: twoTitles, form: "from={from}&plan={plan}&pass={pass}&with_{pass}={with}&same={pass}&score_{pass}=8", invalid: "from={from}&pass={from}&same={from}"},
+	{pattern: "GET /entries/{id}/merge", ids: twoAnime, form: "from={from}&season_{h1}={k2}", common: "k1 k2 k3 k4", again: "an anime's seasons are asked about"},
+	{pattern: "POST /entries/{id}/merge", ids: twoAnime, form: "from={from}&plan={plan}&kept_season={k1}&kept_season={k2}&kept_season={k3}&kept_season={k4}&season_{h1}={k1}&season_{h2}={k2}&season_{h5}=0&pass={pass}&with_{pass}={with}&same={pass}&score_{pass}=8",
+		invalid: "from={from}&kept_season={k1}&season_{h1}={k2}", common: "k1 k2 k3 k4", again: "an anime's seasons move"},
+
 	{pattern: "GET /trash", form: "n=2&from=1"},
 	{pattern: "POST /trash/restore", ids: trashed, form: "kind=entry&id={id}&n=60"},
 
@@ -263,10 +310,6 @@ var sweepRoutes = []sweepRoute{
 
 	{pattern: "GET /settings"},
 	{pattern: "POST /settings", form: "locale=ca&theme=dark"},
-	{pattern: "POST /settings/steam", form: "steam_id=", invalid: "steam_id=not+a+number"},
-	{pattern: "POST /settings/steam", form: "steam_id=76561198000000042", again: "an account, not none, is read at once"},
-	{pattern: "POST /settings/steam/sync"},
-	{pattern: "POST /settings/steam/wishlist", form: "wishlist=1"},
 	{pattern: "GET /settings/stores/{service}", ids: `SELECT 'gog' AS service WHERE ?1`},
 	{pattern: "POST /settings/stores/{service}", ids: `SELECT 'epic' AS service WHERE ?1`, form: "input=abc", invalid: "input="},
 	{pattern: "POST /settings/stores/{service}", ids: `SELECT 'battlenet' AS service WHERE ?1`, form: "input=abc", again: "a store whose pages are pasted, not signed in to"},
@@ -275,6 +318,11 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /settings/stores/{service}/sync", ids: `SELECT 'gog' AS service WHERE ?1`},
 	{pattern: "POST /settings/stores/{service}/wishlist", ids: `SELECT 'gog' AS service WHERE ?1`, form: "wishlist=1"},
 	{pattern: "POST /settings/stores/{service}/disconnect", ids: `SELECT 'gog' AS service WHERE ?1`},
+	{pattern: "GET /settings/stores/{service}", ids: `SELECT 'steam' AS service WHERE ?1`, again: "Steam's account is the user's own, not one of store_accounts"},
+	{pattern: "POST /settings/stores/{service}", ids: `SELECT 'steam' AS service WHERE ?1`, form: "input=76561198000000042", invalid: "input=not+a+number", again: "as above"},
+	{pattern: "POST /settings/stores/{service}/sync", ids: `SELECT 'steam' AS service WHERE ?1`, again: "as above"},
+	{pattern: "POST /settings/stores/{service}/wishlist", ids: `SELECT 'steam' AS service WHERE ?1`, form: "wishlist=1", again: "as above"},
+	{pattern: "POST /settings/stores/{service}/disconnect", ids: `SELECT 'steam' AS service WHERE ?1`, again: "as above"},
 	{pattern: "GET /settings/connections/{id}", ids: writeGrant},
 	{pattern: "POST /settings/connections/{id}/revoke", ids: grant},
 	{pattern: "GET /settings/connections/{id}/delete", ids: endedGrant},

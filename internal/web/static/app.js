@@ -19,22 +19,37 @@
 //                      with its #fragment, which an empty href drops
 //   data-native        POST form the browser sends itself (leaves the app) consent
 //                      and Back draws its page again
-//   data-sheet         link whose page's form opens as a sheet here        home, entry, lists
+//   data-sheet         link whose page's form opens as a sheet here, or a  home, entry, lists,
+//                      form's button that leads to such a page             add, share, inbox,
+//                                                                         collection, backlog
+//   data-shown-at="/path" a sheet open as the page loads (a Rate badge      entry
+//                      leads there): the page's address without it
 //   data-back          an item's back link: the last list this tab showed  entry
 //   data-back="also"   … on a page that is a list too: its own items link    person,
 //                      back to it, and it keeps its back link as they do  collection
-//   data-swap="id…"    GET search form that redraws only those regions     rematch, review_item
-//   data-live="id…"    search field: as it's typed (and on Enter) its      list_search, library
-//                      form redraws only those regions
+//   data-swap="id…"    GET search form that redraws only those regions     rematch, review_item,
+//                      (a form that also saves searches with its           collection_add,
+//                      formmethod="get" buttons)                          entry_merge,
+//                                                                         surprise
+//   data-live="id…"    search field: as it's typed (and on Enter) its      list_search, library,
+//                      form redraws only those regions; so does a menu     collection_add,
+//                      picked from                                         entry_merge
 //   data-say           in a region a search redraws: read out by screen    library, people,
-//                      readers, as what's found takes the old one's place collections
-//   data-say="text"    on the region itself: that is read out instead     inbox
+//                      readers, as what's found takes the old one's place collections,
+//                                                                         entry_merge
+//   data-say="text"    on the region itself: that is read out instead     inbox, surprise,
+//                                                                         collection_add
 //   data-grow="n"      a long list's Show more, after its n rows: the next grow
 //                      rows join the list (in the element with an id
 //                      around it) well before it's reached; a heading
 //                      whose data-key is the last one's isn't repeated
+//   data-tally="text"  button that says how many titles its form has       collection_add
+//                      ticked (data-tally-one, -other), or that text and
+//                      waits, with none
 //   data-poll="id…"    something under way: refetch, redraw those regions  entry, review*,
-//                      until it's gone                                     source_pending
+//                      until it's gone; no form that saves by itself       source_pending,
+//                      goes in one (redraw)                                store, settings,
+//                                                                         entry_merge
 //   data-fallback      by-hand link, hidden while data-poll works          same pages, add
 //   data-more="id"     a "more results" link that appends to region id     add
 //   data-append        the list in a region that keeps its rows (by        add, review*, rematch
@@ -49,14 +64,25 @@
 //   data-needs="a b"   form not sent until one of those fields has a value entry
 //                      (data-needs-msg says so)
 //   data-count="url"   a filter sheet's button counts what it would show   library
-//   data-autosave      form sent on each change; its data-save buttons hide settings, rate
+//   data-autosave      form sent on each change; its data-save buttons hide settings, rate,
+//                                                                          collection
+//   data-autosave="id…" … and saved, only those regions are redrawn       store
 //   data-paste-send    field whose form is sent once something is pasted    store
 //   data-bookmark="key" link made a bookmark that brings a store's games  store
 //                      here, sent at once if they come with the key
-//   data-reorder       list whose rows (data-id) drag, posting to data-move backlog, ranking
+//   data-reorder       list whose rows (data-id) drag, posting to data-move backlog, ranking,
+//                                                                            collection
 //   data-reveal        tile grid: first tap on a cover reveals, second opens home
 //   data-today="date"  Today switch that fills and locks its date picker   date fields
+//   data-takes="param=field…" link that takes along the fields changed in  done sheet
+//                      its form, each in its query
+//   data-hands="name=field…" … and hands these fields to that page's form  done sheet
+//                      (as name there, if it's another), not in its address
+//   data-ends="value…" status choices that end a pass: picking one turns   pass form
+//                      on Today for its finish date, while that's empty
 //   data-until="name…" a note that goes once one of those fields changes  log sheet
+//   data-player        a play's row for someone: a winner was there, and   log and edit play
+//                      whoever wasn't didn't win
 //   data-pick          dropdown of radio buttons: shows the one picked,    service_field
 //                      and shuts once it's tapped
 //   data-people="role" text field shown as chips (people_list's datalist   people fields
@@ -107,6 +133,7 @@
     }
   }
   var root = document.documentElement;
+  root.classList.add("autosaves"); // app.css hides the data-save buttons
   // The screen's size and its safe areas, so Wrapped's cards can be laid
   // out to fill it (the "screen" cookie: wrapped_bg.go), again when the
   // phone turns.
@@ -180,7 +207,7 @@
   var enhance = function (scope) {
     enhancers.forEach(function (f) { f(scope); });
   };
-  window.butaca = { root: root, paths: paths, el: el, svg: svg, icon: icon, each: each, busy: busy, still: still, fetchPage: fetchPage, redraw: redraw, enhancers: enhancers };
+  window.butaca = { root: root, paths: paths, el: el, svg: svg, icon: icon, each: each, busy: busy, still: still, fetchPage: fetchPage, redraw: redraw, say: say, enhancers: enhancers };
   // What the last tap did floats above the tab bar for a few seconds,
   // longer while a finger or the focus is on it (its Undo), or for good if
   // it says so.
@@ -253,13 +280,14 @@
   document.addEventListener("submit", function (ev) {
     var form = ev.target;
     if (ev.defaultPrevented) return;
-    if (form.dataset.sent) {
+    var searches = form.dataset.swap && (form.method === "get" || (ev.submitter && ev.submitter.formMethod === "get")) && window.fetch;
+    if (form.dataset.sent && (searches || form.dataset.sent !== "search")) {
       ev.preventDefault();
       return;
     }
-    form.dataset.sent = "1";
+    form.dataset.sent = searches ? "search" : "1"; // swap clears only its own
     busy(ev.submitter, true);
-    if (form.dataset.swap && form.method === "get" && window.fetch) {
+    if (searches) {
       ev.preventDefault();
       swap(form, ev.submitter, form.dataset.swap.split(" "), true);
       return;
@@ -293,6 +321,14 @@
   document.addEventListener("click", function (ev) {
     var a = ev.target.closest && ev.target.closest("a[data-leave], a[data-back]");
     if (!a || ev.defaultPrevented || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+    if (a.dataset.leave !== undefined && window.butaca.drops) {
+      ev.preventDefault();
+      root.classList.add("loading");
+      afterDrops(function () {
+        if (!back(new URL(a.href))) location.replace(a.href);
+      });
+      return;
+    }
     if (back(new URL(a.href))) {
       ev.preventDefault();
     } else if (a.dataset.leave !== undefined) {
@@ -316,6 +352,7 @@
   // Back to a page the browser kept as it was left: nothing is loading,
   // and if something was saved since, it's drawn again.
   var drawn = Date.now();
+  window.butaca.drew = function () { drawn = Date.now(); }; // it shows what was just saved
   window.addEventListener("pageshow", function (ev) {
     if (!ev.persisted) return;
     if (changedSince(drawn)) {
@@ -331,6 +368,40 @@
     });
   });
   poll();
+  // A setting still being saved as its page was left may get there after
+  // this one was drawn: it's read again for a while, and one with no
+  // regions of its own is loaded again once it's in.
+  var arriving = 0;
+  try {
+    arriving = Number(sessionStorage.getItem("left")) + 30000;
+  } catch (e) {}
+  var arrive = function (f) {
+    var drawn = savedOf(f);
+    setTimeout(function () {
+      asKept(f).then(function () {
+        var now = filled(f);
+        if (f.dataset.sent || now !== drawn && now !== f.saved) return; // changed since
+        if (f.saved !== drawn) location.reload();
+        else if (Date.now() < arriving) arrive(f);
+      });
+    }, 1000);
+  };
+  if (Date.now() < arriving) each(document.querySelectorAll("form[method=post][data-autosave]"), function (f) {
+    if (f.dataset.autosave) poll(f.dataset.autosave.split(" "));
+    else arrive(f);
+  });
+  // A save goes on after its page is left (post); a change that waited for
+  // it goes then.
+  window.addEventListener("pagehide", function () {
+    each(document.querySelectorAll("form[method=post][data-autosave][data-sent]"), function (f) {
+      if (f.again) send(f, new FormData(f)).catch(function () {});
+      else if (typeof f.sending !== "string") return; // saved
+      try {
+        sessionStorage.setItem("changed", String(Date.now()));
+        sessionStorage.setItem("left", String(Date.now()));
+      } catch (e) {}
+    });
+  });
   window.addEventListener("pointermove", function mouse(ev) {
     if (ev.pointerType !== "mouse") return;
     root.classList.add("mouse");
@@ -389,6 +460,61 @@
     sw.addEventListener("change", sync);
     sync();
   });
+  // A pass that is now marked done or given up ended today, unless it has
+  // a date: its Today goes on, and off again if the status goes back. One
+  // that had ended without a date is left so. A Today turned on by hand is
+  // sent as "own", so a form sent back still knows it stays.
+  each(document.querySelectorAll("fieldset[data-ends]"), function (statuses) {
+    var form = statuses.closest("form"), sw = form.querySelector("input[name=finished_today]");
+    var ends = function () {
+      var picked = statuses.querySelector("input:checked");
+      return !!picked && statuses.dataset.ends.split(" ").indexOf(picked.value) >= 0;
+    };
+    var parts = form.querySelectorAll("[name=finished_y], [name=finished_m], [name=finished_d]");
+    var empty = function () {
+      return Array.prototype.every.call(parts, function (i) { return !i.value; });
+    };
+    var ended = ends(), filled = ended && sw.checked && sw.value !== "own", undated = ended && empty();
+    var mark = function (on) {
+      filled = on;
+      sw.value = on ? "1" : "own";
+    };
+    var set = function (on) {
+      sw.checked = on;
+      sw.dispatchEvent(new Event("change", { bubbles: true }));
+      mark(on);
+    };
+    sw.addEventListener("change", function () { mark(false); });
+    statuses.addEventListener("change", function () {
+      var was = ended;
+      ended = ends();
+      if (ended && !was && !undated && empty()) {
+        set(true);
+      } else if (!ended && filled) {
+        set(false);
+        each(parts, function (i) { i.value = ""; });
+      }
+    });
+  });
+  // A sheet that was up as the page came is a step on the way: the page is
+  // kept, and gone back to, without it. The focus starts in it, on none of
+  // its buttons.
+  each(document.querySelectorAll("details[data-shown-at]"), function (d) {
+    var panel = d.querySelector(".panel");
+    panel.tabIndex = -1;
+    panel.focus();
+    history.replaceState(history.state, "", d.dataset.shownAt);
+  });
+  document.addEventListener("change", function (ev) {
+    var a = ev.target.form && ev.target.form.querySelector("a[data-takes]");
+    if (!a) return;
+    a.dataset.takes.split(" ").forEach(function (pair) {
+      var names = pair.split("="), to = new URL(a.href);
+      if (names[1] !== ev.target.name) return;
+      to.searchParams.set(names[0], ev.target.value);
+      a.href = to.href;
+    });
+  });
   ["input", "change"].forEach(function (type) {
     document.addEventListener(type, function (ev) {
       if (!ev.target.form) return;
@@ -397,10 +523,54 @@
       });
     });
   });
+  // What was filled in on a form goes along to the whole one its link
+  // (data-hands) opens: kept by this tab until its next page, as it can be
+  // long and private for an address. What's as the form came (was, less
+  // what a browser changes: plain in edit_form.go) isn't, as the page has
+  // it as it is by now.
+  var plain = function (s) { return (s || "").replace(/\r\n/g, "\n").trim(); };
+  document.addEventListener("click", function (ev) {
+    var a = ev.target.closest && ev.target.closest("a[data-hands]");
+    if (!a || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+    var form = a.closest("form"), data = new FormData(form), fields = {};
+    var was = JSON.parse((form.elements.was || {}).value || "{}");
+    a.dataset.hands.split(" ").forEach(function (pair) {
+      var names = pair.split("="), from = names[1] || names[0];
+      if (!form.elements[from]) return;
+      var value = data.get(from) || "";
+      if (!was[from] || plain(value) !== plain(was[from][0])) fields[names[0]] = value;
+    });
+    try {
+      sessionStorage.setItem("handed", JSON.stringify({ to: a.href, fields: fields }));
+    } catch (e) {}
+  }, true);
+  // It's filled in before people.js reads the names. The offline page
+  // shows at the same address, so there it waits for the retry.
+  (function () {
+    var form = document.querySelector('main form[data-task="page"]'), handed;
+    try {
+      handed = JSON.parse(sessionStorage.getItem("handed") || "null");
+      if (!handed || handed.to === location.href && !form) return;
+      sessionStorage.removeItem("handed");
+    } catch (e) {
+      return;
+    }
+    if (handed.to !== location.href) return;
+    var now = new FormData(form);
+    Object.keys(handed.fields).forEach(function (name) {
+      var value = handed.fields[name], fields = form.querySelectorAll('[name="' + name + '"]:not([type=hidden])');
+      if (!fields.length || (now.get(name) || "") === value) return;
+      each(fields, function (f) {
+        if (f.type === "radio") f.checked = f.value === value;
+        else f.value = value;
+      });
+      fields[0].dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  })();
   // A list's search runs as it's typed, redrawing the list under it.
   if (window.fetch) {
     var search = function (i, entered) {
-      swap(i.form, null, i.dataset.live.split(" "), entered);
+      if (i.form) swap(i.form, null, i.dataset.live.split(" "), entered);
     };
     document.addEventListener("input", function (ev) {
       var i = ev.target;
@@ -419,20 +589,39 @@
   // A long list loads its next rows while two screens away from its end,
   // so scrolling never reaches it; reached anyway, its Show more is
   // working, or (with no observer) loads them when tapped.
-  var nearing = window.fetch && window.IntersectionObserver && new IntersectionObserver(function (seen) {
-    seen.forEach(function (e) {
-      if (e.isIntersecting) grow(e.target);
-    });
-  }, { rootMargin: "0px 0px 200% 0px" });
+  var nears = window.fetch && window.IntersectionObserver && function (scroller) {
+    return new IntersectionObserver(function (seen) {
+      seen.forEach(function (e) {
+        if (e.isIntersecting) grow(e.target);
+      });
+    }, { root: scroller, rootMargin: "0px 0px 200% 0px" });
+  };
+  var nearing = nears && nears(null);
   watch(document);
   if (window.fetch) {
     document.addEventListener("click", function (ev) {
-      var a = ev.target.closest && ev.target.closest("a[data-grow]");
+      var a = ev.target.closest && ev.target.closest("[data-grow]");
       if (!a || ev.defaultPrevented || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
       ev.preventDefault();
       grow(a);
     });
   }
+  // A form that picks several titles says how many on its button. One
+  // ticked in two places (among those picked before, and in the rows that
+  // came since) is one.
+  document.addEventListener("change", function (ev) {
+    var i = ev.target, b = i.form && i.form.querySelector("button[data-tally]");
+    if (!b || i.type !== "checkbox") return;
+    each(i.form.querySelectorAll("input[type=checkbox]"), function (o) {
+      if (o.name === i.name && o.value === i.value) o.checked = i.checked;
+    });
+    tally(b);
+  });
+  var tallies = function (scope) {
+    each(scope.querySelectorAll("button[data-tally]"), tally);
+  };
+  enhancers.push(tallies);
+  tallies(document);
   // A filter sheet's button counts what it would show, as the filters
   // change (data-count is the page that counts).
   Array.prototype.forEach.call(document.querySelectorAll("button[data-count]"), function (b) {
@@ -462,22 +651,23 @@
     form.addEventListener("change", recount);
     form.addEventListener("input", recount);
   });
-  // Settings save as they change; their Save buttons are for pages
-  // without JavaScript. A field that doesn't pass its own check (a
-  // SteamID's pattern) says so instead of being sent.
-  Array.prototype.forEach.call(document.querySelectorAll("form[data-autosave]"), function (form) {
-    Array.prototype.forEach.call(form.querySelectorAll("[data-save]"), function (b) {
-      b.hidden = true;
-    });
-    // Enter in a field submits the form too, right after its change
-    // event: send once. A change while a save is under way is sent when
-    // it ends (post); a search's replaces the one before.
-    form.addEventListener("change", function () {
-      setTimeout(function () {
-        if (form.method === "get") delete form.dataset.sent;
-        if (!form.dataset.sent && form.reportValidity()) form.requestSubmit();
-      }, 0);
-    });
+  // Settings, which are choices and boxes, save as they change; their Save
+  // buttons are for pages without JavaScript. A change while a save is
+  // under way is sent when it ends (post); a search's replaces the one
+  // before.
+  document.addEventListener("change", function (ev) {
+    var form = ev.target.form;
+    if (!form || form.dataset.autosave === undefined) return;
+    var set = filled(form);
+    var waits = function () {
+      if (form.dataset.sent) form.again = set !== form.sending;
+      return form.dataset.sent;
+    };
+    if (form.method === "get") delete form.dataset.sent;
+    waits(); // at once, as the page may be left next
+    setTimeout(function () {
+      if (!waits()) form.requestSubmit();
+    }, 0);
   });
   document.addEventListener("paste", function (ev) {
     var field = ev.target;
@@ -578,6 +768,13 @@
     pick.open = false;
     pick.querySelector("summary").focus();
   });
+  document.addEventListener("change", function (ev) {
+    var row = ev.target.closest && ev.target.closest("[data-player]");
+    if (!row) return;
+    var there = row.querySelector(".who input"), won = row.querySelector(".won input");
+    if (ev.target === won && won.checked) there.checked = true;
+    if (ev.target === there && !there.checked) won.checked = false;
+  });
   // A link marked data-sheet opens its page's form as a sheet over this
   // one, so a quick task (done and a score) comes back to where it began.
   // The form posts as it would on its own page.
@@ -586,7 +783,14 @@
       var a = ev.target.closest && ev.target.closest("a[data-sheet]");
       if (!a || ev.defaultPrevented || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
       ev.preventDefault();
-      sheet(a);
+      if (opening) return;
+      // In a menu, which closes for it, the focus comes back to its button.
+      var menu = a.closest("details.menu"), from = a;
+      if (menu) {
+        menu.open = false;
+        from = menu.querySelector("summary");
+      }
+      sheet(a.href, function () { from.focus(); });
     });
   }
   document.addEventListener("click", function (ev) {
@@ -609,10 +813,12 @@
     ev.preventDefault();
     tile.dataset.open = "";
   });
-  // Escape shuts an open menu (More's sheet) and gives focus back to its button.
+  // Escape shuts an open menu or sheet and gives focus back to its button
+  // (Wrapped's own keys shut the one on a story).
   document.addEventListener("keydown", function (ev) {
     if (ev.key !== "Escape") return;
-    each(document.querySelectorAll("details.menu[open]"), function (d) {
+    each(document.querySelectorAll("details.menu[open], .sheet-menu[open]:not(.story-share)"), function (d) {
+      if (d.fold) d.fold.cancel(); // still opening, it would open again
       d.open = false;
       d.querySelector("summary").focus();
     });
@@ -621,14 +827,17 @@
     navigator.serviceWorker.register(pages.createScriptURL("/sw.js"), { updateViaCache: "none" });
   }
 
-  // sheet fetches a link's page and shows its main content in a bottom
-  // sheet: a scrim behind, focus kept inside, closed by its button, the
-  // scrim or Escape, with focus back on the link. Failing that, it goes
-  // to the page.
-  function sheet(a) {
-    var url = a.href;
+  // sheet fetches a page and shows its main content in a bottom sheet: a
+  // scrim behind, focus kept inside, closed by its button, the scrim or
+  // Escape, and then closed is called. With task, the page under it is
+  // done with once the sheet's form is saved (post) or a link in it is
+  // followed. Failing that, it goes to the page. What it returns resolves
+  // once either is done.
+  var opening = false;
+  function sheet(url, closed, task) {
+    opening = true;
     root.classList.add("loading");
-    fetchPage(url).then(function (doc) {
+    return fetchPage(url, 0, task).then(function (doc) {
       root.classList.remove("loading");
       var main = doc.querySelector("main");
       if (!main) throw new Error("no main");
@@ -638,6 +847,15 @@
       box.className = "sheet";
       box.setAttribute("role", "dialog");
       box.setAttribute("aria-modal", "true");
+      if (task) {
+        box.dataset.task = "";
+        box.addEventListener("click", function (ev) {
+          var a = ev.target.closest("a[href]");
+          if (!a || ev.defaultPrevented || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+          ev.preventDefault();
+          location.replace(a.href);
+        });
+      }
       var head = main.querySelector("h1");
       if (head && head.id) box.setAttribute("aria-labelledby", head.id);
       var grab = document.createElement("span");
@@ -645,6 +863,7 @@
       var close = document.createElement("button");
       close.type = "button";
       close.className = "close";
+      close.dataset.hook = "close";
       close.setAttribute("aria-label", document.body.dataset.close || "Close");
       close.appendChild(icon(paths.close));
       var body = document.createElement("div");
@@ -656,24 +875,34 @@
       box.appendChild(close);
       box.appendChild(body);
       document.body.appendChild(scrim);
+      var saidUnder = said;
+      if (body.querySelector("[data-live], [data-swap]")) sayIn(box); // the page under it isn't read
       document.body.appendChild(box);
       root.classList.add("sheeted");
       enhance(body);
+      strips(body);
+      watch(body);
       var shut = function () {
         document.removeEventListener("keydown", keys, true);
         root.classList.remove("sheeted");
         scrim.remove();
         box.remove();
-        a.focus();
+        said = saidUnder;
+        closed();
       };
       var keys = function (ev) {
         if (ev.key === "Escape") {
           ev.stopPropagation();
           shut();
         } else if (ev.key === "Tab") {
-          var f = box.querySelectorAll("a[href], button:not([disabled]), input:not([type=hidden]):not([disabled]), select, textarea");
+          var f = Array.prototype.filter.call(box.querySelectorAll("a[href], button:not([disabled]), input:not([type=hidden]):not([disabled]), select, textarea"), function (e) {
+            return e.tabIndex >= 0 && e.getClientRects().length;
+          });
           var first = f[0], last = f[f.length - 1];
-          if (ev.shiftKey && document.activeElement === first) {
+          if (!box.contains(document.activeElement)) { // redrawn from under it
+            ev.preventDefault();
+            first.focus();
+          } else if (ev.shiftKey && document.activeElement === first) {
             ev.preventDefault();
             last.focus();
           } else if (!ev.shiftKey && document.activeElement === last) {
@@ -688,8 +917,8 @@
       var focus = box.querySelector("[autofocus]") || close;
       focus.focus();
     }).catch(function (err) {
-      if (err.message !== "moved") location.assign(url);
-    });
+      if (err.message !== "moved") location[task ? "replace" : "assign"](url);
+    }).then(function () { opening = false; });
   }
 
   // post sends a form and goes where the server says, as posting it would,
@@ -699,55 +928,144 @@
   // field to fix, something gone) is a page, shown in place, but for a
   // server's error, which says why if it can, or an answer that isn't a
   // page: the form stays, as it holds the only copy of what was typed.
+  // Settings (data-autosave) are sent even if the page is left meanwhile,
+  // and once saved redraw only their regions, if they name them.
+  // A button marked data-sheet leads to a form that opens as a sheet here
+  // (unless what it sent was saved before, and leads where that did);
+  // closed, the page is drawn again, as what was sent has changed it, or
+  // the title's shows if the page was done with.
   function post(form, button) {
-    var task = form.dataset.task !== undefined && !form.closest(".sheet");
+    var auto = form.dataset.autosave;
+    var task = (form.closest(".sheet") || form).dataset.task !== undefined;
     var data = new FormData(form);
     if (button && button.name) data.append(button.name, button.value);
     // A picked image goes as the copy read when it was picked (imageField).
     each(form.querySelectorAll("[data-image-field]"), function (f) {
       if (f.picked) data.set("image", f.picked, f.picked.name);
     });
-    var values = filled(form);
+    var values = form.sending = filled(form);
     var ready = function () {
       delete form.dataset.sent;
       busy(button, false);
       root.classList.remove("loading");
     };
-    fetch(form.getAttribute("action"), {
-      method: "POST", body: form.enctype === "multipart/form-data" ? data : new URLSearchParams(data), credentials: "same-origin", headers: { "Butaca-Go": "1" },
+    // again sends a setting that was changed again while it was being saved
+    // (its change event left it to this), or is back as it was after a save
+    // that failed, which may still arrive (unsure).
+    form.again = false;
+    var again = function (unsure) {
+      if (!form.again || filled(form) === values) return false;
+      ready();
+      if (unsure || filled(form) !== savedOf(form)) form.requestSubmit();
+      return true;
+    };
+    var stay = function () {
+      ready();
+      poll(auto.split(" "));
+    };
+    afterDrops(function () {
+      return send(form, data);
     }).then(function (r) {
       try {
         sessionStorage.setItem("changed", String(Date.now()));
       } catch (e) {}
       var to = r.headers.get("Butaca-Go");
       if (!to && (r.status >= 500 || !/^text\/html/.test(r.headers.get("Content-Type")))) throw r;
-      if (form.dataset.autosave !== undefined && filled(form) !== values) {
-        ready();
-        form.requestSubmit();
+      if (to && auto !== undefined) {
+        form.saved = values;
+        form.sending = null;
+      }
+      if (to && auto && samePage(new URL(to, location.href), location)) {
+        stay();
+        again();
         return;
       }
+      if (auto !== undefined && again()) return;
+      if (to && button && button.dataset.sheet !== undefined && /\/finish(\?|$)/.test(to)) {
+        return sheet(new URL(to, location.href).href, function () {
+          if (task) location.replace(to.replace(/\/finish(\?.*)?$/, ""));
+          else location.reload();
+        }, task).then(function () {
+          ready();
+          var menu = form.closest(".sheet-menu, .row-menu");
+          if (menu) menu.open = false;
+        });
+      }
       if (to) {
-        go(new URL(to, location.href), task, form.dataset.gone);
+        afterDrops(function () {
+          go(new URL(to, location.href), task, form.dataset.gone);
+        });
         return;
       }
       return r.text().then(function (page) {
+        stop(); // its own script takes over
         document.open();
         document.write(pages.createHTML(page));
         document.close();
       });
     }).catch(function (err) {
-      ready();
-      each(form.querySelectorAll("[data-save]"), function (b) {
-        b.hidden = false;
-      });
-      if (!(err instanceof Response)) return say(document.body.dataset.offline);
-      return err.text().then(function (page) {
-        var why = parsePage(page).querySelector("main > .error[role=alert]");
-        say(why ? why.textContent : document.body.dataset.failed);
-      }).catch(function () {
-        say(document.body.dataset.failed);
+      if (auto === undefined) {
+        ready();
+        if (form.missed) form.missed();
+        if (window.butaca.unskip) window.butaca.unskip();
+        return failed(err, document.body.dataset.offline);
+      }
+      return asKept(form).then(function (asked) {
+        if (again(true)) return;
+        if (savedOf(form) === values) { // only the answer was lost
+          if (auto) return stay();
+          if (asked) return location.reload();
+        }
+        ready();
+        put(form, form.saved);
+        if (!asked && auto) poll(auto.split(" ")); // until it answers
+        return failed(err, document.body.dataset.offlineSetting);
       });
     });
+  }
+
+  function send(form, data) {
+    return fetch(form.getAttribute("action"), {
+      keepalive: form.dataset.autosave !== undefined, method: "POST", body: form.enctype === "multipart/form-data" ? data : new URLSearchParams(data), credentials: "same-origin", headers: { "Butaca-Go": "1" },
+    });
+  }
+
+  // afterDrops does f once the rows dropped beside a form are saved
+  // (reorder.js's drops), those dropped meanwhile too, so the page it leads
+  // to has them in order; or after a few seconds, if they're not.
+  function afterDrops(f) {
+    if (!window.butaca.drops) return f();
+    var late = new Promise(function (done) {
+      setTimeout(function () { done(true); }, 5000);
+    });
+    var wait = function (last) {
+      var drops = window.butaca.drops;
+      if (!drops || drops === last) return f();
+      return Promise.race([drops, late]).then(function (over) {
+        if (over !== true) return wait(drops);
+        window.butaca.skipDrop(); // given up on, by what comes next too
+        return f();
+      });
+    };
+    return wait();
+  }
+
+  // ticked is the titles ticked in a form whose button counts them
+  // (data-tally), by value; none in any other.
+  function ticked(form) {
+    var out = {};
+    if (form && form.querySelector("button[data-tally]")) {
+      each(form.querySelectorAll("input[type=checkbox]:checked"), function (i) {
+        out[i.value] = true;
+      });
+    }
+    return out;
+  }
+
+  function tally(b) {
+    var n = Object.keys(ticked(b.form)).length;
+    b.textContent = n ? (n === 1 ? b.dataset.tallyOne : b.dataset.tallyOther.replace("%d", n)) : b.dataset.tally;
+    b.disabled = !n;
   }
 
   // filled is what a form would send, to tell whether it changed.
@@ -792,10 +1110,13 @@
     });
   }
 
-  // say floats a message of something that went wrong.
+  // say floats a message of something that went wrong, over the sheet if
+  // one is open, in place of the one before.
+  var warned;
   function say(text) {
-    var t = el("div", { "class": "toast", "data-hook": "toast", role: "alert" }, [text]);
-    document.querySelector("main").prepend(t);
+    if (warned) warned.remove();
+    var t = warned = el("div", { "class": "toast", "data-hook": "toast", role: "alert" }, [text]);
+    (document.querySelector(".sheet") || document.querySelector("main")).prepend(t);
     float(t);
   }
 
@@ -813,6 +1134,54 @@
 
   function samePage(a, b) {
     return a.origin === b.origin && a.pathname === b.pathname && a.search === b.search;
+  }
+
+  // failed says why a form wasn't saved: what the server's error page says,
+  // or that there was no answer. What the page said of an earlier try goes.
+  function failed(err, offline) {
+    each(document.querySelectorAll("main > .error[role=alert]"), function (e) { e.remove(); });
+    if (!(err instanceof Response)) return say(offline);
+    return err.text().then(function (page) {
+      var why = parsePage(page).querySelector("main > .error[role=alert]");
+      say(why ? why.textContent : document.body.dataset.failed);
+    }).catch(function () {
+      say(document.body.dataset.failed);
+    });
+  }
+
+  // A form that saves by itself knows what the server has of it (savedOf,
+  // as filled gives it: at first what it was drawn with), so that it never
+  // shows something else as saved. asKept asks the server, and says whether
+  // it answered: a save whose answer was lost may have arrived.
+  function savedOf(form) {
+    if (form.saved === undefined) {
+      var drawn = form.cloneNode(true);
+      drawn.reset();
+      form.saved = filled(drawn);
+    }
+    return form.saved;
+  }
+
+  function asKept(form) {
+    return fetchPage(location.href, 10000).then(function (doc) {
+      var there = twin(form, doc);
+      if (there) form.saved = filled(there);
+      return true;
+    }).catch(function () { return false; });
+  }
+
+  function twin(form, doc) {
+    return Array.prototype.filter.call(doc.querySelectorAll("form[data-autosave]"), function (f) {
+      return f.getAttribute("action") === form.getAttribute("action");
+    })[0];
+  }
+
+  // put sets a form's boxes and choices to values (filled's).
+  function put(form, values) {
+    var q = new URLSearchParams(values);
+    each(form.querySelectorAll("[type=checkbox], [type=radio]"), function (i) {
+      i.checked = q.getAll(i.name).indexOf(i.value) >= 0;
+    });
   }
 
   function changedSince(when) {
@@ -870,7 +1239,7 @@
   });
   function remember() {
     try {
-      if (document.querySelector("a[data-back]:not([data-back=also])") || /^\/(entries|passes|plays|recommendations|activity)\//.test(location.pathname)) return;
+      if (document.querySelector("a[data-back]:not([data-back=also])") || /^\/(entries|passes|plays|recommendations|activity|backlog)\//.test(location.pathname)) return;
       var h1 = document.querySelector("h1");
       sessionStorage.setItem("back", JSON.stringify({
         url: location.pathname + location.search + location.hash,
@@ -890,7 +1259,7 @@
       var strip = a.parentNode, r = a.getBoundingClientRect(), n = strip.getBoundingClientRect();
       strip.scrollLeft += r.left - n.left - (n.width - r.width) / 2;
     });
-    each(scope.querySelectorAll("nav.strip, .chips.type-strip"), function (strip) {
+    each(scope.querySelectorAll("nav.strip, .chips.type-strip, .chips.ticked-strip"), function (strip) {
       var wrap = document.createElement("div");
       wrap.className = "strip-wrap";
       wrap.dataset.hook = "strip";
@@ -923,32 +1292,45 @@
 
   function watch(scope) {
     if (!nearing) return;
-    each(scope.querySelectorAll("a[data-grow]"), function (a) {
-      nearing.observe(a);
+    each(scope.querySelectorAll("[data-grow]"), function (a) {
+      var list = a.closest(".sheet") && a.closest("[id]"); // a sheet's list scrolls on its own
+      a.nearing = list ? nears(list) : nearing;
+      a.nearing.observe(a);
     });
   }
 
   // grow fetches the rows of a long list after the ones it shows and adds
   // them to it; the address follows, so Back and a reload show as many.
   // Forms sent from the list (their hidden n) come back to as many too.
-  // Failing, it says so by its link, which tries again when tapped.
+  // Failing, it says so by its link, which tries again when tapped. In a
+  // form that saves what's ticked, the link is a button sending that along.
   function grow(a) {
     if (a.growing) return;
     a.growing = true;
-    if (nearing) nearing.unobserve(a);
+    if (a.nearing) a.nearing.unobserve(a);
     var foot = a.parentNode, box = a.closest("[id]");
     var failed = foot.querySelector(".grow-failed");
     if (failed) failed.remove();
     busy(a, true);
-    var url = new URL(a.href);
+    var more = a.form ? searched(a.form, a) : a.href, url = new URL(more);
     url.searchParams.set("from", a.dataset.grow);
     fetchPage(url.href).then(function (doc) {
+      if (box && !box.isConnected) return; // searched again, or its sheet shut
       var there = box && doc.getElementById(box.id);
       if (!there) throw new Error("no list");
+      // Ticked or not as it is by now, not as it was asked for.
+      var now = ticked(a.form);
+      if (a.form) each(there.querySelectorAll("input[type=checkbox]"), function (i) {
+        i.checked = !!now[i.value];
+      });
       join(box, there, foot);
-      history.replaceState(history.state, "", a.href);
+      if (box.closest(".sheet")) {
+        watch(box);
+        return;
+      }
+      history.replaceState(history.state, "", more);
       remember();
-      var n = new URL(a.href).searchParams.get("n");
+      var n = new URL(more).searchParams.get("n");
       each(document.querySelectorAll("form input[type=hidden][name=n]"), function (i) {
         i.value = n;
       });
@@ -976,7 +1358,7 @@
       shown[li.dataset.key] = true;
     });
     each(there.children, function (c) {
-      if (c.querySelector("a[data-grow]")) {
+      if (c.querySelector("[data-grow]")) {
         next = c;
         return;
       }
@@ -1030,14 +1412,15 @@
   }
 
   // fetchPage gets a page as a document. Sent somewhere else (a match
-  // decided meanwhile), it goes there instead.
-  function fetchPage(url, timeout) {
+  // decided meanwhile), it goes there instead, in place of this page if
+  // that's done with.
+  function fetchPage(url, timeout, done) {
     var opts = { credentials: "same-origin", cache: "no-store" };
     if (timeout && AbortSignal.timeout) opts.signal = AbortSignal.timeout(timeout);
     return fetch(url, opts).then(function (r) {
       if (!r.ok) throw new Error(r.status);
       if (r.redirected) {
-        location.assign(r.url);
+        location[done ? "replace" : "assign"](r.url);
         throw new Error("moved");
       }
       return r.text();
@@ -1059,10 +1442,14 @@
     return ids.every(function (id) {
       var here = document.getElementById(id), there = doc.getElementById(id);
       if (!here || !there) return false;
+      // Drawn as it is, it stays, with the focus and a press under way.
+      if (add && here.isEqualNode(there)) return true;
+      var at = here.contains(document.activeElement) && document.activeElement;
       var list = add && here.querySelector(":scope > [data-append]"), more = there.querySelector(":scope > [data-append]");
       if (!list || !more || !list.querySelector("[data-key]")) {
         if (!add) there.classList.add("redrawn");
         here.replaceWith(document.adoptNode(there));
+        if (at) refocus(at, there);
         watch(there);
         strips(there);
         return true;
@@ -1095,15 +1482,27 @@
     });
   }
 
+  // refocus gives the focus that was on an element to the one that has
+  // taken its place in a region, if there's one.
+  function refocus(was, region) {
+    var same = function (e) {
+      return ["id", "name", "value", "href", "aria-label"].every(function (a) { return e.getAttribute(a) === was.getAttribute(a); }) &&
+        e.textContent === was.textContent && (e.form && e.form.getAttribute("action")) === (was.form && was.form.getAttribute("action"));
+    };
+    var now = Array.prototype.filter.call(region.querySelectorAll(was.tagName), same)[0];
+    if (now) now.focus({ preventScroll: true });
+  }
+
   // A redrawn region is new elements, which a screen reader doesn't read
   // out by itself: what a search found (data-say) goes through one that
   // stays. As it's typed, a count that stays the same isn't read again; a
   // search sent on purpose (entered) always is, which takes emptying the
   // element first.
   var said, sayAgain;
-  if (document.querySelector("[data-live]")) {
+  if (document.querySelector("[data-live], [data-swap], [data-poll], [data-autosave]")) sayIn(document.body);
+  function sayIn(box) {
     said = el("p", { "class": "sr", "aria-live": "polite" });
-    document.body.append(said);
+    box.append(said);
   }
   function announce(ids, entered) {
     var found = [];
@@ -1124,28 +1523,46 @@
   }
 
   // swap runs a search form's query and redraws its regions (ids); the
-  // address follows, so a reload shows the same. Should anything fail, the
-  // form loads the page as it would without JavaScript.
+  // address follows, so a reload shows the same, but for a sheet's, which
+  // isn't the page's. Should anything fail, the form loads the page as it
+  // would without JavaScript; while it's being saved, which leads on by
+  // itself, that waits (missed), and only a save that fails searches again.
   function swap(form, button, ids, entered) {
-    var url = new URL(form.action);
-    url.search = new URLSearchParams(button ? new FormData(form, button) : new FormData(form)).toString();
+    if (!form.isConnected) return; // its sheet was shut
+    var url = new URL(searched(form, button));
     ids.forEach(function (id) {
       var r = document.getElementById(id);
       if (r) r.setAttribute("aria-busy", "true");
     });
     var mine = form.asked = (form.asked || 0) + 1;
+    form.missed = null;
+    var had = chosen(form);
     fetchPage(url.href).then(function (doc) {
-      if (mine !== form.asked) return;
+      if (mine !== form.asked || !form.isConnected) return;
+      if (had !== chosen(form)) {
+        swap(form, button, ids, entered); // ticked or picked meanwhile, which the answer lacks
+        return;
+      }
       if (!redraw(doc, ids, false)) throw new Error("no region");
+      each(form.querySelectorAll("button[data-tally]"), tally); // one ticked may be gone
       announce(ids, entered);
-      history.replaceState(null, "", url.href);
-      remember();
+      if (!form.closest(".sheet")) {
+        history.replaceState(null, "", url.href);
+        if (nav && nav.currentEntry && nav.updateCurrentEntry) nav.updateCurrentEntry({ state: { task: task } });
+        remember();
+      }
       poll();
     }).catch(function (err) {
-      if (err.message !== "moved") location.assign(url.href);
+      if (err.message === "moved" || mine !== form.asked || !form.isConnected) return;
+      if (form.dataset.sent === "1") {
+        form.missed = function () { swap(form, null, ids, entered); };
+        return;
+      }
+      location.assign(searched(form, button)); // with what's ticked by now
     }).finally(function () {
-      delete form.dataset.sent;
       busy(button, false);
+      if (mine !== form.asked || !form.isConnected) return; // another is under way, or its sheet was shut
+      if (form.dataset.sent === "search") delete form.dataset.sent;
       ids.forEach(function (id) {
         var r = document.getElementById(id);
         if (r) r.removeAttribute("aria-busy");
@@ -1153,42 +1570,101 @@
     });
   }
 
+  // chosen is what's ticked and picked in a form, to tell a change by.
+  function chosen(form) {
+    return Array.prototype.filter.call(form.elements, function (i) {
+      return i.checked || i.tagName === "SELECT";
+    }).map(function (i) {
+      return i.name + "=" + i.value;
+    }).concat(Object.keys(ticked(form))).sort().join();
+  }
+
+  // searched is the page a form's search leads to, sent with button (or
+  // none): the form's own, or that of its button for searching.
+  function searched(form, button) {
+    var by = form.querySelector("button[formmethod=get]");
+    var url = new URL(by ? by.formAction : form.action);
+    url.search = new URLSearchParams(button ? new FormData(form, button) : new FormData(form)).toString();
+    return url.href;
+  }
+
   // While a page shows something still under way (data-poll="id…": a
   // provider searching, seasons being found, matches waiting), it fetches
   // itself and redraws those regions until that's done, or loads the page
-  // if they're gone. Links to check by hand (data-fallback) hide meanwhile,
-  // and come back if it gives up.
-  var polling = false;
-  function poll() {
-    if (polling || !document.querySelector("[data-poll]")) return;
+  // if they're gone. One that can't be fetched is asked for again. Links to
+  // check by hand (data-fallback) hide meanwhile, and come back if it gives
+  // up, after some 40 minutes. A setting just saved has its regions (saved)
+  // redrawn at once: a page asked for before that no longer counts.
+  var polling, owed, asking, tries, timer;
+  function poll(saved) {
+    if (!saved && (polling || !document.querySelector("[data-poll]"))) return;
     polling = true;
     root.classList.add("polling");
-    var tries = 0;
-    var stop = function () {
-      polling = false;
-      root.classList.remove("polling");
-    };
-    var tick = function () {
-      if (document.hidden) {
-        document.addEventListener("visibilitychange", tick, { once: true });
-        return;
-      }
-      var el = document.querySelector("[data-poll]");
-      var ids = el ? el.dataset.poll.split(" ") : [];
-      if (!el || !ids.every(function (id) { return document.getElementById(id); })) return stop();
-      var url = location.href;
-      fetchPage(url, 20000).then(function (doc) {
-        if (url === location.href && !redraw(doc, ids, true)) {
+    owed = (owed || []).concat(saved || []);
+    asking = asking || 0;
+    tries = 0;
+    clearTimeout(timer);
+    if (saved) tick();
+    else wait();
+  }
+  function tick() {
+    var mine = ++asking;
+    if (document.hidden) {
+      document.addEventListener("visibilitychange", function () {
+        if (mine === asking) tick();
+      }, { once: true });
+      return;
+    }
+    var el = document.querySelector("[data-poll]");
+    var ids = owed.concat(el ? el.dataset.poll.split(" ") : []).filter(function (id, i, all) { return all.indexOf(id) === i; });
+    if (!ids.length || !ids.every(function (id) { return document.getElementById(id); })) return stop();
+    var url = location.href;
+    fetchPage(url, 20000).then(function (doc) {
+      if (mine !== asking) return;
+      // One being sent leads elsewhere, or holds what was typed.
+      if (document.querySelector("form[data-sent]:not([data-autosave])")) return wait();
+      // A sheet that's up in a region stays, and they wait for it.
+      if (ids.some(function (id) { return document.getElementById(id).querySelector(".sheet-menu[open]"); })) return wait();
+      if (Date.now() > arriving) owed = [];
+      if (url === location.href) {
+        var was = status(ids);
+        if (!redraw(doc, ids, true)) {
           location.reload();
           return;
         }
-        wait();
-      }).catch(stop);
-    };
-    var wait = function () {
-      if (!document.querySelector("[data-poll]") || ++tries > 300) return stop();
-      setTimeout(tick, tries <= 10 ? 1000 : 3000);
-    };
-    wait();
+        if (said && status(ids) !== was) said.textContent = status(ids);
+        // One with no regions changes the page: it's loaded again (arrive).
+        each(document.querySelectorAll('form[data-autosave]:not([data-autosave=""])'), function (f) {
+          var there = twin(f, doc);
+          if (!there || f.dataset.sent || filled(f) !== savedOf(f)) return;
+          f.saved = filled(there);
+          put(f, f.saved);
+        });
+      }
+      wait();
+    }).catch(function (err) {
+      if (mine !== asking) return;
+      if (/^(moved|4..)$/.test(err.message)) stop(); // gone elsewhere, or for good
+      else wait();
+    });
+  }
+  function wait() {
+    if (!owed.length && !document.querySelector("[data-poll]") || ++tries > 300) return stop();
+    timer = setTimeout(tick, tries <= 10 ? 1000 : tries <= 100 ? 3000 : 10000);
+  }
+  function stop() {
+    clearTimeout(timer);
+    asking++;
+    polling = false;
+    owed = [];
+    root.classList.remove("polling");
+  }
+
+  // status is what regions say of how something is doing, to read out
+  // when it changes.
+  function status(ids) {
+    return ids.map(function (id) {
+      return Array.prototype.map.call(document.querySelectorAll("#" + id + " [role=status]"), function (s) { return s.textContent.trim(); }).join(" ");
+    }).join(" ").trim();
   }
 })();

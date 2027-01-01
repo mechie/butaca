@@ -12,6 +12,7 @@ import (
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/titles"
 	"github.com/mechie/butaca/kit/mcp"
 )
 
@@ -47,7 +48,7 @@ type Grant struct {
 }
 
 // WriteTools lists the write tools' names, for the server's instructions.
-var WriteTools = []string{"find_work", "add_work", "import_works", "start_pass", "finish_pass", "edit_pass", "delete_pass", "take_off_backlog", "set_owned", "undo_action"}
+var WriteTools = []string{"find_work", "add_work", "import_works", "start_pass", "finish_pass", "edit_pass", "delete_pass", "take_off_backlog", "add_recommender", "set_owned", "undo_action"}
 
 // Tools returns the write tools acting for g.
 func (a *Assistant) Tools(g Grant) []mcp.Tool {
@@ -72,6 +73,8 @@ func (a *Assistant) Tools(g Grant) []mcp.Tool {
 		"with":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "People it was shared with, by name or alias; only people already in the library."},
 		"format":   map[string]any{"type": "string", "description": "e.g. ebook, audiobook, cinema, streaming."},
 	}
+	recommendedBy := map[string]any{"type": "array", "maxItems": store.MaxPeople, "items": map[string]any{"type": "string"},
+		"description": "People who recommended it to the user, by name or alias. Only people already in the library: anyone else is refused, and nothing changes."}
 	return []mcp.Tool{
 		{
 			Name: "find_work", Title: "Find a work to add",
@@ -87,13 +90,16 @@ func (a *Assistant) Tools(g Grant) []mcp.Tool {
 		{
 			Name: "add_work", Title: "Add a work",
 			Description: "Add a work to the library, by a link to its page on TMDB, IMDb or AniList, or by source, type and id from find_work (which finds what other sites' links name). " +
-				"On the backlog unless backlog is false. A work already in the library isn't added again: its entry is returned, and put on the backlog if asked.",
+				"On the backlog unless backlog is false. When the user says who recommended it, say so in recommended_by. " +
+				"A work already in the library isn't added again: its entry is returned, put on the backlog if asked, and its recommenders added.",
 			InputSchema: mcp.Schema(map[string]any{
-				"link":    map[string]any{"type": "string"},
-				"source":  map[string]any{"type": "string"},
-				"type":    typeProp,
-				"id":      map[string]any{"type": "string"},
-				"backlog": map[string]any{"type": "boolean", "description": "Default true."},
+				"link":                map[string]any{"type": "string"},
+				"source":              map[string]any{"type": "string"},
+				"type":                typeProp,
+				"id":                  map[string]any{"type": "string"},
+				"backlog":             map[string]any{"type": "boolean", "description": "Default true."},
+				"recommended_by":      recommendedBy,
+				"recommendation_note": map[string]any{"type": "string", "description": "What they said about it, if the user told you."},
 			}),
 			Annotations: mcp.Writes(false, true, true),
 			Call:        t.addWork,
@@ -167,6 +173,21 @@ func (a *Assistant) Tools(g Grant) []mcp.Tool {
 			Call:        t.takeOffBacklog,
 		},
 		{
+			Name: "add_recommender", Title: "Say who recommended a title",
+			Description: "Record who recommended an entry in the library to the user (\"Alex says I should watch this\"). This isn't for your own suggestions. " +
+				"For a work not in the library yet, use add_work with recommended_by. Someone it already says recommended it stays as they are, note and date too. " +
+				"If a name isn't found, tell the user: only they can add people, in Butaca.",
+			InputSchema: mcp.Schema(map[string]any{
+				"entry_id":       entryProps(nil)["entry_id"],
+				"title":          entryProps(nil)["title"],
+				"recommended_by": recommendedBy,
+				"note":           map[string]any{"type": "string", "description": "What they said about it, if the user told you."},
+				"date":           map[string]any{"type": "string", "description": "When they recommended it: YYYY, YYYY-MM or YYYY-MM-DD, only if the user said."},
+			}, "recommended_by"),
+			Annotations: mcp.Writes(false, true, false),
+			Call:        t.addRecommender,
+		},
+		{
 			Name: "set_owned", Title: "Say where games are owned",
 			Description: fmt.Sprintf("Mark up to %d games in the library as owned on a store, as when the user lists what they have there. "+
 				"Those already owned there stay as they are. A title that isn't in the library, or that several games have, is listed and left out: "+
@@ -212,10 +233,19 @@ func (t *toolset) id(s, what string) (int64, error) {
 // What else it spends (an import's titles) is spent with the write, or
 // not at all.
 func (t *toolset) record(ctx context.Context, tool string, fn func(ctx context.Context) (string, error), also ...spend) (string, error) {
+	return t.recordAs(ctx, func(ctx context.Context) (string, string, error) {
+		subject, err := fn(ctx)
+		return tool, subject, err
+	}, also...)
+}
+
+// recordAs is record for a write that says itself which tool tells what it
+// did (store.RecordAs).
+func (t *toolset) recordAs(ctx context.Context, fn func(ctx context.Context) (tool, subject string, err error), also ...spend) (string, error) {
 	if err := t.a.budgets.takeAll(t.g.ID, append([]spend{{writesLimit, 1}}, also...)...); err != nil {
 		return "", err
 	}
-	id, err := t.st().Record(ctx, t.g.UserID, t.g.ID, tool, fn)
+	id, err := t.st().RecordAs(ctx, t.g.UserID, t.g.ID, fn)
 	if err != nil {
 		return "", t.explain(err)
 	}
@@ -258,7 +288,8 @@ func (t *toolset) told(ctx context.Context, id int64) (string, error) {
 	for _, e := range entries {
 		fmt.Fprintf(&b, "%s (entry %s):\n", e.Title, t.a.s.IDs.Encode(e.EntryID))
 		for _, c := range slices.Backward(e.Changes) {
-			if !c.Shown() {
+			// What a work the user had gets from its provider isn't undone.
+			if !c.Shown() || c.Table == "works" && !e.Added {
 				continue
 			}
 			h := describeChange(t.p, c)
@@ -327,33 +358,108 @@ func seasonNumbered(e store.Entry, n int) (int64, error) {
 	return 0, fmt.Errorf("%s has no season %d here (%d known)", e.Work.Shown(), n, len(e.Seasons))
 }
 
-// people checks that every name is someone in the library (a name or an
-// alias): a pass never makes a person, as people have no Undo.
-func (t *toolset) people(ctx context.Context, names []string) ([]string, error) {
+// people finds who the names (or aliases) given are in the library, each
+// once. A name that's nobody's is refused: an assistant never makes a
+// person, as people have no Undo, so it hands the store IDs, not names.
+func (t *toolset) people(ctx context.Context, names []string) ([]int64, error) {
 	if len(names) == 0 {
 		return nil, nil
+	}
+	if len(names) > store.MaxPeople {
+		return nil, fmt.Errorf("name at most %d people", store.MaxPeople)
 	}
 	all, err := t.st().People(ctx, t.g.UserID)
 	if err != nil {
 		return nil, err
 	}
+	var ids []int64
 	var unknown []string
 	for _, n := range names {
-		if !slices.ContainsFunc(all, func(p store.PersonSummary) bool {
-			return store.SameName(p.Name, n) || slices.ContainsFunc(p.Aliases, func(a string) bool { return store.SameName(a, n) })
-		}) {
+		who, could := called(all, n)
+		if len(could) > 0 {
+			return nil, fmt.Errorf("%q could be any of these: %s. Nothing changed. Ask the user which, and call again with a name or alias only they have, "+
+				"written so; the user can give them one in Butaca", n, strings.Join(could, "; "))
+		}
+		if len(who) == 0 {
 			unknown = append(unknown, n)
+		}
+		for _, id := range who {
+			if !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
 		}
 	}
 	if len(unknown) == 0 {
-		return names, nil
+		return ids, nil
 	}
-	var known []string
+	msg := "not people in the library: " + strings.Join(unknown, ", ") + "."
+	if len(all) > 0 {
+		var known []string
+		for _, p := range all {
+			known = append(known, p.Name)
+		}
+		msg += " Known: " + strings.Join(known, ", ") + "."
+	}
+	return nil, errors.New(msg + " Nothing changed. Only the user can add people, in Butaca")
+}
+
+// called finds the people with a name or alias: an alias (which can name
+// several people) before a name, as the names on a form resolve. When
+// none is written so, it's one that differs only in accents, punctuation
+// and spaces (titles.Plain). If it could be more than one person's, by
+// name, or by spellings of different people, it returns nobody's ID, but
+// what each is called.
+func called(all []store.PersonSummary, name string) (ids []int64, could []string) {
+	is := func(s string) bool { return store.SameName(s, name) }
 	for _, p := range all {
-		known = append(known, p.Name)
+		if slices.ContainsFunc(p.Aliases, is) {
+			ids = append(ids, p.ID)
+		}
 	}
-	return nil, fmt.Errorf("not people in the library: %s. Known: %s. The user adds people in Butaca",
-		strings.Join(unknown, ", "), strings.Join(known, ", "))
+	if len(ids) > 0 {
+		return ids, nil
+	}
+	for _, p := range all {
+		if !is(p.Name) {
+			continue
+		}
+		ids = append(ids, p.ID)
+		if len(p.Aliases) > 0 {
+			could = append(could, p.Name+" (also "+strings.Join(p.Aliases, ", ")+")")
+		} else {
+			could = append(could, p.Name)
+		}
+	}
+	switch len(ids) {
+	case 0:
+	case 1:
+		return ids, nil
+	default:
+		return nil, could
+	}
+	plain := titles.Plain(name)
+	if plain == "" {
+		return nil, nil
+	}
+	several := false
+	var spelled []string // the spellings seen
+	for _, p := range all {
+		for _, s := range append([]string{p.Name}, p.Aliases...) {
+			if titles.Plain(s) != plain || slices.ContainsFunc(spelled, func(o string) bool { return store.SameName(o, s) }) {
+				continue
+			}
+			who, same := called(all, s) // someone's: it's written so
+			if len(same) == 0 {
+				same = []string{s}
+			}
+			several = several || len(same) > 1 || len(spelled) > 0 && !slices.Equal(who, ids)
+			spelled, could, ids = append(spelled, s), append(could, same...), who
+		}
+	}
+	if several {
+		return nil, could
+	}
+	return ids, nil
 }
 
 // date reads a date argument; "" is today.

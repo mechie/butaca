@@ -641,6 +641,58 @@ func TestUntrackedCopies(t *testing.T) {
 	}
 }
 
+// A game ignored on Steam stays ignored on another store while Steam is
+// disconnected or another account's, and brought back there, it stays so.
+func TestUntrackedSteamAway(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	const first, other = "76561190000000001", "76561190000000002"
+	steam := func(at time.Time) {
+		t.Helper()
+		// Steam says when Moth was played, and 0 minutes: a bad answer, still a game owned.
+		check(t, s.SaveSteamGames(ctx, u, []SteamOwned{{AppID: 1, Name: "Kite"}, {AppID: 2, Name: "Moth", LastPlayed: storeAt.AddDate(0, 0, -3)}}, at))
+	}
+	is := func(what, want string) {
+		t.Helper()
+		if got := libraryText(t, s, u, ""); got != want {
+			t.Errorf("%s:\n%s\nwant\n%s", what, got, want)
+		}
+	}
+	check(t, s.SetSteamID(ctx, u, first))
+	steam(storeAt)
+	is("on Steam", "Moth steam 0 unplayed\nKite steam 0 unplayed")
+	check(t, s.SetSteamIgnored(ctx, u, 1, true))
+	check(t, s.ConnectStore(ctx, u, "gog", "", "g"))
+	check(t, s.SaveStoreGames(ctx, u, "gog", "g", []StoreOwned{{ID: "g1", Name: "Kite"}}, storeAt))
+	is("on both", "Moth steam 0 unplayed\nKite steam+gog 0 ignored")
+	check(t, s.SetSteamID(ctx, u, ""))
+	is("disconnected", "Kite gog 0 ignored")
+	check(t, s.SetSteamID(ctx, u, other))
+	is("another account, not read yet", "Kite gog 0 ignored")
+	check(t, s.SetSteamID(ctx, u, ""))
+	check(t, s.SetUntrackedIgnored(ctx, u, rowOf(t, s, u, "gog", "g1"), 0, false))
+	is("brought back", "Kite gog 0 unplayed")
+	check(t, s.SetSteamID(ctx, u, first))
+	steam(storeAt.Add(time.Hour))
+	is("connected again", "Moth steam 0 unplayed\nKite steam+gog 0 unplayed")
+
+	// Two apps of one game, both ignored, are brought back at once; one in
+	// the library hides nothing.
+	check(t, s.SetSteamMatches(ctx, u, []int64{1, 2}, map[int64]SteamMatch{1: {Game: 7001}, 2: {Game: 7001}}, storeAt))
+	check(t, s.SaveStoreGames(ctx, u, "gog", "g", []StoreOwned{{ID: "g1", Name: "Kite", IGDBID: 7001}, {ID: "g2", Name: "Fern"}}, storeAt))
+	check(t, s.SetSteamIgnored(ctx, u, 1, true))
+	check(t, s.SetSteamIgnored(ctx, u, 2, true))
+	check(t, s.SaveSteamGames(ctx, u, []SteamOwned{{AppID: 3, Name: "Fern"}}, storeAt.Add(2*time.Hour)))
+	check(t, s.SetSteamIgnored(ctx, u, 3, true))
+	must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Fern", ExternalIDs: map[string]any{"steam": 3}}))
+	check(t, s.SetSteamID(ctx, u, ""))
+	is("two apps ignored, one tracked", "Fern gog 0 unplayed\nKite gog 0 ignored")
+	check(t, s.SetUntrackedIgnored(ctx, u, rowOf(t, s, u, "gog", "g1"), 0, false))
+	is("both brought back", "Fern gog 0 unplayed\nKite gog 0 unplayed")
+}
+
 // A large library is read by its indexes, without statistics.
 func TestStoreGamesPlan(t *testing.T) {
 	t.Parallel()

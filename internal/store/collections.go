@@ -138,8 +138,8 @@ const (
 
 // FindCollections lists the window w of the collections the user can see
 // of those which picks (AllCollections, OwnCollections or
-// LinkedCollections), whose name holds q (all, with q ""), by name, and
-// counts them all.
+// LinkedCollections), whose name holds q (titles.Search; all, with q ""),
+// by name, and counts them all.
 func (s *Store) FindCollections(ctx context.Context, userID int64, q, which string, w Window) ([]Collection, int, error) {
 	where := visibleCollection + ` AND c.deleted_at IS NULL`
 	switch which {
@@ -150,8 +150,8 @@ func (s *Store) FindCollections(ctx context.Context, userID int64, q, which stri
 	}
 	args := []any{userID}
 	if q = strings.TrimSpace(q); q != "" {
-		where += ` AND c.name LIKE ?2 ESCAPE '\'`
-		args = append(args, likeAny(q))
+		where += ` AND holds(c.name, ?2)`
+		args = append(args, q)
 	}
 	var total int
 	if err := s.q(ctx).QueryRowContext(ctx, `SELECT count(*) FROM collections c WHERE `+where, args...).Scan(&total); err != nil {
@@ -307,8 +307,7 @@ func (s *Store) CollectEntry(ctx context.Context, userID, entryID int64, name, k
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO collection_works (collection_id, work_id, position)
-			VALUES (?1, ?2, (SELECT coalesce(max(position), 0) + 1 FROM collection_works WHERE collection_id = ?1))`, cid, workID)
+		_, err = addToCollection(ctx, tx, cid, workID)
 		return err
 	})
 }
@@ -333,6 +332,46 @@ func namedCollection(ctx context.Context, q querier, userID int64, name string) 
 		return first(sameNamed(ctx, q, userID, name, `SELECT id, name FROM collections WHERE user_id = ? AND deleted_at IS NULL ORDER BY id`))
 	}
 	return id, err
+}
+
+// CollectEntries adds the works of entries, in order, to one of the user's
+// own collections, after what it holds, and returns how many it didn't
+// hold yet. A missing entry adds nothing.
+func (s *Store) CollectEntries(ctx context.Context, userID, collectionID int64, entryIDs []int64) (int, error) {
+	added := 0
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		if err := ownCollection(ctx, tx, userID, collectionID); err != nil {
+			return err
+		}
+		for _, id := range entryIDs {
+			workID, _, err := entryWork(ctx, tx, userID, id)
+			if err != nil {
+				return err
+			}
+			n, err := addToCollection(ctx, tx, collectionID, workID)
+			if err != nil {
+				return err
+			}
+			added += n
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return added, nil
+}
+
+// addToCollection puts a work after a collection's others, and returns
+// how many that added: 0 if it was there.
+func addToCollection(ctx context.Context, tx *sql.Tx, collectionID, workID int64) (int, error) {
+	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO collection_works (collection_id, work_id, position)
+		VALUES (?1, ?2, (SELECT coalesce(max(position), 0) + 1 FROM collection_works WHERE collection_id = ?1))`, collectionID, workID)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
 }
 
 func collectionByName(ctx context.Context, tx *sql.Tx, userID int64, name, kind string) (int64, error) {
@@ -401,38 +440,59 @@ func (s *Store) RemoveFromCollection(ctx context.Context, userID, collectionID, 
 	})
 }
 
-// MoveInCollection swaps a work with its neighbour above (up) or below.
-// Positions are renumbered 1, 2, 3… first, so ties and gaps (from an
-// import's series numbers) don't get in the way.
-func (s *Store) MoveInCollection(ctx context.Context, userID, collectionID, workID int64, up bool) error {
+// MoveInCollection moves a work one place up or down in the user's own
+// collection, or to the top or bottom (MoveTop, …).
+func (s *Store) MoveInCollection(ctx context.Context, userID, collectionID, workID int64, move string) error {
+	where, err := moved(move)
+	if err != nil {
+		return err
+	}
+	return s.placeInCollection(ctx, userID, collectionID, workID, where)
+}
+
+// PlaceInCollection moves a work just above another of the collection (a
+// drag and drop), or to the bottom when before is 0.
+func (s *Store) PlaceInCollection(ctx context.Context, userID, collectionID, workID, before int64) error {
+	return s.placeInCollection(ctx, userID, collectionID, workID, above(workID, before))
+}
+
+// placeInCollection moves a work where where says, as reorder does.
+// Positions are renumbered 1, 2, 3…, so ties and gaps (from an import's
+// series numbers) don't get in the way. Deleted works, which the page
+// doesn't show, stay last.
+func (s *Store) placeInCollection(ctx context.Context, userID, collectionID, workID int64,
+	where func(others []ordered, pos int) (int, bool)) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if err := ownCollection(ctx, tx, userID, collectionID); err != nil {
 			return err
 		}
-		ids, err := queryList(ctx, tx, scanOne[int64], `SELECT cw.work_id FROM collection_works cw JOIN works w ON w.id = cw.work_id
-			WHERE cw.collection_id = ? ORDER BY `+collectionOrder(ctx), collectionID)
+		list := func(deleted string) ([]ordered, error) {
+			return queryList(ctx, tx, func(r scanner) (ordered, error) {
+				var x ordered
+				return x, r.Scan(&x.id)
+			}, `SELECT cw.work_id FROM collection_works cw JOIN works w ON w.id = cw.work_id
+				WHERE cw.collection_id = ? AND w.deleted_at IS `+deleted+` ORDER BY `+collectionOrder(ctx), collectionID)
+		}
+		works, err := list("NULL")
 		if err != nil {
 			return err
 		}
-		i := -1
-		for k, id := range ids {
-			if id == workID {
-				i = k
-			}
+		gone, err := list("NOT NULL")
+		if err != nil {
+			return err
 		}
-		j := i + 1
-		if up {
-			j = i - 1
-		}
-		if i < 0 {
+		pos := slices.IndexFunc(works, func(x ordered) bool { return x.id == workID })
+		if pos < 0 {
 			return ErrNotFound
 		}
-		if j >= 0 && j < len(ids) {
-			ids[i], ids[j] = ids[j], ids[i]
+		works = slices.Delete(works, pos, pos+1)
+		to, ok := where(works, pos)
+		if !ok {
+			return ErrNotFound
 		}
-		for k, id := range ids {
+		for i, w := range append(slices.Insert(works, to, ordered{id: workID}), gone...) {
 			if _, err := tx.ExecContext(ctx, `UPDATE collection_works SET position = ? WHERE collection_id = ? AND work_id = ? AND position IS NOT ?`,
-				k+1, collectionID, id, k+1); err != nil {
+				i+1, collectionID, w.id, i+1); err != nil {
 				return err
 			}
 		}
