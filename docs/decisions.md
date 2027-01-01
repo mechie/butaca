@@ -618,7 +618,7 @@ another work.
 - **A work entered by hand becomes the one picked**, as accepting a
   match does: converted in place, or merged into the catalog's copy, its
   entry into the user's there. Its open match, if imported, is accepted
-  as the user's pick. No Undo: the custom work is gone. A cover uploaded
+  as the user's pick. No Undo, as the page says: the custom work is gone. A cover uploaded
   for it is deleted, here and on accepting a match: the work is now
   shared, and other users would see the upload; its source's cover is
   fetched instead. AniList isn't

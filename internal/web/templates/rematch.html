@@ -49,6 +49,7 @@
               <input type="hidden" name="source" value="{{.Source}}">
               <input type="hidden" name="work" value="{{.ID}}">
               <button class="primary">{{if $current}}{{t "rematch.get_cover"}}{{else}}{{t "rematch.pick"}}{{end}}</button>
+              {{if $e.Work.IsCustom}}<p class="muted">{{t "merge.no_undo"}}</p>{{end}}
             </form>
             {{end}}
           </div>
@@ -68,5 +69,6 @@
     <input type="url" name="link" value="{{$d.Link}}" required aria-label="{{t "rematch.link"}}" placeholder="https://" autocomplete="off" inputmode="url">
     <button>{{t "rematch.use_link"}}</button>
   </form>
+  {{if $e.Work.IsCustom}}<p class="muted">{{t "merge.no_undo"}}</p>{{end}}
 </section>
 {{end}}
