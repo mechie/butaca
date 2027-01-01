@@ -650,3 +650,22 @@ func TestExportLeavesOutStoreSecrets(t *testing.T) {
 		}
 	}
 }
+
+// A work merged into one the user has no entry for keeps what it became,
+// through an export and its import.
+func TestImportMergedIntoUnowned(t *testing.T) {
+	t.Parallel()
+	src, ids := importSource(t)
+	if _, err := src.ExecContext(t.Context(), `UPDATE library_entries SET merged_into = NULL WHERE id = 39; DELETE FROM library_entries WHERE id = 45`); err != nil {
+		t.Fatal(err)
+	}
+	dst := dbtest.Migrated(t)
+	importBytes(t, dst, newUser(t, dst, "alex@example.com"), exportBytes(t, src, 1, false), ids)
+	var into sql.NullString
+	if err := dst.QueryRowContext(t.Context(), `SELECT (SELECT title FROM works WHERE id = w.merged_into) FROM works w WHERE title = 'Old Cover Movie'`).Scan(&into); err != nil {
+		t.Fatal(err)
+	}
+	if into.String != "Cover Movie" {
+		t.Errorf("Old Cover Movie was merged into %q", into.String)
+	}
+}

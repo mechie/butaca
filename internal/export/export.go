@@ -49,9 +49,10 @@ type table struct {
 // catalog the export references: the works of the user's entries, the
 // seasons their passes name, the works in their collections (and in shared
 // collections holding any of their works), and each of those works'
-// parent and seasons. A shared series the user follows or muted comes
-// too, holding their works or not, and so do the works the user's
-// matches name (an imported work a match merged away, trashed).
+// parent and seasons, and the work it was merged into. A shared series
+// the user follows or muted comes too, holding their works or not, and so
+// do the works the user's matches name (an imported work a match merged
+// away, trashed).
 // my_entries reads live and deleted entries apart, so that an index
 // serves each half.
 const scope = `WITH RECURSIVE
@@ -72,6 +73,7 @@ const scope = `WITH RECURSIVE
     UNION SELECT work_id FROM matches WHERE user_id = ?1
     UNION SELECT into_work_id FROM matches WHERE user_id = ?1 AND into_work_id IS NOT NULL
     UNION SELECT w.parent_id FROM works w JOIN my_works m ON w.id = m.id WHERE w.parent_id IS NOT NULL
+    UNION SELECT w.merged_into FROM works w JOIN my_works m ON w.id = m.id WHERE w.merged_into IS NOT NULL
     UNION SELECT w.id FROM works w JOIN my_works m ON w.parent_id = m.id)
 `
 

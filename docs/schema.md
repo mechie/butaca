@@ -420,10 +420,10 @@ the complete export). Built in `internal/export`.
 
 - **What's in it.** The user's row in `users`, their rows of every user
   table, and the catalog rows those reference: the works of their entries
-  and collections, each work's parent and seasons, the works their
-  `matches` name (an imported work merged away, trashed), and shared
-  collections holding any of their works or that they follow
-  (`series_follows`). Trashed rows are included, with
+  and collections, each work's parent and seasons and the work it was
+  merged into, the works their `matches` name (an imported work merged
+  away, trashed), and shared collections holding any of their works or
+  that they follow (`series_follows`). Trashed rows are included, with
   `deleted_at`. Never another user's rows.
 - **What's left out.** `change_log`, `jobs`, `provider_cache`,
   `provider_state`, `schema_migrations`, `app_secrets`, `store_accounts`, `work_store_ids`, `genre_names`, `genre_counts`, `years` and the `oauth_*` tables; generated columns
