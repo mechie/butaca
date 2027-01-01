@@ -440,8 +440,9 @@ the complete export). Built in `internal/export`.
   "schema_version": N, "exported_at": "...Z", "user_id": N, "tables":
   {"users": [{...}], "works": [...], ...}}`. Every exported table is
   present, in an order where each row's references come first. NULL is
-  `null`; JSON columns (`external_ids`, `details`, `metadata`,
-  `custom_genres`, `hints`) are embedded as JSON; booleans stay `0`/`1`.
+  `null`; the objects and lists of JSON columns (`external_ids`,
+  `details`, `metadata`, `custom_genres`, `hints`, `igdb_uids`) are
+  embedded as JSON; booleans stay `0`/`1`.
 - **CSV**: a zip of `<table>.csv` files (a header row of column names,
   then rows) and `manifest.json` (the same header fields, and per table
   its file, columns with `type` and `not_null`, and row count). An empty

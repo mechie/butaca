@@ -179,7 +179,9 @@ var omitColumns = map[string]map[string]bool{
 	"matches": {"candidates": true, "proposal": true},
 }
 
-// jsonColumns hold JSON text; the JSON export embeds them as JSON.
+// jsonColumns hold JSON text; the JSON export embeds their objects and
+// lists as JSON. Anything else goes as the text it is: read back, a
+// string would lose its quotes, and true is refused.
 var jsonColumns = map[string]bool{
 	"external_ids":  true,
 	"details":       true,
@@ -325,7 +327,7 @@ func (r *reader) each(t table, cols []Column, fn func([]any) error) error {
 // JSON writes the user's data as one JSON document: the header's fields,
 // then "tables", an object with every exported table (in import order) as
 // an array of row objects whose keys are the columns, in schema order.
-// JSON columns are embedded as JSON; NULL is null.
+// A JSON column's object or list is embedded as JSON; NULL is null.
 func JSON(ctx context.Context, d *sql.DB, userID int64, now time.Time, w io.Writer) error {
 	r, err := begin(ctx, d, userID, now)
 	if err != nil {
@@ -362,7 +364,7 @@ func JSON(ctx context.Context, d *sql.DB, userID int64, now time.Time, w io.Writ
 					bw.WriteString(", ")
 				}
 				bw.WriteString(jsonString(cols[i].Name) + ": ")
-				if s, ok := v.(string); ok && jsonColumns[cols[i].Name] && json.Valid([]byte(s)) {
+				if s, ok := v.(string); ok && jsonColumns[cols[i].Name] && objectOrList(s) {
 					bw.WriteString(s)
 					continue
 				}
@@ -385,6 +387,12 @@ func JSON(ctx context.Context, d *sql.DB, userID int64, now time.Time, w io.Writ
 	}
 	bw.WriteString("\n  }\n}\n")
 	return bw.Flush()
+}
+
+// objectOrList reports whether s is a JSON object or list.
+func objectOrList(s string) bool {
+	s = strings.TrimLeft(s, " \t\r\n")
+	return (strings.HasPrefix(s, "{") || strings.HasPrefix(s, "[")) && json.Valid([]byte(s))
 }
 
 // Manifest is manifest.json in the CSV export: the header, and each
