@@ -732,7 +732,8 @@ func TestMergeEntriesOwned(t *testing.T) {
 		return must[Added](t)(s.AddFromCatalog(ctx, u, CatalogWork{Type: "game", Title: "Low Tide", Source: "igdb", ExternalIDs: map[string]any{"igdb": id}}, false)).EntryID
 	}
 	a, b := game(10), game(20)
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO steam_games (user_id, app_id, name, minutes, igdb_id) VALUES (?1, 620, 'Low Tide', 90, 20), (?1, 621, 'High Tide', 90, 30)`, u)
+	check(t, s.SetSteamID(ctx, u, "76561190000000001"))
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO steam_games (user_id, app_id, name, minutes, counted, igdb_id) VALUES (?1, 620, 'Low Tide', 90, 90, 20), (?1, 621, 'High Tide', 90, 90, 30)`, u)
 	check(t, err)
 	must[int64](t)(s.AddPass(ctx, u, a, PassInput{Status: "done", Finished: "2020", Service: "gog", Hours: 5}))
 	from := must[int64](t)(s.AddPass(ctx, u, b, PassInput{Status: "done", Finished: "2020", Service: "physical", Platform: "Switch", Hours: 60}))
@@ -791,7 +792,8 @@ func TestMergeEntriesTwoGames(t *testing.T) {
 		}
 	}
 	d := game(`{}`)
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO steam_games (user_id, app_id, name) VALUES (?, 2, 'Low Tide')`, u)
+	check(t, s.SetSteamID(ctx, u, "76561190000000001"))
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO steam_games (user_id, app_id, name, counted) VALUES (?, 2, 'Low Tide', 0)`, u)
 	check(t, err)
 	_, err = s.DB.ExecContext(ctx, `INSERT INTO entry_owned (entry_id, service, state) VALUES (?, 'steam', 'not_owned')`, b)
 	check(t, err)

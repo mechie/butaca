@@ -54,8 +54,13 @@ func (s *Store) SteamID(ctx context.Context, userID int64) (string, error) {
 	return id.String, notFound(err)
 }
 
+// steamRead holds for the steam_games a sync has read from the account
+// connected now: SetSteamID clears both for those of another.
+const steamRead = `(counted IS NOT NULL OR last_played IS NOT NULL)`
+
 // SetSteamID stores the user's SteamID64 (already validated); "" clears
-// it, which stops the sync and keeps the games already synced.
+// it, which stops the sync. The games already synced stay, no longer owned,
+// for what was ignored.
 func (s *Store) SetSteamID(ctx context.Context, userID int64, steamID string) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		// Another account starts with nothing played or unlocked.
@@ -344,7 +349,7 @@ func scanSteamGame(r scanner) (SteamGame, error) {
 // too), with the entries tracking them.
 func (s *Store) steamGames(ctx context.Context, userID int64) ([]SteamGame, error) {
 	games, err := queryList(ctx, s.q(ctx), scanSteamGame, `SELECT `+steamGameCols+` FROM steam_games
-		WHERE user_id = ? AND synced_at = (SELECT max(synced_at) FROM steam_games WHERE user_id = ?)
+		WHERE user_id = ? AND `+steamRead+` AND synced_at = (SELECT max(synced_at) FROM steam_games WHERE user_id = ?)
 		ORDER BY last_played DESC NULLS LAST, minutes DESC, name COLLATE NOCASE, app_id`, userID, userID)
 	if err != nil {
 		return nil, err
@@ -386,35 +391,16 @@ func steamFilter(g SteamGame) string {
 	return SteamUnplayed
 }
 
-// SteamSummary counts the inbox and says when the last sync was.
-type SteamSummary struct {
-	Counts   map[string]int // untracked games per filter
-	Tracked  int
-	LastSync time.Time // zero: never
-}
-
-// SteamSummary returns the user's inbox counts.
-func (s *Store) SteamSummary(ctx context.Context, userID int64) (SteamSummary, error) {
-	sum := SteamSummary{Counts: map[string]int{}}
+// SteamSynced says when a sync last found games on the user's Steam
+// account; zero: never.
+func (s *Store) SteamSynced(ctx context.Context, userID int64) (time.Time, error) {
 	var last sql.NullString
-	if err := s.q(ctx).QueryRowContext(ctx, `SELECT max(synced_at) FROM steam_games WHERE user_id = ?`, userID).Scan(&last); err != nil {
-		return sum, err
+	err := s.q(ctx).QueryRowContext(ctx, `SELECT max(synced_at) FROM steam_games
+		WHERE user_id = ? AND `+steamRead, userID).Scan(&last)
+	if err != nil || !last.Valid {
+		return time.Time{}, err
 	}
-	if last.Valid {
-		sum.LastSync, _ = time.Parse(tsLayout, last.String)
-	}
-	games, err := s.steamGames(ctx, userID)
-	if err != nil {
-		return sum, err
-	}
-	for _, g := range games {
-		if g.EntryID != 0 {
-			sum.Tracked++
-		} else {
-			sum.Counts[steamFilter(g)]++
-		}
-	}
-	return sum, nil
+	return time.Parse(tsLayout, last.String)
 }
 
 // SteamGame returns one of the user's Steam games.

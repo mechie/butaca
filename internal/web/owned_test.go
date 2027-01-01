@@ -95,6 +95,7 @@ func TestOwnedForm(t *testing.T) {
 	// Steam's own word is locked, and outside what the form was filled with.
 	steam, err := r.st.AddEntry(ctx, r.u, store.NewEntry{Type: "game", Title: "Tidebound", ExternalIDs: map[string]any{"steam": "7"}})
 	r.do(err)
+	r.do(r.st.SetSteamID(ctx, r.u, "76561190000000001"))
 	r.do(r.st.SaveSteamGames(ctx, r.u, []store.SteamOwned{{AppID: 7, Name: "Tidebound"}}, time.Now()))
 	page := r.get("/entries/" + r.id(steam))
 	contains(t, "on Steam", page, `value="steam" checked disabled>`, "<small>From Steam</small>", `name="was" value="{&#34;platform&#34;:[&#34;&#34;]}"`)

@@ -11,7 +11,7 @@ func TestStillPlaying(t *testing.T) {
 	t.Parallel()
 	var d *sql.DB
 	c, _, r, _ := newSteamClient(t, true, func(c *Config) { d = c.DB })
-	c.post("/settings/steam", form("steam_id", "76561190000000001"))
+	c.post("/settings/stores/steam", form("input", "76561190000000001"))
 	runJobs(t, r)
 	page, _, _ := strings.Cut(c.post("/inbox/steam/20/track", form("then", "start")), "/start")
 	c.post(page+"/start", form("service", "steam", "platform", "PC"))

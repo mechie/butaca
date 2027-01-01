@@ -44,8 +44,7 @@ func TestSteamInbox(t *testing.T) {
 	steam := fakeSteam(t)
 	s := start(t, withEnv("STEAM_API_KEY=e2e-steam-key", "BUTACA_STEAM_API_BASE="+steam.URL))
 
-	s.open("/settings/stores/steam")
-	s.toSave("/settings/steam", func() { s.set(`input[name=steam_id]`, steamID) })
+	s.connectSteam(steamID)
 
 	// The sync runs in the background; it takes a moment.
 	track := `form[action="/inbox/steam/101/track"]`
@@ -116,8 +115,7 @@ func TestSteamInbox(t *testing.T) {
 func TestAllDetailsKeepsSteamsCompletion(t *testing.T) {
 	steam := fakeSteam(t)
 	s := start(t, withEnv("STEAM_API_KEY=e2e-steam-key", "BUTACA_STEAM_API_BASE="+steam.URL))
-	s.open("/settings/stores/steam")
-	s.toSave("/settings/steam", func() { s.set(`input[name=steam_id]`, steamID) })
+	s.connectSteam(steamID)
 	track := `form[action="/inbox/steam/101/track"]`
 	s.reloadUntil("its achievements to be counted", "/inbox?show=played", func() bool { return s.count(`li:has(`+track+`) [data-hook=medal]`) > 0 })
 

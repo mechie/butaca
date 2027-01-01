@@ -394,7 +394,7 @@
   // it goes then.
   window.addEventListener("pagehide", function () {
     each(document.querySelectorAll("form[method=post][data-autosave][data-sent]"), function (f) {
-      if (f.again && f.checkValidity()) send(f, new FormData(f)).catch(function () {});
+      if (f.again) send(f, new FormData(f)).catch(function () {});
       else if (typeof f.sending !== "string") return; // saved
       try {
         sessionStorage.setItem("changed", String(Date.now()));
@@ -651,12 +651,10 @@
     form.addEventListener("change", recount);
     form.addEventListener("input", recount);
   });
-  // Settings save as they change; their Save buttons are for pages
-  // without JavaScript. A field that doesn't pass its own check (a
-  // SteamID's pattern) says so instead of being sent. Enter in a field
-  // submits the form too, right after its change event: send once. A
-  // change while a save is under way is sent when it ends (post); a
-  // search's replaces the one before.
+  // Settings, which are choices and boxes, save as they change; their Save
+  // buttons are for pages without JavaScript. A change while a save is
+  // under way is sent when it ends (post); a search's replaces the one
+  // before.
   document.addEventListener("change", function (ev) {
     var form = ev.target.form;
     if (!form || form.dataset.autosave === undefined) return;
@@ -668,15 +666,8 @@
     if (form.method === "get") delete form.dataset.sent;
     waits(); // at once, as the page may be left next
     setTimeout(function () {
-      if (!waits() && form.reportValidity()) form.requestSubmit();
+      if (!waits()) form.requestSubmit();
     }, 0);
-  });
-  // What was typed in one stays after a save that failed: leaving the
-  // field again sends it again.
-  document.addEventListener("focusout", function (ev) {
-    var form = ev.target.form;
-    if (!form || !form.unsent || form.dataset.sent || filled(form) === form.saved || !form.checkValidity()) return;
-    form.requestSubmit();
   });
   document.addEventListener("paste", function (ev) {
     var field = ev.target;
@@ -953,7 +944,6 @@
       if (f.picked) data.set("image", f.picked, f.picked.name);
     });
     var values = form.sending = filled(form);
-    var before = auto === undefined ? undefined : savedOf(form);
     var ready = function () {
       delete form.dataset.sent;
       busy(button, false);
@@ -961,18 +951,16 @@
     };
     // again sends a setting that was changed again while it was being saved
     // (its change event left it to this), or is back as it was after a save
-    // that failed, which may still arrive (unsure). Text still being typed
-    // waits for its change event.
+    // that failed, which may still arrive (unsure).
     form.again = false;
     var again = function (unsure) {
       if (!form.again || filled(form) === values) return false;
       ready();
-      if ((unsure || filled(form) !== form.saved) && form.reportValidity()) form.requestSubmit();
+      if (unsure || filled(form) !== savedOf(form)) form.requestSubmit();
       return true;
     };
     var stay = function () {
       ready();
-      unsent(form, false);
       poll(auto.split(" "));
     };
     afterDrops(function () {
@@ -1009,10 +997,6 @@
         });
         return;
       }
-      if (auto !== undefined && filled(form) !== values) { // other text is being typed there
-        ready();
-        return failed(r);
-      }
       return r.text().then(function (page) {
         stop(); // its own script takes over
         document.open();
@@ -1028,13 +1012,11 @@
       }
       return asKept(form).then(function (asked) {
         if (again(true)) return;
-        if (form.saved === values || before !== null && form.saved !== before && became(values, form.saved)) { // only the answer was lost
-          if (filled(form) === values) put(form, form.saved, true);
+        if (savedOf(form) === values) { // only the answer was lost
           if (auto) return stay();
           if (asked) return location.reload();
         }
         ready();
-        unsent(form, values);
         put(form, form.saved);
         if (!asked && auto) poll(auto.split(" ")); // until it answers
         return failed(err, document.body.dataset.offlineSetting);
@@ -1154,14 +1136,10 @@
     return a.origin === b.origin && a.pathname === b.pathname && a.search === b.search;
   }
 
-  function clearError() {
-    each(document.querySelectorAll("main > .error[role=alert]"), function (e) { e.remove(); });
-  }
-
   // failed says why a form wasn't saved: what the server's error page says,
   // or that there was no answer. What the page said of an earlier try goes.
   function failed(err, offline) {
-    clearError();
+    each(document.querySelectorAll("main > .error[role=alert]"), function (e) { e.remove(); });
     if (!(err instanceof Response)) return say(offline);
     return err.text().then(function (page) {
       var why = parsePage(page).querySelector("main > .error[role=alert]");
@@ -1172,12 +1150,10 @@
   }
 
   // A form that saves by itself knows what the server has of it (savedOf,
-  // as filled gives it: at first what it was drawn with, or null if that
-  // was refused, on the page that says so), so that it never shows
-  // something else as saved. asKept asks the server, and says whether it
-  // answered: a save whose answer was lost may have arrived.
+  // as filled gives it: at first what it was drawn with), so that it never
+  // shows something else as saved. asKept asks the server, and says whether
+  // it answered: a save whose answer was lost may have arrived.
   function savedOf(form) {
-    if (form.saved === undefined && form.querySelector("label.invalid")) form.saved = null;
     if (form.saved === undefined) {
       var drawn = form.cloneNode(true);
       drawn.reset();
@@ -1200,34 +1176,11 @@
     })[0];
   }
 
-  // put sets a form's boxes and choices to values (filled's), and with
-  // typed its text fields too.
-  function put(form, values, typed) {
-    if (values === null) return; // it isn't known
+  // put sets a form's boxes and choices to values (filled's).
+  function put(form, values) {
     var q = new URLSearchParams(values);
-    each(form.querySelectorAll("input"), function (i) {
-      if (i.type === "checkbox" || i.type === "radio") i.checked = q.getAll(i.name).indexOf(i.value) >= 0;
-      else if (typed) i.value = q.get(i.name) || "";
-    });
-  }
-
-  // became says whether what the server has (there) can be what was sent:
-  // that, or the ID in a profile's link.
-  function became(sent, there) {
-    var q = new URLSearchParams(sent);
-    return sent === there || Array.from(new URLSearchParams(there)).every(function (f) {
-      return f[1] && (q.get(f[0]) || "").indexOf(f[1]) >= 0;
-    });
-  }
-
-  // unsent marks the text fields of a form that wasn't saved, whose text
-  // stays there, with what it had sent; or, with false, no longer, nor what
-  // the page said of it.
-  function unsent(form, sent) {
-    if (!sent && form.querySelector("label.invalid")) clearError();
-    form.unsent = sent;
-    each(form.querySelectorAll("label > input:not([type=checkbox]):not([type=radio])"), function (i) {
-      i.parentNode.classList.toggle("invalid", !!sent);
+    each(form.querySelectorAll("[type=checkbox], [type=radio]"), function (i) {
+      i.checked = q.getAll(i.name).indexOf(i.value) >= 0;
     });
   }
 
@@ -1486,15 +1439,11 @@
   // staying above, and text marked data-joined reading as it should for
   // the pages joined together.
   function redraw(doc, ids, add) {
-    var own = ":scope > form[data-autosave]";
     return ids.every(function (id) {
       var here = document.getElementById(id), there = doc.getElementById(id);
       if (!here || !there) return false;
       // Drawn as it is, it stays, with the focus and a press under way.
       if (add && here.isEqualNode(there)) return true;
-      // A region that is a form that saves by itself only comes and goes:
-      // what it holds is the user's.
-      if (here.querySelector(own) && there.querySelector(own)) return true;
       var at = here.contains(document.activeElement) && document.activeElement;
       var list = add && here.querySelector(":scope > [data-append]"), more = there.querySelector(":scope > [data-append]");
       if (!list || !more || !list.querySelector("[data-key]")) {
@@ -1686,15 +1635,10 @@
         if (said && status(ids) !== was) said.textContent = status(ids);
         // One with no regions changes the page: it's loaded again (arrive).
         each(document.querySelectorAll('form[data-autosave]:not([data-autosave=""])'), function (f) {
-          // As the server has it: a profile's link is its ID, and a save
-          // may have arrived after this page was drawn.
           var there = twin(f, doc);
-          if (!there || f.dataset.sent) return;
-          var arrived = f.unsent && f.unsent === filled(f) && f.saved !== null && f.saved !== filled(there) && became(f.unsent, filled(there));
-          if (!arrived && filled(f) !== savedOf(f)) return;
-          if (arrived) unsent(f, false);
+          if (!there || f.dataset.sent || filled(f) !== savedOf(f)) return;
           f.saved = filled(there);
-          put(f, f.saved, true);
+          put(f, f.saved);
         });
       }
       wait();

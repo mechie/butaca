@@ -94,7 +94,12 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 		form = r.PostForm
 	}
 	filter := inboxFilter(form.Get("show"))
-	st, err := s.steamSettings(ctx, r)
+	steamID, err := s.store.SteamID(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	steamWishes, err := s.store.SteamWishlistOn(ctx, u)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -104,12 +109,12 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 		s.fail(w, r, err)
 		return
 	}
-	hasGames := st.SteamID != "" || len(accounts) > 0
+	hasGames := steamID != "" || len(accounts) > 0
 	if !hasGames && slices.Contains(gameFilters, filter) {
 		filter = inboxAll
 	}
 	filters := gameFilters
-	if (!st.WantsWishlist || st.SteamID == "") && !slices.ContainsFunc(accounts, func(a store.StoreAccount) bool { return a.Wishlist }) {
+	if (!steamWishes || steamID == "") && !slices.ContainsFunc(accounts, func(a store.StoreAccount) bool { return a.Wishlist }) {
 		filters = slices.DeleteFunc(slices.Clone(gameFilters), func(f string) bool { return f == inboxWishlist })
 		if filter == inboxWishlist {
 			filter = store.SteamPlayed

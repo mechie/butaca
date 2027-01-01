@@ -50,15 +50,15 @@ func TestSteamWishlist(t *testing.T) {
 		{AppID: 205, Name: "Tin Observatory", Release: "2026-10-24"},
 		{AppID: 206, Name: "Hollow Tram", Release: "2021-01-01"},
 	}
-	const setting = `action="/settings/steam/wishlist"`
+	const setting = `action="/settings/stores/steam/wishlist"`
 	lacks(t, "settings before an ID", c.get("/settings/stores/steam"), setting)
-	c.post("/settings/steam", form("steam_id", "76561190000000001"))
+	c.post("/settings/stores/steam", form("input", "76561190000000001"))
 	runJobs(t, r)
 	contains(t, "settings", c.get("/settings/stores/steam"), setting)
 	lacks(t, "off", c.get("/inbox"), "Saltpan Express", `show=wishlist`)
 	lacks(t, "off", c.get("/inbox?show=wishlist"), "Saltpan Express", "show=wishlist")
 
-	if to := c.post("/settings/steam/wishlist", form("wishlist", "1")); to != "/settings/stores/steam" {
+	if to := c.post("/settings/stores/steam/wishlist", form("wishlist", "1")); to != "/settings/stores/steam" {
 		t.Errorf("turned on, to %q", to)
 	}
 	contains(t, "on", c.get("/settings/stores/steam"), `name="wishlist" value="1" checked`)
@@ -141,7 +141,7 @@ func TestSteamWishlist(t *testing.T) {
 		t.Errorf("track with no then: %d", w.Code)
 	}
 
-	if to := c.post("/settings/steam/wishlist", form()); to != "/settings/stores/steam" {
+	if to := c.post("/settings/stores/steam/wishlist", form()); to != "/settings/stores/steam" {
 		t.Errorf("turned off, to %q", to)
 	}
 	lacks(t, "off again", c.get("/inbox"), "Saltpan Express")
@@ -152,32 +152,32 @@ func TestSteamWishlistHidden(t *testing.T) {
 	t.Parallel()
 	c, _, r, owned := newSteamClient(t, true)
 	const problem = "Steam returned no wishlist"
-	c.post("/settings/steam", form("steam_id", "76561190000000001"))
+	c.post("/settings/stores/steam", form("input", "76561190000000001"))
 	runJobs(t, r)
 	lacks(t, "off", c.get("/settings/stores/steam"), problem)
-	c.post("/settings/steam/wishlist", form("wishlist", "1"))
+	c.post("/settings/stores/steam/wishlist", form("wishlist", "1"))
 	lacks(t, "not read yet", c.get("/settings/stores/steam"), problem)
 	runJobs(t, r)
 	contains(t, "hidden", c.get("/settings/stores/steam"), problem)
 	owned.wishes = []steam.StoreItem{{AppID: 201, Name: "Saltpan Express"}}
-	c.post("/settings/steam/sync", form())
+	c.post("/settings/stores/steam/sync", form())
 	runJobs(t, r)
 	lacks(t, "visible", c.get("/settings/stores/steam"), problem)
 
 	// An account that owns nothing has synced all the same.
 	c, _, r, owned = newSteamClient(t, true)
 	owned.none = true
-	c.post("/settings/steam", form("steam_id", "76561190000000001"))
-	c.post("/settings/steam/wishlist", form("wishlist", "1"))
+	c.post("/settings/stores/steam", form("input", "76561190000000001"))
+	c.post("/settings/stores/steam/wishlist", form("wishlist", "1"))
 	contains(t, "nothing owned, before", c.get("/settings/stores/steam"), "Syncing…")
 	runJobs(t, r)
 	contains(t, "nothing owned", c.get("/settings/stores/steam"), problem, "Synced ")
-	c.post("/settings/steam/sync", form())
+	c.post("/settings/stores/steam/sync", form())
 	contains(t, "syncing again", c.get("/settings/stores/steam"), "Syncing…")
 	lacks(t, "syncing again", c.get("/settings/stores/steam"), problem)
 
 	off, _, _, _ := newSteamClient(t, false)
-	if w := off.req(http.MethodPost, "/settings/steam/wishlist", form("wishlist", "1")); w.Code != http.StatusNotFound {
+	if w := off.req(http.MethodPost, "/settings/stores/steam/wishlist", form("wishlist", "1")); w.Code != http.StatusNotFound {
 		t.Errorf("without a Steam key: %d", w.Code)
 	}
 }
@@ -187,8 +187,8 @@ func TestSteamWishlistLocalDay(t *testing.T) {
 	t.Parallel()
 	c, _, r, owned := newSteamClient(t, true, at(time.Date(2026, 11, 1, 23, 30, 0, 0, time.UTC)))
 	owned.wishes = []steam.StoreItem{{AppID: 203, Name: "Glass Orchard", Release: "2026-11-02", Coming: true}}
-	c.post("/settings/steam", form("steam_id", "76561190000000001"))
-	c.post("/settings/steam/wishlist", form("wishlist", "1"))
+	c.post("/settings/stores/steam", form("input", "76561190000000001"))
+	c.post("/settings/stores/steam/wishlist", form("wishlist", "1"))
 	runJobs(t, r)
 	c.post("/inbox/wishlist/203/track", form("then", "backlog"))
 	lacks(t, "in UTC", c.get("/inbox"), "Out now")
@@ -205,8 +205,8 @@ func TestSteamCover(t *testing.T) {
 			{AppID: 10, Cover: "https://image.tmdb.org/red.png"},
 			{AppID: 201, Name: "Saltpan Express", Release: "2022-01-01", Cover: "https://image.tmdb.org/blue.png"},
 		}
-		c.post("/settings/steam", form("steam_id", "76561190000000001"))
-		c.post("/settings/steam/wishlist", form("wishlist", "1"))
+		c.post("/settings/stores/steam", form("input", "76561190000000001"))
+		c.post("/settings/stores/steam/wishlist", form("wishlist", "1"))
 		runJobs(t, r)
 		for _, path := range []string{"/inbox/steam/10/track", "/inbox/wishlist/201/track"} {
 			entry, _, _ := strings.Cut(c.post(path, form("then", "start")), "/start")
