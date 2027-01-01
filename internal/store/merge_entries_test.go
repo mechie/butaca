@@ -642,6 +642,16 @@ func TestMergeEntriesPlan(t *testing.T) {
 		t.Helper()
 		return must[EntriesMerge](t)(s.MergeEntriesPreview(ctx, u, a, b, nil)).Plan()
 	}
+	plans := map[string]string{}
+	for name, m := range map[string]EntriesMerge{
+		"nothing": {}, "a score": {Keep: Entry{Score: 7}}, "the other's": {From: Entry{Score: 7}}, "plays": {KeepPlays: 2}, "the other's plays": {FromPlays: 2},
+		"notes to go after": {Keep: Entry{Notes: "Ours"}},
+	} {
+		if same, ok := plans[m.Plan()]; ok {
+			t.Errorf("%s shows as %s", name, same)
+		}
+		plans[m.Plan()] = name
+	}
 	cover(b, "theirs.jpg")
 	shown := plan()
 	if plan() != shown {
@@ -658,10 +668,30 @@ func TestMergeEntriesPlan(t *testing.T) {
 	if counts(t, s) != rows {
 		t.Error("a refused merge wrote")
 	}
+	edit := func(pass int64, change func(*PassInput)) func() error {
+		return func() error {
+			in := must[Pass](t)(s.Pass(ctx, u, pass)).Input()
+			change(&in)
+			return s.UpdatePass(ctx, u, pass, in)
+		}
+	}
+	ours, theirs := must[int64](t)(s.AddPass(ctx, u, a, PassInput{Status: "done", Finished: "2020"})), must[int64](t)(s.AddPass(ctx, u, b, PassInput{Status: "done", Finished: "2020-05"}))
+	before := plan()
+	check(t, edit(ours, func(in *PassInput) { in.Notes = "The ferry one" })())
+	if plan() != before {
+		t.Error("another with notes on a watch, which the page doesn't show")
+	}
 	for name, change := range map[string]func() error{
-		"a tag":            func() error { return s.AddTag(ctx, u, b, "ferries") },
-		"a watch":          func() error { _, err := s.AddPass(ctx, u, b, PassInput{Status: "done", Finished: "2021"}); return err },
-		"a recommendation": func() error { return s.AddRecommendation(ctx, u, b, "Sam", "", "", "") },
+		"a score on the kept one's watch": edit(ours, func(in *PassInput) { in.Score = 7 }),
+		"a score on the other's":          edit(theirs, func(in *PassInput) { in.Score = 8 }),
+		"a day":                           edit(theirs, func(in *PassInput) { in.Finished = "2020-05-04" }),
+		"a start":                         edit(ours, func(in *PassInput) { in.Started = "2020-01" }),
+		"hours":                           edit(ours, func(in *PassInput) { in.Hours = 9 }),
+		"a format":                        edit(theirs, func(in *PassInput) { in.Format = "ebook" }),
+		"a page reached":                  edit(theirs, func(in *PassInput) { in.Progress = "p. 210" }),
+		"a tag":                           func() error { return s.AddTag(ctx, u, b, "ferries") },
+		"a watch":                         func() error { _, err := s.AddPass(ctx, u, b, PassInput{Status: "done", Finished: "2021"}); return err },
+		"a recommendation":                func() error { return s.AddRecommendation(ctx, u, b, "Sam", "", "", "") },
 	} {
 		before := plan()
 		check(t, change())
@@ -669,7 +699,7 @@ func TestMergeEntriesPlan(t *testing.T) {
 			t.Errorf("the same with %s more", name)
 		}
 	}
-	if res := must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, b, MergeChoices{Plan: plan()})); res.DroppedCover != "theirs.jpg" {
+	if res := must[EntriesMerged](t)(s.MergeEntries(ctx, u, a, b, MergeChoices{Plan: plan(), Once: map[int64]int{theirs: 7}, With: map[int64]int64{theirs: ours}})); res.DroppedCover != "theirs.jpg" {
 		t.Errorf("dropped %q", res.DroppedCover)
 	}
 }

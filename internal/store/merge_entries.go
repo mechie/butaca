@@ -299,12 +299,17 @@ func (s *Store) entriesMerge(ctx context.Context, userID, keep, from int64, seas
 // Plan stands for what the page says of the merge whatever the user picks
 // on it: one sent with another (MergeChoices.Plan) was shown something else.
 func (m EntriesMerge) Plan() string {
-	var passes []int64
-	for _, p := range m.FromPasses {
-		passes = append(passes, p.ID)
+	// What it can say of each pass, of either.
+	var passes []Pass
+	for _, p := range slices.Concat(m.KeepPasses, m.FromPasses) {
+		passes = append(passes, Pass{
+			ID: p.ID, EntryID: p.EntryID, SeasonID: p.SeasonID, Status: p.Status, Ongoing: p.Ongoing, Started: p.Started, Finished: p.Finished, Score: p.Score,
+			Format: p.Format, Service: p.Service, Platform: p.Platform, Completion: p.Completion, Hours: p.Hours, Progress: p.Progress,
+			Venue: p.Venue, City: p.City, Performers: p.Performers,
+		})
 	}
-	b, _ := json.Marshal([]any{passes, m.FromPlays, m.Recommenders, m.Tags, m.Collections, m.Owned, m.Backlog, m.Ranked, m.Counted,
-		m.Cover, m.DropsCover, m.Details, m.NewSeasons, m.Notes, m.Score})
+	b, _ := json.Marshal([]any{passes, m.KeepPlays, m.Keep.Score, m.From.Score, m.Keep.Notes != "", m.FromPlays, m.Recommenders, m.Tags, m.Collections, m.Owned, m.Backlog, m.Ranked, m.Counted,
+		m.Cover, m.DropsCover, m.Details, m.NewSeasons, m.Notes})
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 

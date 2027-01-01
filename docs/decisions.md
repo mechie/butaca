@@ -1362,7 +1362,7 @@ does what Fix match onto the other's work would, with no search.
 - **Not from here**: two games entered by hand that go by different IDs
   at one store. The page says so and offers Not a problem.
 - **Nothing the page didn't say**: the form carries a hash of what moves
-  over (`EntriesMerge.Plan`), and is refused, shown again as things are
+  over and what it joins (`EntriesMerge.Plan`), and is refused, shown again as things are
   now, if that has changed since.
 - **Rejected: merging in one tap**, as nothing takes it back; and **Merge
   all**, as two films can share a title.
