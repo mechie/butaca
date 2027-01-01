@@ -371,7 +371,7 @@ func undoStep(ctx context.Context, t *testing.T, s *Store, u, e int64, p *undoPr
 	case 13:
 		return "backlog on or off", s.SetBacklog(ctx, u, e, p.pick(2) == 0)
 	case 14:
-		return "move in the backlog", s.MoveBacklog(ctx, u, e, pickOf(p, []string{"", "movie", "book"}), pickOf(p, []string{MoveTop, MoveUp, MoveDown, MoveBottom}))
+		return "move in the backlog", s.MoveBacklog(ctx, u, e, BacklogFilter{Type: pickOf(p, []string{"", "movie", "book"})}, pickOf(p, []string{MoveTop, MoveUp, MoveDown, MoveBottom}))
 	case 15:
 		return "score a board game", s.RateEntry(ctx, u, e, pickRating(p))
 	case 16:

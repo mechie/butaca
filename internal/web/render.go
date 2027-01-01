@@ -47,6 +47,7 @@ var pageData = map[string]reflect.Type{
 	"add":            reflect.TypeFor[*addData](),
 	"add_local":      reflect.TypeFor[addLocalData](),
 	"backlog":        reflect.TypeFor[backlogData](),
+	"surprise":       reflect.TypeFor[surpriseData](),
 	"collection":     reflect.TypeFor[collectionData](),
 	"collection_add": reflect.TypeFor[collectionAddData](),
 	"collection_new": reflect.TypeFor[collectionNewData](),

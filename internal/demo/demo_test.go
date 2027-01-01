@@ -349,6 +349,11 @@ var features = []struct{ name, query string }{
 	// Around the entries.
 	{"a backlog of several types", `SELECT count(DISTINCT type) - 3 FROM v_library WHERE in_backlog`},
 	{"a backlog longer than e2e's batch of ten, so it grows", `SELECT count(*) - 10 FROM v_library WHERE in_backlog`},
+	{"a film on it that fits in an evening", `SELECT count(*) FROM v_library l JOIN works w ON w.id = l.work_id WHERE l.in_backlog AND l.type = 'movie' AND w.minutes <= 120 AND w.release_date <= date('now')`},
+	{"a film on it that doesn't fit in two hours", `SELECT count(*) FROM v_library l JOIN works w ON w.id = l.work_id WHERE l.in_backlog AND l.type = 'movie' AND w.minutes > 120`},
+	{"a film on it that would fit but isn't out yet", `SELECT count(*) FROM v_library l JOIN works w ON w.id = l.work_id WHERE l.in_backlog AND l.type = 'movie' AND w.minutes <= 120 AND w.release_date > date('now')`},
+	{"a show on it of episodes of known length", `SELECT count(*) FROM v_library l JOIN works w ON w.id = l.work_id WHERE l.in_backlog AND l.type = 'show' AND w.minutes > 0`},
+	{"a board game on it of known playing time", `SELECT count(*) FROM v_library l JOIN works w ON w.id = l.work_id WHERE l.in_backlog AND l.type = 'board_game' AND w.metadata ->> '$.playingtime' > 0`},
 	{"tags", `SELECT count(*) FROM entry_tags`},
 	{"a recommendation by a person", `SELECT count(*) FROM recommendations WHERE person_id IS NOT NULL`},
 	{"a recommendation by something else", `SELECT count(*) FROM recommendations WHERE free_text IS NOT NULL`},

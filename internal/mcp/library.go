@@ -217,7 +217,7 @@ func (l *Library) Tools() []mcp.Tool {
 				"tag":         map[string]any{"type": "string"},
 				"in_backlog":  map[string]any{"type": "boolean"},
 				"owned_on":    ownedProp,
-				"max_minutes": map[string]any{"type": "integer", "minimum": 1, "description": "Only films and shows this long or shorter (a show's aired episodes in all)."},
+				"max_minutes": map[string]any{"type": "integer", "minimum": 1, "description": "Only films and shows this long or shorter (a show's aired episodes in all; for what fits in an evening, ask backlog)."},
 				"sort":        map[string]any{"type": "string", "enum": searchSort, "description": "score (default, best first), title, recent (last consumed first), added (newest first), length (shortest first, unknown last)."},
 				"limit":       map[string]any{"type": "integer", "minimum": 1, "maximum": maxListRows, "description": fmt.Sprintf("Default %d.", defaultListRows)},
 			}),
@@ -263,10 +263,10 @@ func (l *Library) Tools() []mcp.Tool {
 		{
 			Name:        "backlog",
 			Title:       "The backlog",
-			Description: "The backlog (want to watch, read or play) in the user's priority order, top first, with who recommended each and how long each film or show is (minutes; a show's aired episodes in all), and the stores each game is owned on.",
+			Description: "The backlog (want to watch, read or play) in the user's priority order, top first, with who recommended each and how long one sitting of each takes (minutes: a film's runtime, a show's usual episode, a board game's playing time; empty when unknown), and the stores each game is owned on.",
 			InputSchema: mcp.Schema(map[string]any{
 				"type":        typeProp,
-				"max_minutes": map[string]any{"type": "integer", "minimum": 1, "description": "Only films and shows this long or shorter."},
+				"max_minutes": map[string]any{"type": "integer", "minimum": 1, "description": "Only what fits in this long at a sitting: films, shows whose episodes do, and board games, those that are out."},
 				"owned_on":    ownedProp,
 				"limit":       map[string]any{"type": "integer", "minimum": 1, "maximum": maxListRows, "description": fmt.Sprintf("Default %d.", defaultListRows)},
 			}),

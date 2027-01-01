@@ -1,10 +1,21 @@
 {{define "content"}}
-{{$type := .Data.Type}}
+{{$f := .Data.Filter}}{{$type := $f.Type}}
 <nav class="strip" aria-label="{{t "add.type"}}">
-  {{template "tab" dict "URL" "/backlog" "Label" (t "library.all") "Current" (eq $type "") "N" .Data.Total "Counted" true}}
-  {{range .Data.Counts}}{{template "tab" dict "URL" (printf "/backlog?type=%s" .Type) "Label" (or (and (eq .Type "show") (t "stats.shows_label")) (t (printf "stats.type.%s" .Type))) "Current" (eq .Type $type) "N" .Count "Counted" true}}{{end}}
+  {{template "tab" dict "URL" .Data.AllURL "Label" (t "library.all") "Current" (eq $type "") "N" .Data.Total "Counted" true}}
+  {{range .Data.Types}}{{template "tab" dict "URL" .URL "Label" (or (and (eq .Type "show") (t "stats.shows_label")) (t (printf "stats.type.%s" .Type))) "Current" (eq .Type $type) "N" .Count "Counted" true}}{{end}}
 </nav>
-{{$back := "/backlog"}}{{if $type}}{{$back = printf "/backlog?type=%s" $type}}{{end}}
+{{if or .Data.Rows $f.Fits}}
+<div class="toolbar backlog-tools">
+  <details class="menu sort-menu fits-menu" data-hook="fits">
+    <summary class="tool{{if $f.Fits}} on{{end}}">{{icon "clock"}}{{if $f.Fits}}{{t "fits.in" (runtime $f.Fits)}}{{else}}{{t "fits.tonight"}}{{end}}</summary>
+    <nav aria-label="{{t "fits.tonight"}}">
+      {{range .Data.Times}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{if .Minutes}}{{runtime .Minutes}}{{else}}{{t "fits.any"}}{{end}}</a>{{end}}
+    </nav>
+  </details>
+  {{if and .Data.Rows (ne $type "live_event")}}<a class="button tool" href="{{.Data.Pick}}" data-sheet data-hook="surprise">{{icon "shuffle"}}{{t "surprise.me"}}</a>{{end}}
+</div>
+{{end}}
+{{$back := .Data.Here}}
 {{$g := .Data.Grow}}
 {{if .Data.Rows}}
 <div id="backlog-rows">
@@ -16,6 +27,7 @@
     <span class="row-main">
       {{template "row_title" $r}}
       <span class="meta">{{typ $r.Type}}{{with $r.ReleaseYear}} · {{.}}{{end}}{{with $r.Recommenders}} · {{t "backlog.rec_by" .}}{{end}}</span>
+      {{with sitting $r}}<span class="meta" data-hook="sitting">{{.}}</span>{{end}}
       {{with index $.Data.Owned $r.EntryID}}<span class="meta play-on" data-hook="play-on"><span class="sr">{{t "owned.title"}} </span>{{template "service_logos" .}}</span>{{end}}
     </span>
     <div class="trail">
@@ -26,10 +38,10 @@
         <div class="pop">
           {{if and $g.More (eq (add $i (add $g.From 1)) $g.Shown)}}
           {{/* The last row loaded: moved down, it comes back loaded and in view. */}}
-          {{$through := printf "/backlog?n=%d#row-%s" (add $g.Shown 1) (pid $r.EntryID)}}{{if $type}}{{$through = printf "/backlog?n=%d&type=%s#row-%s" (add $g.Shown 1) $type (pid $r.EntryID)}}{{end}}
-          {{template "backlog_moves" dict "ID" $r.EntryID "First" (eq (add $i $g.From) 0) "Type" $type "Back" $through "Shown" $g.Shown}}
+          {{$through := printf "%s#row-%s" $.Data.Through (pid $r.EntryID)}}
+          {{template "backlog_moves" dict "ID" $r.EntryID "First" (eq (add $i $g.From) 0) "Filter" $.Data "Back" $through "Shown" $g.Shown}}
           {{else}}
-          {{template "backlog_moves" dict "ID" $r.EntryID "First" (eq (add $i $g.From) 0) "Type" $type "Back" $back "Shown" $g.Shown}}
+          {{template "backlog_moves" dict "ID" $r.EntryID "First" (eq (add $i $g.From) 0) "Filter" $.Data "Back" $back "Shown" $g.Shown}}
           {{end}}
           <hr>
           <form method="post" action="/entries/{{pid $r.EntryID}}/backlog">
@@ -45,12 +57,15 @@
 </ol>
 {{template "grow" $g}}
 </div>
+{{with .Data.Unknown}}<p class="muted unknown" data-hook="unknown">{{tn "fits.unknown_more" .}}</p>{{end}}
+{{else if $f.Fits}}{{template "empty" dict "Art" "no_results" "Text" (t "fits.none") "URL" .Data.AnyURL "Action" (t "fits.any")}}
+{{with .Data.Unknown}}<p class="muted unknown" data-hook="unknown">{{tn "fits.unknown_more" .}}</p>{{end}}
 {{else}}{{template "empty" dict "Art" "backlog" "Text" (t "home.backlog_empty") "URL" "/add" "Action" (t "home.add_something")}}
 {{end}}
 {{end}}
 
-{{/* A backlog row's top, up and down buttons. Type is the type shown
-   ("" for all), whose rows up and down step over; Shown is how many rows
+{{/* A backlog row's top, up and down buttons. Filter is the page's data,
+   the rows of whose filter up and down step over; Shown is how many rows
    the page shows, which it comes back with (Back, n), unless Back asks
    for more. */}}
 {{define "backlog_moves"}}
@@ -58,7 +73,8 @@
   {{template "once"}}
   <input type="hidden" name="back" value="{{.Back}}">
   <input type="hidden" name="n" value="{{.Shown}}">
-  {{with .Type}}<input type="hidden" name="type" value="{{.}}">{{end}}
+  {{with .Filter.Filter.Type}}<input type="hidden" name="type" value="{{.}}">{{end}}
+  {{with .Filter.Filter.Fits}}<input type="hidden" name="fits" value="{{.}}">{{end}}
   <button name="move" value="top"{{if .First}} disabled{{end}}>{{t "backlog.top"}}</button>
   <button name="move" value="up"{{if .First}} disabled{{end}}>{{t "backlog.up"}}</button>
   <button name="move" value="down">{{t "backlog.down"}}</button>

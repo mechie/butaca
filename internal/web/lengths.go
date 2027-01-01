@@ -24,6 +24,16 @@ func hours(p *i18n.Printer, minutes int) string {
 	return p.T("length.h", p.Int((minutes+30)/60))
 }
 
+// sitting is how long one sitting of a backlog entry takes: "2h 12min",
+// "47min an episode"; "" for unknown.
+func sitting(p *i18n.Printer, r store.BacklogRow) string {
+	m := runtime(p, r.Sitting)
+	if m != "" && r.Type == "show" {
+		return p.T("fits.episode", m)
+	}
+	return m
+}
+
 // episodes is a season's or show's episode count, short: "10 ep", "6 of
 // 8 ep out" while it airs, "6 ep out" while its total isn't known; ""
 // when nothing is out.

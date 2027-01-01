@@ -932,6 +932,18 @@ var en = map[string]string{
 	"backlog.rec_by":        "rec. by %s",
 	"backlog.actions":       "More for %s",
 
+	"fits.tonight":            "Fits tonight",
+	"fits.any":                "Any length",
+	"fits.in":                 "Fits in %s",
+	"fits.episode":            "%s an episode",
+	"fits.unknown_more.one":   "%d more has no known length.",
+	"fits.unknown_more.other": "%d more have no known length.",
+	"fits.none":               "Nothing fits.",
+	"surprise.me":             "Surprise me",
+	"surprise.title":          "Surprise me",
+	"surprise.another":        "Another one",
+	"surprise.none":           "There's nothing here to start yet.",
+
 	"people.title":                  "People",
 	"people.empty":                  "No one here yet.",
 	"people.search":                 "Search people",

@@ -1429,6 +1429,33 @@ like one.
 - **Durations read "2h 12min"** in both languages, a no-break space
   between hours and minutes; from 10h, whole hours. Game playtime too.
 
+### Fits tonight and Surprise me (2026-12-30)
+The backlog narrows to what fits in the time there is (`?fits=`, in
+minutes), and picks a title at random (`internal/store/fits.go`).
+- **What counts is a sitting**: a film's runtime, a show's usual episode,
+  a board game's playing time. The assistants' `backlog` counts the same
+  way (`store.SittingSQL`); `search_library` keeps a show's whole length,
+  which is what a library is searched by. Rejected: a show's episodes in
+  all, by which next to none fits an evening.
+- **A show's episode is worked out as asked**, from the runtimes of the
+  episodes out: `works.minutes` over `aired_episodes` would run short
+  while some have none yet. Only the backlog's rows pay for it.
+- **Titles of no known length show only under Any length** (books, games,
+  films with no runtime): a time's list says how many it leaves out.
+  Rejected: a choice of their own among the times.
+- **What isn't out yet shows only under Any length** too, a provider's
+  film, show or game with no date included: it can't be watched tonight.
+  One known only by its year or month is out once that's over, as a
+  wishlist game is; or all that's announced for a year would show from
+  1 January.
+  Assistants asking for a length don't get it either, by the UTC day.
+- **Every title is as likely to be picked**, wherever it is in the
+  backlog, so its bottom comes up too. Live events and what isn't out yet
+  are left out, under Any length as well.
+- **A pick's address holds its seed and place**: Another one goes on in
+  that order, so none repeats until all have come up, and nothing is
+  written for it.
+
 ### Genres (2026-12-16)
 - **One vocabulary for every provider**, Butaca's own (`genre_names`,
   migration 0035): each provider's genre maps to none, one or several

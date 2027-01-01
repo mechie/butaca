@@ -50,16 +50,18 @@ var tourExtra = []string{
 	"/add?type=movie&q=Lighthouse",                    // results, one in the library, and more to fetch
 	"/add?type=movie&q=" + url.QueryEscape(slowQuery), // a provider still searching
 	"/share?text=Night%20Ferry",
-	"/library?status=done&type=game", // the demo's saved view, with its delete link
-	"/library?q=zzzz",                // nothing matches: its illustration
-	"/library?sort=title",            // longer than a batch: it grows as it's scrolled
-	"/collections?q=glass",           // a long list's search
-	"/people?q=zzzz",                 // a long list's search that finds nothing: a line
-	"/backlog?type=live_event",       // an empty backlog: its illustration
-	"/offline",                       // the service worker's fallback
-	"/add/local?type=movie&q=night",  // app.js asks it as a title is typed
-	"/import",                        // only Home's notice in a brand-new library links it: here, why not
-	"/stats/2025/wrapped#people",     // Wrapped plays from its first card: the people card, with photos
+	"/library?status=done&type=game",       // the demo's saved view, with its delete link
+	"/library?q=zzzz",                      // nothing matches: its illustration
+	"/library?sort=title",                  // longer than a batch: it grows as it's scrolled
+	"/collections?q=glass",                 // a long list's search
+	"/people?q=zzzz",                       // a long list's search that finds nothing: a line
+	"/backlog?type=live_event",             // an empty backlog: its illustration
+	"/backlog?fits=30&type=movie",          // nothing that short: its illustration
+	"/backlog/surprise?type=comic&fits=30", // nothing to pick: its illustration
+	"/offline",                             // the service worker's fallback
+	"/add/local?type=movie&q=night",        // app.js asks it as a title is typed
+	"/import",                              // only Home's notice in a brand-new library links it: here, why not
+	"/stats/2025/wrapped#people",           // Wrapped plays from its first card: the people card, with photos
 }
 
 // tourEvery are routes the tour visits at every URL it finds, not only
@@ -76,6 +78,7 @@ var tourStates = map[string][]string{
 	"/health":             {"dismissed=1"},
 	"/library":            {"dir=desc&sort=type"},
 	"/stats/all":          {"stalled=all"},
+	"/backlog":            {"fits=120"},
 	"/entries/{id}":       {"plays=all", "rate="},
 	"/passes/{id}/finish": {"status=dropped"},
 }

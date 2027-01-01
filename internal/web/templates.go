@@ -117,6 +117,7 @@ func funcsFor(p *i18n.Printer, ids *pid.Codec, cs *covers.Store, photo func(int6
 		},
 		"hours":       func(minutes int) string { return hours(p, minutes) },
 		"played":      func(hours float64) string { return runtime(p, int(math.Round(hours*60))) },
+		"sitting":     func(r store.BacklogRow) string { return sitting(p, r) },
 		"episodes":    func(l store.Length) string { return episodes(p, l) },
 		"names":       func(names []string) string { return andList(p, names) },
 		"month":       p.MonthName,

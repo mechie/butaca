@@ -21,20 +21,21 @@
 //                      and Back draws its page again
 //   data-sheet         link whose page's form opens as a sheet here, or a  home, entry, lists,
 //                      form's button that leads to such a page             add, share, inbox,
-//                                                                         collection
+//                                                                         collection, backlog
 //   data-shown-at="/path" a sheet open as the page loads (a Rate badge      entry
 //                      leads there): the page's address without it
 //   data-back          an item's back link: the last list this tab showed  entry
 //   data-back="also"   … on a page that is a list too: its own items link    person,
 //                      back to it, and it keeps its back link as they do  collection
 //   data-swap="id…"    GET search form that redraws only those regions     rematch, review_item,
-//                      (a form that also saves searches with its           collection_add
-//                      formmethod="get" buttons)
+//                      (a form that also saves searches with its           collection_add,
+//                      formmethod="get" buttons)                           surprise
 //   data-live="id…"    search field: as it's typed (and on Enter) its      list_search, library,
 //                      form redraws only those regions                     collection_add
 //   data-say           in a region a search redraws: read out by screen    library, people,
 //                      readers, as what's found takes the old one's place collections
-//   data-say="text"    on the region itself: that is read out instead     inbox, collection_add
+//   data-say="text"    on the region itself: that is read out instead     inbox, surprise,
+//                                                                         collection_add
 //   data-grow="n"      a long list's Show more, after its n rows: the next grow
 //                      rows join the list (in the element with an id
 //                      around it) well before it's reached; a heading
@@ -871,7 +872,7 @@
       box.appendChild(body);
       document.body.appendChild(scrim);
       var saidUnder = said;
-      if (body.querySelector("[data-live]")) sayIn(box); // the page under it isn't read
+      if (body.querySelector("[data-live], [data-swap]")) sayIn(box); // the page under it isn't read
       document.body.appendChild(box);
       root.classList.add("sheeted");
       enhance(body);
@@ -1272,7 +1273,7 @@
   });
   function remember() {
     try {
-      if (document.querySelector("a[data-back]:not([data-back=also])") || /^\/(entries|passes|plays|recommendations|activity)\//.test(location.pathname)) return;
+      if (document.querySelector("a[data-back]:not([data-back=also])") || /^\/(entries|passes|plays|recommendations|activity|backlog)\//.test(location.pathname)) return;
       var h1 = document.querySelector("h1");
       sessionStorage.setItem("back", JSON.stringify({
         url: location.pathname + location.search + location.hash,
@@ -1536,7 +1537,7 @@
   // search sent on purpose (entered) always is, which takes emptying the
   // element first.
   var said, sayAgain;
-  if (document.querySelector("[data-live], [data-poll], [data-autosave]")) sayIn(document.body);
+  if (document.querySelector("[data-live], [data-swap], [data-poll], [data-autosave]")) sayIn(document.body);
   function sayIn(box) {
     said = el("p", { "class": "sr", "aria-live": "polite" });
     box.append(said);

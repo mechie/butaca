@@ -1,7 +1,6 @@
 package web
 
 import (
-	"cmp"
 	"maps"
 	"net/http"
 	"net/url"
@@ -318,17 +317,6 @@ type libraryData struct {
 	Query                                             string
 }
 
-// backlogData is the backlog, of one Type or all: Grow of its Rows, and
-// the strip's Counts by type with their Total.
-type backlogData struct {
-	Rows   []store.Row
-	Type   string
-	Counts []store.TypeCount
-	Total  int
-	Grow   growth
-	Owned  map[int64][]string // the services its games are owned on, by entry
-}
-
 // libraryParams keeps the library's own parameters of q.
 func libraryParams(q url.Values) url.Values {
 	out := url.Values{}
@@ -564,64 +552,4 @@ func hoursMin(s string) float64 {
 		return 0
 	}
 	return h
-}
-
-func (s *server) backlog(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	typ := q.Get("type")
-	if !slices.Contains(store.WorkTypes, typ) {
-		typ = ""
-	}
-	counts, err := s.store.BacklogCounts(r.Context(), userID(r))
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	// The strip lists the types with something waiting, and the one being
-	// shown even once it's empty, so the page never loses its own tab.
-	total, shown, found := 0, 0, typ == ""
-	for _, c := range counts {
-		total += c.Count
-		if c.Type == typ {
-			shown, found = c.Count, true
-		}
-	}
-	if !found {
-		counts = append(counts, store.TypeCount{Type: typ})
-		slices.SortFunc(counts, func(a, b store.TypeCount) int {
-			return cmp.Compare(slices.Index(store.WorkTypes, a.Type), slices.Index(store.WorkTypes, b.Type))
-		})
-	}
-	if typ == "" {
-		shown = total
-	}
-	params := url.Values{}
-	if typ != "" {
-		params.Set("type", typ)
-	}
-	g := s.growing(q)
-	rows, err := s.store.Backlog(r.Context(), userID(r), typ, g.window())
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	var games []int64
-	for _, row := range rows {
-		if row.Type == "game" {
-			games = append(games, row.EntryID)
-		}
-	}
-	on, err := s.store.OwnedOf(r.Context(), userID(r), games)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	owned := map[int64][]string{}
-	for id, o := range on {
-		owned[id] = store.Stores(o)
-	}
-	s.render(w, r, http.StatusOK, "backlog", "backlog", "backlog.title", backlogData{
-		Owned: owned,
-		Rows:  rows, Type: typ, Counts: counts, Total: total, Grow: s.grown(g, shown, "/backlog", params),
-	})
 }

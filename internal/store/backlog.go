@@ -65,36 +65,46 @@ const (
 )
 
 // MoveBacklog moves an entry in the backlog: to the top or bottom, or one
-// place up or down among the entries of type typ ("" for all of them),
-// which is what a view filtered by type shows. Only that entry's key
-// changes.
-func (s *Store) MoveBacklog(ctx context.Context, userID, id int64, typ, move string) error {
+// place up or down among the entries matching f, which are what a view
+// filtered so shows. Only that entry's key changes.
+func (s *Store) MoveBacklog(ctx context.Context, userID, id int64, f BacklogFilter, move string) error {
 	switch move {
 	case MoveTop, MoveUp, MoveDown, MoveBottom:
 	default:
 		return invalid("move", "error.move")
 	}
-	return s.placeBacklog(ctx, userID, id, func(others []ordered, pos int) (int, bool) {
-		shown := func(i int) bool { return typ == "" || others[i].typ == typ }
-		switch move {
-		case MoveTop:
-			return 0, true
-		case MoveUp:
-			for i := pos - 1; i >= 0; i-- {
-				if shown(i) {
-					return i, true
-				}
-			}
-		case MoveDown:
-			for i := pos; i < len(others); i++ {
-				if shown(i) {
-					return i + 1, true
-				}
-			}
-		case MoveBottom:
-			return len(others), true
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		all, err := backlogOf(ctx, tx, userID)
+		if err != nil {
+			return err
 		}
-		return pos, true
+		cond, args := f.where()
+		shown, err := queryList(ctx, tx, scanOne[int64], `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id
+			WHERE e.user_id = ? AND e.in_backlog = 1 AND e.deleted_at IS NULL AND `+cond, append([]any{userID}, args...)...)
+		if err != nil {
+			return err
+		}
+		return reorder(all, id, func(others []ordered, pos int) (int, bool) {
+			switch move {
+			case MoveTop:
+				return 0, true
+			case MoveUp:
+				for i := pos - 1; i >= 0; i-- {
+					if slices.Contains(shown, others[i].id) {
+						return i, true
+					}
+				}
+			case MoveDown:
+				for i := pos; i < len(others); i++ {
+					if slices.Contains(shown, others[i].id) {
+						return i + 1, true
+					}
+				}
+			case MoveBottom:
+				return len(others), true
+			}
+			return pos, true
+		}, setBacklogKey(ctx, tx))
 	})
 }
 
