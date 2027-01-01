@@ -88,11 +88,19 @@ func TestHealthMergeSeasons(t *testing.T) {
 		t.Error("ticked again as the page was redrawn")
 	}
 	s.tap(`label:has(input[name=same])`)
+	// Tagged since in another tab, as the next pick's answer says.
+	if !step(s, "tag it", chromedp.Evaluate[bool](`fetch("/entries/" + document.querySelector(".entry-merge input[name=from]").value + "/tags",
+		{method: "POST", body: new URLSearchParams({tag: "ferries"})}).then((r) => r.ok)`, chromedp.EvalAwaitPromise)) {
+		t.Fatal("not tagged")
+	}
 	s.set(pick(3), "0")
 	s.set(pick(1), "0")
 	s.eventually("no watch on both", func(context.Context) bool { return s.count(same) == 0 })
 	s.set(pick(1), first)
 	s.eventually("the watch on both", func(context.Context) bool { return s.count(same) == 1 })
+	s.eventually("it to be read out", func(ctx context.Context) bool {
+		return strings.Contains(s.textNow(ctx, `body > [aria-live]`), s.textNow(ctx, `.same-pass strong`))
+	})
 	// Merged while a pick is looked up, that no longer matters.
 	release = s.hold(func(r *http.Request) bool {
 		return r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/merge")

@@ -354,7 +354,7 @@ func TestEntryMergeSeasons(t *testing.T) {
 	field := func(i int) string { return "season_" + r.id(theirs[i]) }
 
 	page := r.get(r.page(kept, hand))
-	contains(t, "merge page", page, "Which season is which?", `<select name="`+field(0)+`" data-live="merge-rest"`, `<select name="`+field(2)+`"`,
+	contains(t, "merge page", page, "Which season is which?", `<select name="`+field(0)+`" data-live="merge-rest merge-undo"`, `<select name="`+field(2)+`"`,
 		`<option value="`+r.id(ours[0])+`" selected>S1 (2019)</option>`, `<option value="`+r.id(ours[1])+`" selected>S2 · The Long Night (2021)</option>`, `<option value="0" selected>New season</option>`,
 		`<span class="title">S1</span> <span class="meta">Watched 4 Mar 2020; Gave up · Watched 2018</span>`,
 		"<li>Gave up · Watched 2017</li>", "S2 · The Long Night · Watched 2022", `name="score_`+r.id(both)+`" value="9"`)

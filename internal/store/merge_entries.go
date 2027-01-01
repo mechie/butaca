@@ -292,7 +292,8 @@ func (s *Store) entriesMerge(ctx context.Context, userID, keep, from int64, seas
 		}
 	}
 	m.Backlog = m.From.InBacklog && !m.Keep.InBacklog && !slices.ContainsFunc(append(m.KeepPasses, m.FromPasses...), Pass.open)
-	return m, s.mergeGains(ctx, userID, &m)
+	err = s.mergeGains(ctx, userID, &m)
+	return m, err
 }
 
 // Plan stands for what the page says of the merge whatever the user picks

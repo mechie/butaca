@@ -2,7 +2,7 @@
 
 {{define "content"}}
 {{$d := .Data}}
-<form method="post" action="{{if $d.Blocked}}/health/dismiss{{else}}/entries/{{pid $d.Keep.ID}}/merge{{end}}" class="entry-merge" data-task="page" data-swap="merge-rest">
+<form method="post" action="{{if $d.Blocked}}/health/dismiss{{else}}/entries/{{pid $d.Keep.ID}}/merge{{end}}" class="entry-merge" data-task="page" data-swap="merge-rest merge-undo">
   <input type="hidden" name="from" value="{{pid $d.From.ID}}">
   <section>
     <h2 class="label">{{t "merge.keep"}}</h2>
@@ -29,7 +29,6 @@
   <p class="meta" role="status" data-poll="merge-body">{{t "seasons.walking"}} <a href="/entries/{{pid $d.Keep.ID}}/merge?from={{pid $d.From.ID}}" data-fallback>{{t "action.reload"}}</a></p>
   <div class="actions"><a class="button" href="/health?show=twice" data-leave>{{t "action.cancel"}}</a></div>
   {{else}}
-  <input type="hidden" name="plan" value="{{$d.Plan}}">
   {{if $d.Seasons}}
   <button hidden formmethod="get" formaction="/entries/{{pid $d.Keep.ID}}/merge" tabindex="-1" aria-hidden="true"></button>
   <section>
@@ -38,7 +37,7 @@
     <div class="card season-picks">
     {{range $d.Seasons}}{{$to := .To}}
     <label><span class="pick-head"><span class="title">{{.Name}}</span> <span class="meta">{{.Passes}}</span></span>
-      <select name="season_{{pid .ID}}" data-live="merge-rest" autocomplete="off">
+      <select name="season_{{pid .ID}}" data-live="merge-rest merge-undo" autocomplete="off">
         {{range $d.SeasonsOf}}<option value="{{pid .ID}}"{{if eq .ID $to}} selected{{end}}>{{.Name}}{{with .Year}} ({{.}}){{end}}</option>{{end}}
         <option value="0"{{if not $to}} selected{{end}}>{{t "merge.new_season"}}</option>
       </select></label>
@@ -67,7 +66,7 @@
     <h2 class="label" data-say>{{t "merge.twice"}}</h2>
     {{range .}}
     <div class="card same-pass">
-      <p id="same-{{pid .ID}}"><strong>{{.Said}}</strong></p>
+      <p id="same-{{pid .ID}}" data-say><strong>{{.Said}}</strong></p>
       <input type="hidden" name="pass" value="{{pid .ID}}"><input type="hidden" name="with_{{pid .ID}}" value="{{pid .With}}">
       <label class="check"><input type="checkbox" name="same" value="{{pid .ID}}" aria-describedby="same-{{pid .ID}}"{{if .On}} checked{{end}}> {{t "merge.once"}}</label>
       {{if .Scores}}{{template "merge_scores" dict "Name" (printf "score_%s" (pid .ID)) "Scores" .Scores "Score" .Score "Label" (t "score.label")}}{{end}}
@@ -78,7 +77,7 @@
   {{end}}
   </div>
   <div>
-    <p class="muted">{{if $d.DropsCover}}{{t "merge.drops_cover"}} {{end}}{{t "merge.no_undo"}}</p>
+    <p class="muted" id="merge-undo"><input type="hidden" name="plan" value="{{$d.Plan}}">{{if $d.DropsCover}}{{t "merge.drops_cover"}} {{end}}{{t "merge.no_undo"}}</p>
     <div class="actions">
       <button class="primary" data-hook="confirm">{{t "people.merge_button"}}</button>
       <a class="button" href="/health?show=twice" data-leave>{{t "action.cancel"}}</a>
