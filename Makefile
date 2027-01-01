@@ -51,7 +51,9 @@ check: lint test vuln
 # FUZZ names as its folder/name (internal/fuzzy/FuzzParse). Nightly,
 # .github/workflows/fuzz.yml runs each target of fuzz-targets in its own
 # job. make test already runs their seeds and every failing input saved
-# under a package's testdata/fuzz/; commit those.
+# under a package's testdata/fuzz/; commit those. Each input that reaches
+# new code is made shorter in 20 tries at most: in the minute Go allows
+# otherwise, a slow target does little else.
 FUZZTIME ?= 1m
 FUZZ ?=
 export FUZZTIME FUZZ
@@ -64,7 +66,7 @@ fuzz:
 	@targets="$$($(MAKE) -s fuzz-targets | grep -x -- "$${FUZZ:-.*}")" || { echo "no fuzz target is called $$FUZZ" >&2; exit 1; }; \
 	for target in $$targets; do \
 		echo "$$target"; \
-		go test ./$$(dirname $$target) -run '^$$' -fuzz "^$$(basename $$target)$$" -fuzztime "$$FUZZTIME" || exit 1; \
+		go test ./$$(dirname $$target) -run '^$$' -fuzz "^$$(basename $$target)$$" -fuzztime "$$FUZZTIME" -fuzzminimizetime 20x || exit 1; \
 	done
 
 # Mutation testing (gremlins): small changes (mutants) to the code of
