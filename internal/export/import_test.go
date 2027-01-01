@@ -650,3 +650,67 @@ func TestExportLeavesOutStoreSecrets(t *testing.T) {
 		}
 	}
 }
+
+// A work merged into one the user has no entry for keeps what it became,
+// through an export and its import.
+func TestImportMergedIntoUnowned(t *testing.T) {
+	t.Parallel()
+	src, ids := importSource(t)
+	if _, err := src.ExecContext(t.Context(), `UPDATE library_entries SET merged_into = NULL WHERE id = 39; DELETE FROM library_entries WHERE id = 45`); err != nil {
+		t.Fatal(err)
+	}
+	dst := dbtest.Migrated(t)
+	importBytes(t, dst, newUser(t, dst, "alex@example.com"), exportBytes(t, src, 1, false), ids)
+	var into sql.NullString
+	if err := dst.QueryRowContext(t.Context(), `SELECT (SELECT title FROM works WHERE id = w.merged_into) FROM works w WHERE title = 'Old Cover Movie'`).Scan(&into); err != nil {
+		t.Fatal(err)
+	}
+	if into.String != "Cover Movie" {
+		t.Errorf("Old Cover Movie was merged into %q", into.String)
+	}
+}
+
+// What a JSON column holds comes back as it was, an object or a list or
+// not.
+func TestImportJSONColumns(t *testing.T) {
+	t.Parallel()
+	for _, want := range []string{`["1020"]`, ` ["1020"]`, `{"id": 1020}`, `"1020-a"`, `1020`, `true`, `null`} {
+		t.Run(want, func(t *testing.T) {
+			t.Parallel()
+			src, ids := importSource(t)
+			if _, err := src.ExecContext(t.Context(), `UPDATE store_games SET igdb_uids = ?`, want); err != nil {
+				t.Fatal(err)
+			}
+			for _, csv := range []bool{false, true} {
+				dst := dbtest.Migrated(t)
+				importBytes(t, dst, newUser(t, dst, "alex@example.com"), exportBytes(t, src, 1, csv), ids)
+				var got string
+				if err := dst.QueryRowContext(t.Context(), `SELECT igdb_uids FROM store_games`).Scan(&got); err != nil {
+					t.Fatal(err)
+				}
+				// Embedded, an object or list loses the spaces between.
+				if strings.ReplaceAll(got, " ", "") != strings.ReplaceAll(want, " ", "") {
+					t.Errorf("csv %v: %s came back as %s", csv, want, got)
+				}
+			}
+		})
+	}
+}
+
+// Notes that read as a JSON list stay text, spaces and all.
+func TestImportNotesLikeJSON(t *testing.T) {
+	t.Parallel()
+	src, ids := importSource(t)
+	if _, err := src.ExecContext(t.Context(), `UPDATE passes SET notes = '[1, 2]'`); err != nil {
+		t.Fatal(err)
+	}
+	dst := dbtest.Migrated(t)
+	importBytes(t, dst, newUser(t, dst, "alex@example.com"), exportBytes(t, src, 1, false), ids)
+	var got string
+	if err := dst.QueryRowContext(t.Context(), `SELECT DISTINCT notes FROM passes`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got != "[1, 2]" {
+		t.Errorf("notes came back as %q", got)
+	}
+}

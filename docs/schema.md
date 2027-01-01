@@ -420,10 +420,10 @@ the complete export). Built in `internal/export`.
 
 - **What's in it.** The user's row in `users`, their rows of every user
   table, and the catalog rows those reference: the works of their entries
-  and collections, each work's parent and seasons, the works their
-  `matches` name (an imported work merged away, trashed), and shared
-  collections holding any of their works or that they follow
-  (`series_follows`). Trashed rows are included, with
+  and collections, each work's parent and seasons and the work it was
+  merged into, the works their `matches` name (an imported work merged
+  away, trashed), and shared collections holding any of their works or
+  that they follow (`series_follows`). Trashed rows are included, with
   `deleted_at`. Never another user's rows.
 - **What's left out.** `change_log`, `jobs`, `provider_cache`,
   `provider_state`, `schema_migrations`, `app_secrets`, `store_accounts`, `work_store_ids`, `genre_names`, `genre_counts`, `years` and the `oauth_*` tables; generated columns
@@ -440,8 +440,9 @@ the complete export). Built in `internal/export`.
   "schema_version": N, "exported_at": "...Z", "user_id": N, "tables":
   {"users": [{...}], "works": [...], ...}}`. Every exported table is
   present, in an order where each row's references come first. NULL is
-  `null`; JSON columns (`external_ids`, `details`, `metadata`,
-  `custom_genres`, `hints`) are embedded as JSON; booleans stay `0`/`1`.
+  `null`; the objects and lists of JSON columns (`external_ids`,
+  `details`, `metadata`, `custom_genres`, `hints`, `igdb_uids`) are
+  embedded as JSON; booleans stay `0`/`1`.
 - **CSV**: a zip of `<table>.csv` files (a header row of column names,
   then rows) and `manifest.json` (the same header fields, and per table
   its file, columns with `type` and `not_null`, and row count). An empty
