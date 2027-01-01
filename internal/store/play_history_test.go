@@ -3,6 +3,7 @@ package store
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -278,6 +279,40 @@ func TestPlayRecordOldPlay(t *testing.T) {
 	save(600, months)
 	if got := from(late); !got.Equal(second) {
 		t.Errorf("another account: recorded from %s, not %s", got, second)
+	}
+}
+
+// What was played while an account was disconnected isn't on record, nor is
+// the old play found before that.
+func TestPlayRecordReconnected(t *testing.T) {
+	t.Parallel()
+	for name, away := range map[string][]string{"disconnected": {""}, "another meanwhile": {steamB}} {
+		c := newPlayClock(t, 100)
+		first := c.now
+		entries := map[int64]int64{1: c.entry}
+		for app, title := range map[int64]string{2: "Kite Season", 3: "Paper Comet", 4: "Salt Roads", 5: "Lantern Bay"} {
+			entries[app] = must[int64](t)(c.s.AddEntry(c.ctx, c.u, NewEntry{Type: "game", Title: title, ExternalIDs: map[string]any{"steam": strconv.FormatInt(app, 10)}}))
+		}
+		save := func(games ...SteamOwned) time.Time {
+			t.Helper()
+			c.now = c.now.Add(6 * time.Hour)
+			check(t, c.s.SaveSteamGames(c.ctx, c.u, games, c.now))
+			return c.now
+		}
+		game := func(app, minutes int64, last time.Time) SteamOwned {
+			return SteamOwned{AppID: app, Name: "Game", Minutes: minutes, LastPlayed: last}
+		}
+		years := first.AddDate(-2, 0, 0)
+		found := save(game(1, 130, c.now), game(2, 600, years))
+		for _, id := range append(away, steamA) {
+			check(t, c.s.SetSteamID(c.ctx, c.u, id))
+		}
+		back := save(game(1, 130, found), game(2, 600, years), game(3, 40, found.Add(time.Second)), game(4, 40, time.Time{}), game(5, 0, time.Time{}))
+		for app, want := range map[int64]time.Time{1: first, 2: found, 3: back, 4: back, 5: first} {
+			if got := must[PlayRecord](t)(c.s.PlayRecord(c.ctx, c.u, entries[app])).RecordedFrom; !got.Equal(want) {
+				t.Errorf("%s: game %d recorded from %s, want %s", name, app, got, want)
+			}
+		}
 	}
 }
 

@@ -544,7 +544,7 @@ func TestImportKeepsSettings(t *testing.T) {
 }
 
 // Playtime and achievements are a Steam account's: another's stay behind,
-// its games don't.
+// its games don't, nor when their play wasn't on record.
 func TestImportOtherSteam(t *testing.T) {
 	t.Parallel()
 	src, ids := importSource(t)
@@ -558,7 +558,7 @@ func TestImportOtherSteam(t *testing.T) {
 	}
 	cleared := exportBytes(t, src, 1, false)
 	unnamed := editExport(t, same, func(d map[string]any) { delete(tablesOf(d), "users") })
-	const all, none = "1 4 2 2 90 90 1 | 2", "1 0 0 0 0 0 0 | 0"
+	const all, none = "1 4 2 2 90 90 1 | 2", "1 0 0 0 0 0 1 | 0"
 	for name, c := range map[string]struct {
 		export  []byte
 		steamID any

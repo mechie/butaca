@@ -67,7 +67,7 @@ func (s *Store) SetSteamID(ctx context.Context, userID int64, steamID string) er
 		const another = ` WHERE user_id = ?1 AND ?2 <> '' AND ?2 IS NOT (SELECT steam_id FROM users WHERE id = ?1)`
 		for _, q := range []string{
 			`DELETE FROM steam_unlocks` + another,
-			`UPDATE steam_games SET minutes = 0, last_played = NULL, counted = NULL, counted_at = NULL, unrecorded_at = NULL, achievements = 0, unlocked = 0, unlocks_for = NULL, undated_at = NULL` + another,
+			`UPDATE steam_games SET minutes = 0, last_played = NULL, counted = NULL, counted_at = NULL, achievements = 0, unlocked = 0, unlocks_for = NULL, undated_at = NULL` + another,
 		} {
 			if _, err := tx.ExecContext(ctx, q, userID, steamID); err != nil {
 				return err
@@ -88,7 +88,9 @@ func (s *Shared) SteamUserIDs(ctx context.Context) ([]int64, error) {
 // Steam's current name and playtime. Playtime only grows, so a lower total
 // or a last-played time gone missing is a bad answer, and what was known
 // stays. What the total grew by since a sync last saw it goes in
-// steam_playtime; the account's first sync is only where that starts.
+// steam_playtime; the account's first sync is only where that starts, and
+// the first since it was connected again where it goes on: what was played
+// meanwhile isn't recorded (unrecorded_at).
 // Games missing from the list keep their old synced_at, which hides them
 // from the inbox.
 func (s *Store) SaveSteamGames(ctx context.Context, userID int64, games []SteamOwned, at time.Time) error {
@@ -96,6 +98,13 @@ func (s *Store) SaveSteamGames(ctx context.Context, userID int64, games []SteamO
 		seen, last, err := steamSeenGames(ctx, tx, userID)
 		if err != nil {
 			return err
+		}
+		recorded := "" // up to when, if the account was connected before
+		if last.IsZero() {
+			if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(p.seen_at), '') FROM steam_playtime p JOIN users u ON u.id = p.user_id AND u.steam_id = p.steam_id
+				WHERE p.user_id = ?`, userID).Scan(&recorded); err != nil {
+				return err
+			}
 		}
 		stmt, err := tx.PrepareContext(ctx, `INSERT INTO steam_games (user_id, app_id, name, minutes, counted, counted_at, last_played, synced_at, unrecorded_at)
 			VALUES (?1, ?2, coalesce(nullif(?3, ''), 'Steam app ' || ?2), ?4, ?7, iif(?7 IS NULL, NULL, ?6), ?5, ?6, iif(?8, ?6, NULL))
@@ -147,7 +156,8 @@ func (s *Store) SaveSteamGames(ctx context.Context, userID int64, games []SteamO
 					return err
 				}
 			}
-			old := !last.IsZero() && minutes == 0 && g.Minutes > seen[g.AppID].counted.Int64
+			old := !last.IsZero() && minutes == 0 && g.Minutes > seen[g.AppID].counted.Int64 ||
+				recorded != "" && g.Minutes > 0 && (g.LastPlayed.IsZero() || g.LastPlayed.After(parseTS(recorded)))
 			// 0 minutes of a game that was played is a bad answer: nothing to count from.
 			counted := sql.NullInt64{Int64: g.Minutes, Valid: g.Minutes > 0 || g.LastPlayed.IsZero()}
 			if _, err := stmt.ExecContext(ctx, userID, g.AppID, g.Name, g.Minutes, ts(g.LastPlayed), ts(at), counted, old); err != nil {
