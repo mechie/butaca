@@ -455,7 +455,7 @@ func TestSeasonName(t *testing.T) {
 	p := i18n.For("en")
 	show := store.Work{Title: "Lamp", OriginalTitle: "Ranpu"}
 	for title, want := range map[string]string{
-		"Lamp": "S2", "Lamp Season 2": "S2", "Season 2": "S2", "Lamp: The Long Night": "S2 · The Long Night", "Ranpu - Yoru": "S2 · Yoru",
+		"Lamp": "S2", "Lamp Season 2": "S2", "Season 2": "S2", "Lamp: The Long Night": "S2 · The Long Night", "Ranpu - Haru": "S2 · Haru",
 		"Lamplight": "S2 · Lamplight", "The Lamp": "S2 · The Lamp", "Lamp II": "S2 · II",
 	} {
 		if got := seasonName(p, store.Work{Title: title, SortIndex: 2}, show); got != want {
