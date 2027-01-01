@@ -613,6 +613,100 @@ func TestCollectionDropLate(t *testing.T) {
 	s.takeProblems()
 }
 
+// A list drawn again after a refused drop keeps a row's menu open, and
+// the focus where it was.
+func TestCollectionDropMenu(t *testing.T) {
+	s := start(t, seeded)
+	here := s.ownCollection("Rainy")
+	s.open(here + "?edit=1")
+	ids := s.rowOrder()
+	menu := `li[data-id="` + ids[1] + `"] .row-menu`
+
+	// Of two rows with the same title, the one it was on.
+	step(s, "give two rows one title", chromedp.Evaluate[any](`(() => {
+		const same = doc => doc.querySelectorAll("ol[data-reorder] .row-menu > summary").forEach(e => e.setAttribute("aria-label", "Twin Ferry"));
+		same(document);
+		window.butaca.fetchPage = (real => (...args) => real(...args).then(doc => (same(doc), doc)))(window.butaca.fetchPage);
+		document.querySelectorAll("ol[data-reorder] > li").forEach(li => { li.dataset.old = ""; });
+		document.querySelector('li[data-id="`+ids[2]+`"]').dataset.move += "/none";
+	})()`))
+	release := s.hold(func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/move/none") })
+	s.dropRow(ids[2], ids[0])
+	s.tap(menu + ` > summary`)
+	step(s, "focus it", chromedp.Evaluate[any](`document.querySelector('`+menu+` > summary').focus()`))
+	release()
+	s.eventually("the list drawn again", func(context.Context) bool {
+		return slices.Equal(s.rowOrder(), ids) && s.count(`li[data-old]`) == 0
+	})
+	if !step(s, "focus", chromedp.Evaluate[bool](`document.activeElement === document.querySelector('`+menu+` > summary')`)) {
+		t.Error("the focus went to another row of the same title")
+	}
+	s.takeProblems()
+	s.tap(menu + ` > summary`)
+
+	for _, offline := range []bool{false, true} {
+		step(s, "mark the rows, and point one at no work", chromedp.Evaluate[any](`(document.querySelectorAll("ol[data-reorder] > li").forEach(li => { li.dataset.old = ""; }),
+			document.querySelector('li[data-id="`+ids[2]+`"]').dataset.move += "/none")`))
+		release := s.hold(func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/move/none") })
+		s.dropRow(ids[2], ids[0])
+		if s.count(menu+`[open]`) == 0 {
+			s.tap(menu + ` > summary`)
+		}
+		step(s, "go to its last button", chromedp.Evaluate[any](`document.querySelector('`+menu+` button.danger').focus()`))
+		back := func() {}
+		if offline {
+			back = s.loseAnswers(func(r *http.Request) bool { return r.Method == http.MethodGet })
+		}
+		release()
+		s.eventually("the list drawn again", func(context.Context) bool {
+			return slices.Equal(s.rowOrder(), ids) && (offline || s.count(`li[data-old]`) == 0)
+		})
+		s.settle()
+		if open := s.count(`.row-menu[open]`); open != 1 || s.count(menu+`[open]`) != 1 {
+			t.Errorf("offline %v: %d menus open, want the one that was", offline, open)
+		}
+		if !step(s, "focus", chromedp.Evaluate[bool](`document.activeElement === document.querySelector('`+menu+` button.danger')`)) {
+			t.Errorf("offline %v: the focus went to %q", offline, s.focused())
+		}
+		back()
+		s.takeProblems()
+	}
+}
+
+// Leaving called off, Save waits for the drops sent for it.
+func TestCollectionDropsThenStay(t *testing.T) {
+	s := start(t, seeded)
+	here := s.ownCollection("Rainy")
+	s.tapToLoad(`a[href="` + here + `?edit=1"]`)
+	ids := s.rowOrder()
+	first := s.hold(func(r *http.Request) bool { return r.URL.Path == here+"/works/"+ids[2]+"/move" })
+	s.dropRow(ids[2], ids[0])
+	var sent atomic.Bool
+	second := s.hold(func(r *http.Request) bool {
+		ok := r.URL.Path == here+"/works/"+ids[1]+"/move"
+		if ok {
+			sent.Store(true)
+		}
+		return ok
+	})
+	s.dropRow(ids[1], ids[2])
+	titles := s.texts(`ol[data-reorder] [data-hook=title]`)
+	step(s, "start leaving", chromedp.Evaluate[any](`window.dispatchEvent(new Event("beforeunload"))`))
+	s.eventually("the second drop sent", func(context.Context) bool { return sent.Load() })
+	s.tap(`form[data-task] [data-hook=save]`)
+	first()
+	time.Sleep(500 * time.Millisecond) // time to leave too early
+	if p := s.path(); p != here+"?edit=1" {
+		t.Errorf("left for %s before the second drop was saved", p)
+	}
+	second()
+	s.eventually("the collection", func(context.Context) bool { return s.path() == here && s.count(`ol[data-reorder]`) == 0 })
+	s.settle()
+	if got := s.texts(`main ol [data-hook=title]`); !slices.Equal(got, titles) {
+		t.Errorf("the collection shows %q, want %q", got, titles)
+	}
+}
+
 func TestTags(t *testing.T) {
 	s := start(t)
 	tagged := s.logDone("movie", "Velvet Hours", 8, "")

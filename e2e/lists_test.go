@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 )
@@ -371,6 +372,55 @@ func TestBacklogDropRefusedThenSaved(t *testing.T) {
 		now := s.backlogNow(ctx)
 		return len(now) > 5 && now[2] == ids[2] && now[4] == ids[5] && now[5] == ids[4]
 	})
+	s.wantStatus(http.StatusNotFound)
+}
+
+// A refused drop doesn't load the list again under a row being dragged:
+// only after that.
+func TestBacklogDropRefusedUnderAnother(t *testing.T) {
+	s := start(t, seeded, batchOf10)
+	s.open("/backlog")
+	ids := s.attrs(backlogRows, "data-id")
+	release := s.hold(isMove)
+	step(s, "point a row at no entry", chromedp.Evaluate[any](`(sessionStorage.removeItem("changed"), window.here = 1, document.querySelector('`+row(ids[2])+`').dataset.move = "/entries/none/move")`))
+	s.dragRow(ids[2], ids[0], 0.25)
+	x, y := s.middle(handle(ids[5]))
+	_, to := s.middle(row(ids[4]))
+	s.fingers(input.DispatchTouchEventTypeTouchStart, finger(0, x, y))
+	release()
+	s.eventually("the drop refused", func(context.Context) bool { return s.numbers(`[Number(sessionStorage.getItem("changed"))]`)[0] > 0 })
+	time.Sleep(700 * time.Millisecond) // time to load it too early
+	if s.numbers(`[window.here || 0]`)[0] != 1 {
+		t.Error("loaded again under a row being dragged")
+	}
+	s.fingers(input.DispatchTouchEventTypeTouchMove, finger(0, x, to-10))
+	s.fingers(input.DispatchTouchEventTypeTouchEnd)
+	s.eventually("the list as saved", func(ctx context.Context) bool {
+		now := s.backlogNow(ctx)
+		return len(now) > 5 && now[2] == ids[2] && now[4] == ids[5] && now[5] == ids[4]
+	})
+	s.wantStatus(http.StatusNotFound)
+}
+
+// Gone back to, a list shows a drop that's refused as it was at once.
+func TestBacklogDropRefusedAfterBack(t *testing.T) {
+	s := start(t, seeded, batchOf10)
+	s.open("/backlog")
+	ids := s.attrs(backlogRows, "data-id")
+	release := s.hold(isMove)
+	step(s, "point a row at no entry", chromedp.Evaluate[any](`document.querySelector('`+row(ids[2])+`').dataset.move = "/entries/none/move"`))
+	s.dragRow(ids[2], ids[0], 0.25)
+	step(s, "leave, and come back", chromedp.Evaluate[any](`(window.dispatchEvent(new PageTransitionEvent("pagehide", {persisted: true})),
+		window.dispatchEvent(new PageTransitionEvent("pageshow", {persisted: true})))`))
+	release()
+	from := time.Now()
+	s.eventually("the list as saved", func(ctx context.Context) bool {
+		now := s.backlogNow(ctx)
+		return len(now) > 5 && now[2] == ids[2]
+	})
+	if took := time.Since(from); took > 3*time.Second {
+		t.Errorf("it took %v", took)
+	}
 	s.wantStatus(http.StatusNotFound)
 }
 

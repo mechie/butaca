@@ -207,7 +207,7 @@
   var enhance = function (scope) {
     enhancers.forEach(function (f) { f(scope); });
   };
-  window.butaca = { root: root, paths: paths, el: el, svg: svg, icon: icon, each: each, busy: busy, still: still, fetchPage: fetchPage, redraw: redraw, say: say, enhancers: enhancers };
+  window.butaca = { root: root, paths: paths, el: el, svg: svg, icon: icon, each: each, busy: busy, still: still, fetchPage: fetchPage, redraw: redraw, refocus: refocus, say: say, enhancers: enhancers };
   // What the last tap did floats above the tab bar for a few seconds,
   // longer while a finger or the focus is on it (its Undo), or for good if
   // it says so.
@@ -1512,13 +1512,14 @@
       else each(document.querySelectorAll("#" + id + "[data-say], #" + id + " [data-say]"), function (s) { found.push(s.textContent); });
     });
     found = found.join(". ");
-    if (!said) return;
+    var at = said; // a sheet's own goes with it
+    if (!at) return;
     clearTimeout(sayAgain);
-    if (said.textContent !== found) {
-      said.textContent = found;
+    if (at.textContent !== found) {
+      at.textContent = found;
     } else if (entered) {
-      said.textContent = "";
-      sayAgain = setTimeout(function () { said.textContent = found; }, 100);
+      at.textContent = "";
+      sayAgain = setTimeout(function () { at.textContent = found; }, 100);
     }
   }
 

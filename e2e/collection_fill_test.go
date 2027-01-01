@@ -138,6 +138,32 @@ func TestFillCollection(t *testing.T) {
 	}
 }
 
+// What a search in a sheet found isn't read out from the page under it
+// once the sheet is shut.
+func TestFillCollectionShutWhileSaying(t *testing.T) {
+	s := start(t, seeded)
+	here := s.ownCollection("Rainy")
+	s.tap(`a[href="` + here + `/add"]`)
+	s.reach(pickRow)
+	s.search("lantern")
+	// The same search again empties what's read out for a moment.
+	step(s, "shut the sheet right then", chromedp.Evaluate[any](`(() => {
+		const live = document.querySelector('`+pickSheet+` > [aria-live]');
+		new MutationObserver((_, o) => {
+			if (live.textContent) return;
+			o.disconnect();
+			document.querySelector('`+pickShut+`').click();
+		}).observe(live, {childList: true, characterData: true, subtree: true});
+	})()`))
+	s.tap(pickForm + ` input[name=q]`)
+	step(s, "search again", chromedp.KeyEvent(kb.Enter))
+	s.eventually("the sheet to shut", func(context.Context) bool { return s.count(pickSheet) == 0 })
+	time.Sleep(300 * time.Millisecond) // time to read it out
+	if got := s.texts(`body > [aria-live]`); strings.Join(got, "") != "" {
+		t.Errorf("the page reads out %q", got)
+	}
+}
+
 // The sheet's list grows as it's scrolled, keeping what's ticked, and one
 // ticked both there and among those picked before counts once.
 func TestFillCollectionGrows(t *testing.T) {

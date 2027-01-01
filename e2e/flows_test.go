@@ -704,8 +704,8 @@ func TestTimeZoneFollowsDevice(t *testing.T) {
 	}
 
 	// A play's date defaults to today on the device.
-	s.addByHand("board_game", "Clockwork Tides", "none", "")
 	before := time.Now()
+	s.addByHand("board_game", "Clockwork Tides", "none", "")
 	got := s.value(`form[action$="/plays"] input[name=date]`)
 	after := time.Now()
 	today := after.In(devLoc).Format(time.DateOnly)
@@ -717,8 +717,8 @@ func TestTimeZoneFollowsDevice(t *testing.T) {
 	}
 
 	// The log sheet's finish defaults to today on the device.
-	s.addByHand("movie", "Dateline Drift", "done", "")
 	before = time.Now()
+	s.addByHand("movie", "Dateline Drift", "done", "")
 	finished := s.date("main", "finished")
 	after = time.Now()
 	if finished != day(before.In(devLoc)) && finished != day(after.In(devLoc)) {
