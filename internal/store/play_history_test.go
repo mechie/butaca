@@ -275,6 +275,9 @@ func TestPlayRecordOldPlay(t *testing.T) {
 	// Another account's first sync finds nothing late.
 	check(t, c.s.SetSteamID(c.ctx, c.u, steamB))
 	second := save(600, months)
+	if got := from(late); !got.IsZero() {
+		t.Errorf("another account with nothing recorded: recorded from %s", got)
+	}
 	c.total += 20
 	save(600, months)
 	if got := from(late); !got.Equal(second) {
