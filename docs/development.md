@@ -315,7 +315,8 @@ and the Dockerfile sets it from its `VERSION` build argument
    the merge itself has passed its tests and image runs, and pushes the
    `v<version>` tag on it. Interrupted, it picks up where it stopped when
    run again. If the merge fails, fix the branch and run it again: it
-   tags the branch as repaired.
+   tags the branch as repaired. The merge is by git's `user.email`, which
+   has to be an address of the account `gh` is signed in to.
    `DRY_RUN=1` only shows the plan.
    A new minor or major, or the next patch of the newest line, is cut
    from `main`. A patch of an older line is cut from `release/<x.y>`:
