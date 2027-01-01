@@ -99,7 +99,8 @@ func TestHealthMergeSeasons(t *testing.T) {
 	s.set(pick(1), first)
 	s.eventually("the watch on both", func(context.Context) bool { return s.count(same) == 1 })
 	s.eventually("it to be read out", func(ctx context.Context) bool {
-		return strings.Contains(s.textNow(ctx, `body > [aria-live]`), s.textNow(ctx, `.same-pass strong`))
+		both := s.textNow(ctx, `.same-pass strong`)
+		return both != "" && strings.Contains(s.textNow(ctx, `body > [aria-live]`), both)
 	})
 	// Merged while a pick is looked up, that no longer matters.
 	release = s.hold(func(r *http.Request) bool {
