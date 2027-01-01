@@ -17,28 +17,33 @@
     // Drops reach the server one at a time, in the order they were made.
     var dropped = Promise.resolve();
     var waiting = [];
-    var unsaved = 0; // those waiting and those on their way
+    var unsaved = 0; // those waiting and those on their way, but for any given up on
     var made = 0; // all of them so far
     var skips = 0; // times one was given up on
     var stale = false; // one failed, so the list may not be as it's saved
+    var untold = false; // … and it hasn't been said
     var asks = 0; // times asSaved has asked for the page
     var leaving = false;
     function save(move) {
+      var mine = skips;
       return fetch(move.url, {
         method: "POST", body: new URLSearchParams(move.body), credentials: "same-origin", keepalive: true, headers: { "Butaca-Go": "1" },
       }).then(function (r) {
-        if (!r.ok) throw new Error(r.status);
+        // One given up on comes among others, and the rows may be new.
+        if (!r.ok || mine !== skips) throw new Error(r.status);
         // As on the server, whichever others fail.
         saved.splice(saved.indexOf(move.li), 1);
         saved.splice(move.above ? saved.indexOf(move.above) : saved.length, 0, move.li);
       }).catch(function () {
         stale = true;
+        if (mine === skips) untold = true;
       }).then(function () {
         try {
           sessionStorage.setItem("changed", String(Date.now()));
         } catch (e) {}
         if (beside) B.drew();
-        if (--unsaved) return;
+        if (mine === skips) unsaved--; // one given up on isn't counted
+        if (unsaved) return;
         window.removeEventListener("beforeunload", leave);
         B.drops = null;
         // Later when leaving, as it would cancel that; by then the page is
@@ -55,6 +60,10 @@
     // again), once no row is being dragged or saved; and says so, if a drop
     // wasn't saved after all.
     function asSaved() {
+      var tell = function (what) {
+        if (untold) B.say(what);
+        untold = false;
+      };
       var moving = function () {
         return unsaved || list.querySelector(".dragging");
       };
@@ -79,7 +88,8 @@
           list.appendChild(document.adoptNode(li));
         });
         saved = rows();
-        if (order() !== shown) B.say(document.body.dataset.failed);
+        if (order() === shown) untold = false;
+        tell(document.body.dataset.failed);
       }).catch(function (err) {
         if (err.message === "moved" || mine !== asks) return;
         if (moving() || made !== before) return asSaved();
@@ -87,7 +97,7 @@
           list.appendChild(li);
         });
         ends();
-        B.say(document.body.dataset.offline);
+        tell(document.body.dataset.offline);
       });
     }
     // ends turns off, on the first row alone, the buttons that move up.
@@ -118,13 +128,23 @@
       if (beside) B.drops = dropped;
     }
     // One that's never answered is given up on: those behind it, and those
-    // to come, don't wait for it.
-    if (beside) B.skipDrop = function () {
-      skips++;
-      dropped = Promise.resolve();
-      B.drops = null;
-      waiting.forEach(queue);
-    };
+    // to come, don't wait for it. It may be saved yet, so the list is drawn
+    // again once they are, or (unskip) if the page isn't left after all.
+    if (beside) {
+      B.skipDrop = function () {
+        skips++;
+        stale = true;
+        dropped = Promise.resolve();
+        B.drops = null;
+        unsaved = waiting.length;
+        if (!unsaved) window.removeEventListener("beforeunload", leave);
+        waiting.forEach(queue);
+      };
+      B.unskip = function () {
+        untold = false; // Save says it failed
+        if (stale && !unsaved) asSaved();
+      };
+    }
     var rows = function () {
       return Array.prototype.slice.call(list.querySelectorAll("li[data-id]"));
     };

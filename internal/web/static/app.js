@@ -1009,6 +1009,7 @@
       if (auto === undefined) {
         ready();
         if (form.missed) form.missed();
+        if (window.butaca.unskip) window.butaca.unskip();
         return failed(err, document.body.dataset.offline);
       }
       return asKept(form).then(function (asked) {
@@ -1114,9 +1115,11 @@
   }
 
   // say floats a message of something that went wrong, over the sheet if
-  // one is open.
+  // one is open, in place of the one before.
+  var warned;
   function say(text) {
-    var t = el("div", { "class": "toast", "data-hook": "toast", role: "alert" }, [text]);
+    if (warned) warned.remove();
+    var t = warned = el("div", { "class": "toast", "data-hook": "toast", role: "alert" }, [text]);
     (document.querySelector(".sheet") || document.querySelector("main")).prepend(t);
     float(t);
   }

@@ -348,7 +348,9 @@ func TestCollectionDrops(t *testing.T) {
 	// the next drop that is.
 	s.dropRow(c, b)
 	becomes("the order the server has", c, b, a)
-	said("Something went wrong, please retry")
+	if s.count(message) != 0 {
+		t.Error("drops that were all saved are said not to be")
+	}
 	s.dropRow(a, b)
 	becomes("back as it was", c, a, b)
 	ready("it saved", `!window.butaca.drops`)
@@ -539,6 +541,76 @@ func TestCollectionDropUnanswered(t *testing.T) {
 	if got := s.texts(`main ol [data-hook=title]`); !slices.Equal(got, titles) {
 		t.Errorf("the collection shows %q, want %q", got, titles)
 	}
+}
+
+// A drop given up on by a Save that then fails: the list shows the order
+// the server has, now and once the drop gets there after all.
+func TestCollectionDropLate(t *testing.T) {
+	s := start(t, seeded)
+	here := s.ownCollection("Rainy")
+	s.tapToLoad(`a[href="` + here + `?edit=1"]`)
+	ids := s.rowOrder()
+	a, b, c := ids[0], ids[1], ids[2]
+	becomes := func(what string, want ...string) {
+		t.Helper()
+		s.eventually(what, func(ctx context.Context) bool {
+			ids, _ := chromedp.Run(ctx, chromedp.Evaluate[[]string](`[...document.querySelectorAll("ol[data-reorder] > li")].map(e => e.dataset.id)`))
+			return slices.Equal(ids, want)
+		})
+	}
+	var moved atomic.Bool
+	late := s.hold(func(r *http.Request) bool {
+		if isMove(r) {
+			moved.Store(true)
+		}
+		return isMove(r)
+	})
+	s.dropRow(c, a)
+	s.eventually("the drop sent", func(context.Context) bool { return moved.Load() })
+	s.hold(func(*http.Request) bool { return false }) // it alone is held
+	back := s.loseAnswers(func(r *http.Request) bool { return r.Method == http.MethodPost && r.URL.Path == here+"/edit" })
+	s.tap(`form[data-task] [data-hook=save]`)
+	becomes("without the drop, as Save failed", a, b, c)
+	back()
+	s.takeProblems()
+	said := func(when string, want int) {
+		t.Helper()
+		if n := step(s, "put the messages away", chromedp.Evaluate[int](`(all => { all.forEach(e => e.remove()); return all.length; })(document.querySelectorAll("[data-hook=toast][role=alert]"))`)); n != want {
+			t.Errorf("%s: %d messages, want %d", when, n, want)
+		}
+	}
+	said("Save failed", 1)
+
+	// Another that's refused goes back too, with the first still out.
+	step(s, "point a row at no work", chromedp.Evaluate[any](`document.querySelector('li[data-id="`+b+`"]').dataset.move += "/none"`))
+	s.dropRow(b, a)
+	becomes("without the one refused", a, b, c)
+	said("a drop refused", 1)
+	s.wantStatus(http.StatusNotFound)
+
+	// One that's saved stays, until the first is saved as well.
+	s.dropRow(b, a)
+	becomes("with the last drop", b, a, c)
+	s.eventually("it saved", func(ctx context.Context) bool {
+		ok, _ := chromedp.Run(ctx, chromedp.Evaluate[bool](`!window.butaca.drops`))
+		return ok
+	})
+	late()
+	becomes("with both", b, c, a)
+	said("all saved", 0)
+
+	// Neither the drop nor Save gets there.
+	back = s.loseAnswers(func(r *http.Request) bool { return r.URL.Path != "/sw.js" })
+	s.dropRow(a, b)
+	s.tap(`form[data-task] [data-hook=save]`)
+	s.eventually("both to fail", func(context.Context) bool {
+		return s.count(`form[data-sent]`) == 0 && s.count(`[data-hook=toast][role=alert]`) > 0
+	})
+	becomes("without the drop", b, c, a)
+	time.Sleep(300 * time.Millisecond) // time for another message
+	said("neither saved", 1)
+	back()
+	s.takeProblems()
 }
 
 func TestTags(t *testing.T) {
