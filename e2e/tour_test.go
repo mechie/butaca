@@ -66,9 +66,9 @@ var tourExtra = []string{
 
 // tourEvery are routes the tour visits at every URL it finds, not only
 // the first: each of the demo's review items is a different case, and so
-// is each collection (the user's own, or shared from a provider), and
-// each store.
-var tourEvery = []string{"/review/{id}", "/collections/{id}", "/settings/stores/{service}"}
+// is each collection (the user's own, or shared from a provider), each
+// store, and each pair to merge.
+var tourEvery = []string{"/review/{id}", "/collections/{id}", "/entries/{id}/merge", "/settings/stores/{service}"}
 
 // tourStates are the other states of a route the tour visits too, as
 // queries: the first URL of the route a link leads to whose query holds
@@ -480,7 +480,7 @@ func (s *session) crawl(routes []string, visit func(path string)) {
 				r := routes[i]
 				_, ok := chosen[r]
 				state := stateOf(r, query)
-				if !ok || slices.Contains(tourEvery, r) && query == "" || state != "" && !slices.ContainsFunc(order, func(o string) bool {
+				if !ok || slices.Contains(tourEvery, r) && (query == "" || strings.HasPrefix(query, "from=") && r == "/entries/{id}/merge") || state != "" && !slices.ContainsFunc(order, func(o string) bool {
 					op, oq, _ := strings.Cut(o, "?")
 					return re.MatchString(op) && stateOf(r, oq) == state
 				}) {

@@ -138,13 +138,7 @@ func funcsFor(p *i18n.Printer, ids *pid.Codec, cs *covers.Store, photo func(int6
 			}
 			return strings.ReplaceAll(f, "_", " ")
 		},
-		"seasonTitle": func(title string) string {
-			if m := untitledSeason.FindStringSubmatch(title); m != nil {
-				n, _ := strconv.Atoi(m[1])
-				return p.T("season.untitled", n)
-			}
-			return title
-		},
+		"seasonTitle": func(title string) string { return seasonTitle(p, title) },
 	}
 }
 
@@ -155,6 +149,16 @@ var animeFormats = []string{"TV", "TV_SHORT", "MOVIE", "SPECIAL", "MUSIC"}
 // untitledSeason is the name of a season without a title of its own
 // (TMDB's, and AniList's through anilist.seasonTitle).
 var untitledSeason = regexp.MustCompile(`^Season (\d{1,4})$`)
+
+// seasonTitle is a season's title, in the viewer's language if it has
+// none of its own.
+func seasonTitle(p *i18n.Printer, title string) string {
+	if m := untitledSeason.FindStringSubmatch(title); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		return p.T("season.untitled", n)
+	}
+	return title
+}
 
 // jsonText writes v as JSON, for a data attribute app.js reads.
 func jsonText(v any) (string, error) {

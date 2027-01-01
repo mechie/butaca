@@ -50,8 +50,9 @@ func (e fakeEntry) node(depth int) map[string]any {
 	return m
 }
 
-// fakeAniList answers batched anime searches (aliased Page fields) and
-// walks (media by id_in) from fakeAnime. It counts requests.
+// fakeAniList answers batched anime searches (aliased Page fields), Add's
+// search and fetch, and walks (media by id_in) from fakeAnime. It counts
+// requests.
 func fakeAniList(t *testing.T, requests *atomic.Int32) *httptest.Server {
 	t.Helper()
 	alias := regexp.MustCompile(`(a\d+): Page\(perPage: 15\) \{ media\(search: \$(s\d+), type: ANIME, format_in: \[([A-Z_, ]+)\]`)
@@ -91,6 +92,18 @@ func fakeAniList(t *testing.T, requests *atomic.Int32) *httptest.Server {
 				}
 				data[m[1]] = map[string]any{"media": media}
 			}
+		case strings.Contains(req.Query, "($s: String)"): // Add's search
+			var text string
+			json.Unmarshal(req.Variables["s"], &text)
+			media := []any{}
+			if strings.Contains(strings.ToLower(fakeAnime[9301].title), strings.ToLower(text)) {
+				media = append(media, fakeAnime[9301].fields())
+			}
+			data["Page"] = map[string]any{"media": media}
+		case strings.Contains(req.Query, "($id: Int)"):
+			var id int
+			json.Unmarshal(req.Variables["id"], &id)
+			data["Media"] = fakeAnime[id].fields()
 		default:
 			t.Errorf("unexpected AniList query %s", req.Query)
 			w.WriteHeader(http.StatusBadRequest)

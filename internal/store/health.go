@@ -226,8 +226,12 @@ func (s *Store) samePeople(ctx context.Context, userID int64) ([]PeoplePair, err
 // used is how much the user has logged with a person.
 func used(p PersonSummary) int { return p.Together + p.Recommended }
 
-// EntryPair is two of the user's entries that look like the same work.
-type EntryPair struct{ A, B Entry }
+// EntryPair is two of the user's entries that look like the same work,
+// and the one a merge keeps unless the user says otherwise.
+type EntryPair struct {
+	A, B  Entry
+	Keeps int64
+}
 
 // entryKey is what LikelySameEntries compares of an entry.
 type entryKey struct {
@@ -272,7 +276,11 @@ func (s *Store) LikelySameEntries(ctx context.Context, userID int64, dismissed b
 		if err != nil {
 			return nil, n, err
 		}
-		list = append(list, EntryPair{a, b})
+		keeps, err := s.mergeKeeps(ctx, userID, a, b)
+		if err != nil {
+			return nil, n, err
+		}
+		list = append(list, EntryPair{a, b, keeps})
 	}
 	return list, n, nil
 }

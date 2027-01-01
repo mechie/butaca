@@ -58,6 +58,7 @@ var pageData = map[string]reflect.Type{
 	"import":         reflect.TypeFor[importData](),
 	"token_new":      reflect.TypeFor[tokenNewData](),
 	"token_shown":    reflect.TypeFor[tokenShownData](),
+	"entry_merge":    reflect.TypeFor[entryMergeData](),
 	"entry":          reflect.TypeFor[*entryData](),
 	"entry_edit":     reflect.TypeFor[entryEditData](),
 	"entry_form":     reflect.TypeFor[entryFormData](),

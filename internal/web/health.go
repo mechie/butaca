@@ -62,13 +62,11 @@ type healthEntry struct {
 	Source string
 }
 
-// twiceRow is two entries that look like the same work, with where the
-// pair is fixed: Fix match on the one entered by hand, or on the second
-// of two from providers, whose search finds the other (picking it merges
-// them); "" for two entered by hand.
+// twiceRow is two entries that look like the same work, and the page that
+// merges From into Keep.
 type twiceRow struct {
-	A, B healthEntry
-	Fix  string
+	Keep, From healthEntry
+	Merge      string
 }
 
 func (s *server) health(w http.ResponseWriter, r *http.Request) {
@@ -273,15 +271,11 @@ func healthEntryOf(e store.Entry) healthEntry {
 	return h
 }
 
+// twiceRow is a pair as the page lists it: the one a merge keeps first.
 func (s *server) twiceRow(p store.EntryPair) twiceRow {
-	row := twiceRow{A: healthEntryOf(p.A), B: healthEntryOf(p.B)}
-	switch {
-	case p.A.Work.IsCustom && !p.B.Work.IsCustom:
-		if s.canRematch(p.A.Work) {
-			row.Fix = s.entryURL(p.A.ID) + "/match"
-		}
-	case !p.A.Work.IsCustom:
-		row.Fix = s.entryURL(p.B.ID) + "/match"
+	keep, from := p.A, p.B
+	if p.Keeps == from.ID {
+		keep, from = from, keep
 	}
-	return row
+	return twiceRow{Keep: healthEntryOf(keep), From: healthEntryOf(from), Merge: s.mergeURL(keep.ID, from.ID)}
 }

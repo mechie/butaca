@@ -106,27 +106,45 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 		default:
 			return err
 		}
-		for _, q := range []string{
-			`INSERT OR IGNORE INTO collection_works (collection_id, work_id, position)
-				SELECT collection_id, :to, position FROM collection_works
-				WHERE work_id = :from AND collection_id IN (SELECT id FROM collections WHERE user_id = :user)`,
-			`DELETE FROM collection_works WHERE work_id = :from AND collection_id IN (SELECT id FROM collections WHERE user_id = :user)`,
-			// The user's pick decides their match for the old work: one
-			// accepted follows the entry, and one still open (an anime
-			// on its way off TMDB) is accepted onto the pick rather
-			// than failing as if the entry were trashed.
-			`UPDATE matches SET status = 'accepted', source = :source, source_id = :source_id, decided_by = 'user', into_work_id = :to,
-				error = NULL, updated_at = ` + nowSQL + `
-				WHERE user_id = :user AND status <> 'kept_custom' AND coalesce(into_work_id, work_id) = :from`,
-		} {
-			if _, err := tx.ExecContext(ctx, q, sql.Named("to", res.WorkID), sql.Named("from", old), sql.Named("user", userID),
-				sql.Named("source", w.Source), sql.Named("source_id", w.sourceID())); err != nil {
-				return err
-			}
+		if err := workMoved(ctx, tx, userID, old, res.WorkID, w.Source, w.sourceID()); err != nil {
+			return err
 		}
 		return needsCover(ctx, tx, res.WorkID, &res.NeedsCover)
 	})
 	return res, err
+}
+
+// workMoved has the user's collections and match for work from follow
+// their entry onto provider work into, which is source's sourceID.
+func workMoved(ctx context.Context, tx *sql.Tx, userID, from, into int64, source, sourceID string) error {
+	for _, q := range []string{
+		`INSERT OR IGNORE INTO collection_works (collection_id, work_id, position)
+			SELECT collection_id, :to, position FROM collection_works
+			WHERE work_id = :from AND collection_id IN (SELECT id FROM collections WHERE user_id = :user)`,
+		`DELETE FROM collection_works WHERE work_id = :from AND collection_id IN (SELECT id FROM collections WHERE user_id = :user)`,
+		// The user's pick decides their match for the old work: one
+		// accepted follows the entry, and one still open (an anime
+		// on its way off TMDB) is accepted onto the pick rather
+		// than failing as if the entry were trashed.
+		`UPDATE matches SET status = 'accepted', source = :source, source_id = :source_id, decided_by = 'user', into_work_id = :to,
+			error = NULL, updated_at = ` + nowSQL + `
+			WHERE user_id = :user AND status <> 'kept_custom' AND coalesce(into_work_id, work_id) = :from`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, sql.Named("to", into), sql.Named("from", from), sql.Named("user", userID),
+			sql.Named("source", source), sql.Named("source_id", sourceID)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// matchAccepted records provider work into, source's sourceID, as the
+// user's pick for custom work old, if that was imported.
+func matchAccepted(ctx context.Context, tx *sql.Tx, userID, old, into int64, source, sourceID string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE matches SET status = 'accepted', source = ?, source_id = ?, decided_by = 'user',
+		into_work_id = ?, error = NULL, updated_at = `+nowSQL+` WHERE user_id = ? AND work_id = ?`,
+		source, sourceID, into, userID, old)
+	return err
 }
 
 // lastEntryChangeSQL is the latest change of the entry ?1's own row.
@@ -198,9 +216,7 @@ func rematchCustom(ctx context.Context, tx *sql.Tx, userID, entryID, old int64, 
 		return err
 	}
 	res.Created = !merged
-	if _, err := tx.ExecContext(ctx, `UPDATE matches SET status = 'accepted', source = ?, source_id = ?, decided_by = 'user',
-		into_work_id = ?, error = NULL, updated_at = `+nowSQL+` WHERE user_id = ? AND work_id = ?`,
-		w.Source, w.sourceID(), res.WorkID, userID, old); err != nil {
+	if err := matchAccepted(ctx, tx, userID, old, res.WorkID, w.Source, w.sourceID()); err != nil {
 		return err
 	}
 	return needsCover(ctx, tx, res.WorkID, &res.NeedsCover)

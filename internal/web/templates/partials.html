@@ -763,3 +763,7 @@ URL, Value, Meta, and bar's N, Max, Track, Class */}}
   </details>
 </div>
 {{end}}
+
+{{/* Where an entry's work comes from, for two that look alike: entered
+by hand, or its provider, with its year. */}}
+{{define "health_origin"}}{{with .Source}}{{t (print "provider." .)}}{{else}}{{t "health.own"}}{{end}}{{with .Work.ReleaseDate.Year}}, {{.}}{{end}}{{end}}

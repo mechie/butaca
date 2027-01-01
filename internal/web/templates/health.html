@@ -55,17 +55,17 @@
 {{with $d.Twice}}
 {{if not $d.Show}}{{template "health_head" dict "Check" "twice" "Data" $d}}{{end}}
 <ul class="rows health">
-  {{range .}}{{$id := printf "health-twice-%s-%s" (pid .A.ID) (pid .B.ID)}}
+  {{range .}}{{$id := printf "health-twice-%s-%s" (pid .Keep.ID) (pid .From.ID)}}
   <li class="row">
-    {{template "thumb" dict "Cover" .A.Work.CoverPath "Type" .A.Work.Type "Title" .A.Work.Shown}}
+    {{template "thumb" dict "Cover" .Keep.Work.CoverPath "Type" .Keep.Work.Type "Title" .Keep.Work.Shown}}
     <span class="row-main">
-      <a class="title" data-hook="title" id="{{$id}}" href="/entries/{{pid .A.ID}}">{{.A.Work.Shown}}</a>
-      <span class="meta">{{template "health_origin" .A}}</span>
-      <span class="meta"><a href="/entries/{{pid .B.ID}}">{{t "health.twice.also"}} {{template "health_origin" .B}}</a></span>
+      <a class="title" data-hook="title" id="{{$id}}" href="/entries/{{pid .Keep.ID}}">{{.Keep.Work.Shown}}</a>
+      <span class="meta">{{template "health_origin" .Keep}}</span>
+      <span class="meta">{{template "health_origin" .From}}</span>
     </span>
     <div class="trail">
-      {{with .Fix}}<a class="button small" href="{{.}}" aria-describedby="{{$id}}">{{t "health.twice.fix"}}</a>{{end}}
-      {{template "health_menu" dict "Check" "twice" "A" .A.ID "B" .B.ID "Title" .A.Work.Shown "Data" $d}}
+      {{if not $d.Dismissed}}<a class="button small" href="{{.Merge}}" aria-describedby="{{$id}}">{{t "people.merge_button"}}</a>{{end}}
+      {{template "health_menu" dict "Check" "twice" "A" .Keep.ID "B" .From.ID "Title" .Keep.Work.Shown "Data" $d}}
     </div>
   </li>
   {{end}}
@@ -258,7 +258,3 @@ Title, Data (the page's) */}}
   </div>
 </details>
 {{end}}
-
-{{/* Where an entry's work comes from, for two that look alike: entered
-by hand, or its provider, with its year. */}}
-{{define "health_origin"}}{{with .Source}}{{t (print "provider." .)}}{{else}}{{t "health.own"}}{{end}}{{with .Work.ReleaseDate.Year}}, {{.}}{{end}}{{end}}

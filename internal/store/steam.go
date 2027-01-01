@@ -171,10 +171,14 @@ type SteamMatch struct {
 
 // SetSteamMatches records IGDB's answer for apps: found maps an app to
 // its game; apps missing from it have none. A cover already downloaded
-// stays, and so does a known URL with no other to replace it.
+// stays, and so does a known URL with no other to replace it, and the
+// game of one the user has an entry for: a merge may have picked it.
 func (s *Store) SetSteamMatches(ctx context.Context, userID int64, apps []int64, found map[int64]SteamMatch, at time.Time) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		stmt, err := tx.PrepareContext(ctx, `UPDATE steam_games SET igdb_id = ?, cover_url = coalesce(nullif(?, ''), nullif(cover_url, ''), ?), matched_at = ? WHERE user_id = ? AND app_id = ?`)
+		stmt, err := tx.PrepareContext(ctx, `UPDATE steam_games SET igdb_id = iif(EXISTS (SELECT 1 FROM library_entries e JOIN works w ON w.id = e.work_id
+				WHERE e.user_id = steam_games.user_id AND e.deleted_at IS NULL AND w.type = 'game' AND w.deleted_at IS NULL
+					AND CAST(w.external_ids ->> '$.igdb' AS INTEGER) = steam_games.igdb_id), igdb_id, ?),
+			cover_url = coalesce(nullif(?, ''), nullif(cover_url, ''), ?), matched_at = ? WHERE user_id = ? AND app_id = ?`)
 		if err != nil {
 			return err
 		}
