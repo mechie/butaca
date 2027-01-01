@@ -1050,10 +1050,23 @@ func TestCollectionsPages(t *testing.T) {
 	if len(m) != 2 {
 		t.Fatalf("move forms %v", m)
 	}
-	c.post(m[1][1]+"/move", form("dir", "up"))
+	c.post(m[1][1]+"/move", form("move", "up"))
 	if p := c.get(coll); strings.Index(p, "Orbit&#39;s End") > strings.Index(p, "The Long Orbit") {
 		t.Error("move up didn't reorder")
 	}
+	// A drag from reorder.js: above another row.
+	contains(t, "drag markup", edit, "data-reorder", `data-id="`+m[0][1][strings.LastIndex(m[0][1], "/")+1:]+`" data-move="`+m[0][1]+`/move"`)
+	lacks(t, "plain page", page, "data-reorder")
+	if loc := c.post(m[0][1]+"/move", form("before", m[1][1][strings.LastIndex(m[1][1], "/")+1:])); loc != coll+"?edit=1" {
+		t.Errorf("after a drop: %s", loc)
+	}
+	if p := c.get(coll); strings.Index(p, "Orbit&#39;s End") < strings.Index(p, "The Long Orbit") {
+		t.Error("a drop didn't reorder")
+	}
+	if w := c.req(http.MethodPost, m[0][1]+"/move", form("before", "nope")); w.Code != http.StatusNotFound {
+		t.Errorf("dropped above nothing: %d", w.Code)
+	}
+	contains(t, "new collection", c.get("/collections/new"), `<option value="custom" selected>`)
 	c.post(coll+"/edit", form("name", "Orbit novels", "kind", "custom", "notes", ""))
 	contains(t, "renamed", c.get(coll), "<h1>Orbit novels</h1>", "Collection · 1 of 2 done")
 	contains(t, "confirm", c.get(coll+"/delete"), "Delete the collection")

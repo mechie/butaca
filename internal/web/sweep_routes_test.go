@@ -82,6 +82,11 @@ const (
 	collWork = `SELECT cw.collection_id AS id, cw.work_id AS work FROM collection_works cw JOIN collections c ON c.id = cw.collection_id JOIN works w ON w.id = cw.work_id
 		WHERE c.user_id = ?1 AND c.deleted_at IS NULL AND w.created_by = ?1
 		AND (SELECT count(*) FROM collection_works o WHERE o.collection_id = c.id AND o.position > cw.position) >= 2 ORDER BY 1, 2 LIMIT 1`
+	// A work and one two places below, to drop it on.
+	collDrop = `SELECT cw.collection_id AS id, cw.work_id AS work, o.work_id AS before FROM collection_works cw JOIN collections c ON c.id = cw.collection_id
+		JOIN collection_works o ON o.collection_id = c.id AND o.position >= cw.position + 2
+		JOIN works w ON w.id = cw.work_id JOIN works ow ON ow.id = o.work_id
+		WHERE c.user_id = ?1 AND c.deleted_at IS NULL AND w.created_by = ?1 AND ow.created_by = ?1 ORDER BY 1, 2, 3 LIMIT 1`
 	twoPeople = `SELECT a.id, b.id AS "from" FROM people a JOIN people b ON b.user_id = a.user_id AND b.id <> a.id AND b.deleted_at IS NULL WHERE a.user_id = ?1 AND a.deleted_at IS NULL ORDER BY a.id, b.id LIMIT 1`
 	// A title the health page finds without a cover, and one the user
 	// said isn't a problem.
@@ -234,7 +239,8 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /collections/{id}/delete", ids: anyColl},
 	{pattern: "POST /collections/{id}/delete", ids: anyColl},
 	{pattern: "POST /collections/{id}/follow", ids: ownSeries, form: "follow=0"},
-	{pattern: "POST /collections/{id}/works/{work}/move", ids: collWork, form: "dir=down"},
+	{pattern: "POST /collections/{id}/works/{work}/move", ids: collWork, form: "move=down", invalid: "move=sideways"},
+	{pattern: "POST /collections/{id}/works/{work}/move", ids: collDrop, form: "before={before}", again: "a place, not a step"},
 	{pattern: "POST /collections/{id}/works/{work}/remove", ids: collWork},
 	{pattern: "POST /collections/{id}/works/{work}/track", ids: seriesWork, form: "then=backlog"},
 	{pattern: "POST /entries/{id}/collections", ids: anyEntry, form: "name=Sweep", invalid: "name="},

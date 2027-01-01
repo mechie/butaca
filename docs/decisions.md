@@ -280,6 +280,8 @@ aside, the name spelled as typed first.
 ### Collections (2026-10-27, 2026-11-28)
 - **Own collections are by hand**: positions are integers, renumbered on
   a move, so an import's gaps and ties sort out on the first move.
+  One made on its own page starts as a plain collection, as series
+  mostly come from providers; one named on a title's page is a series.
 - **Series fill shared collections**, read-only, like AniList chains: a
   book's Hardcover series and a film's TMDB collection. Refreshed by the
   sweep while a work of the series is in a library; this is also how an

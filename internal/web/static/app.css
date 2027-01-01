@@ -1071,7 +1071,7 @@ main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .results .meta 
 .actions > .row-menu > summary { margin-block: -5px; }
 .actions > .row-menu .pop { right: var(--s-3); top: calc(100% - 6px); }
 .pop form { display: flex; flex-direction: column; margin: 0; }
-.pop button, .pop a { width: 100%; min-height: var(--tap); justify-content: flex-start; padding: 0 10px; border: 0; border-radius: 8px; font-weight: 500; text-decoration: none; color: var(--fg); }
+.pop button, .pop a { width: 100%; min-height: var(--tap); justify-content: flex-start; padding: 0 10px; border: 0; border-radius: 8px; font-weight: 500; text-align: start; text-decoration: none; color: var(--fg); }
 .pop a { display: flex; align-items: center; }
 .pop button.danger, .pop a.danger { color: var(--danger); }
 .pop button:not([disabled]):hover, .pop a:hover { background: var(--surface); }
@@ -1286,6 +1286,7 @@ nav.tabs { view-transition-name: tabs; }
 .row > .actions { margin: var(--s-2) 0 0; }
 
 form.stack, .stack, form.group { display: flex; flex-direction: column; gap: var(--s-5); }
+.rows + form.stack { margin-top: var(--s-5); }
 label { display: flex; flex-direction: column; gap: 6px; font-size: 0.875rem; font-weight: 600; }
 label.check { flex-direction: row; align-items: center; gap: var(--s-2); font-size: 0.9375rem; font-weight: 500; min-height: var(--tap); }
 input, select, textarea {

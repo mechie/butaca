@@ -65,7 +65,8 @@
 //   data-paste-send    field whose form is sent once something is pasted    store
 //   data-bookmark="key" link made a bookmark that brings a store's games  store
 //                      here, sent at once if they come with the key
-//   data-reorder       list whose rows (data-id) drag, posting to data-move backlog, ranking
+//   data-reorder       list whose rows (data-id) drag, posting to data-move backlog, ranking,
+//                                                                            collection
 //   data-reveal        tile grid: first tap on a cover reveals, second opens home
 //   data-today="date"  Today switch that fills and locks its date picker   date fields
 //   data-takes="param=field…" link that takes along the fields changed in  done sheet
@@ -199,7 +200,7 @@
   var enhance = function (scope) {
     enhancers.forEach(function (f) { f(scope); });
   };
-  window.butaca = { root: root, paths: paths, el: el, svg: svg, icon: icon, each: each, busy: busy, still: still, fetchPage: fetchPage, redraw: redraw, enhancers: enhancers };
+  window.butaca = { root: root, paths: paths, el: el, svg: svg, icon: icon, each: each, busy: busy, still: still, fetchPage: fetchPage, redraw: redraw, say: say, enhancers: enhancers };
   // What the last tap did floats above the tab bar for a few seconds,
   // longer while a finger or the focus is on it (its Undo), or for good if
   // it says so.
@@ -313,6 +314,14 @@
   document.addEventListener("click", function (ev) {
     var a = ev.target.closest && ev.target.closest("a[data-leave], a[data-back]");
     if (!a || ev.defaultPrevented || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+    if (a.dataset.leave !== undefined && window.butaca.drops) {
+      ev.preventDefault();
+      root.classList.add("loading");
+      afterDrops(function () {
+        if (!back(new URL(a.href))) location.replace(a.href);
+      });
+      return;
+    }
     if (back(new URL(a.href))) {
       ev.preventDefault();
     } else if (a.dataset.leave !== undefined) {
@@ -336,6 +345,7 @@
   // Back to a page the browser kept as it was left: nothing is loading,
   // and if something was saved since, it's drawn again.
   var drawn = Date.now();
+  window.butaca.drew = function () { drawn = Date.now(); }; // it shows what was just saved
   window.addEventListener("pageshow", function (ev) {
     if (!ev.persisted) return;
     if (changedSince(drawn)) {
@@ -951,7 +961,9 @@
       unsent(form, false);
       poll(auto.split(" "));
     };
-    send(form, data).then(function (r) {
+    afterDrops(function () {
+      return send(form, data);
+    }).then(function (r) {
       try {
         sessionStorage.setItem("changed", String(Date.now()));
       } catch (e) {}
@@ -978,7 +990,9 @@
         });
       }
       if (to) {
-        go(new URL(to, location.href), task, form.dataset.gone);
+        afterDrops(function () {
+          go(new URL(to, location.href), task, form.dataset.gone);
+        });
         return;
       }
       if (auto !== undefined && filled(form) !== values) { // other text is being typed there
@@ -995,6 +1009,7 @@
       if (auto === undefined) {
         ready();
         if (form.missed) form.missed();
+        if (window.butaca.unskip) window.butaca.unskip();
         return failed(err, document.body.dataset.offline);
       }
       return asKept(form).then(function (asked) {
@@ -1017,6 +1032,26 @@
     return fetch(form.getAttribute("action"), {
       keepalive: form.dataset.autosave !== undefined, method: "POST", body: form.enctype === "multipart/form-data" ? data : new URLSearchParams(data), credentials: "same-origin", headers: { "Butaca-Go": "1" },
     });
+  }
+
+  // afterDrops does f once the rows dropped beside a form are saved
+  // (reorder.js's drops), those dropped meanwhile too, so the page it leads
+  // to has them in order; or after a few seconds, if they're not.
+  function afterDrops(f) {
+    if (!window.butaca.drops) return f();
+    var late = new Promise(function (done) {
+      setTimeout(function () { done(true); }, 5000);
+    });
+    var wait = function (last) {
+      var drops = window.butaca.drops;
+      if (!drops || drops === last) return f();
+      return Promise.race([drops, late]).then(function (over) {
+        if (over !== true) return wait(drops);
+        window.butaca.skipDrop(); // given up on, by what comes next too
+        return f();
+      });
+    };
+    return wait();
   }
 
   // ticked is the titles ticked in a form whose button counts them
@@ -1080,9 +1115,11 @@
   }
 
   // say floats a message of something that went wrong, over the sheet if
-  // one is open.
+  // one is open, in place of the one before.
+  var warned;
   function say(text) {
-    var t = el("div", { "class": "toast", "data-hook": "toast", role: "alert" }, [text]);
+    if (warned) warned.remove();
+    var t = warned = el("div", { "class": "toast", "data-hook": "toast", role: "alert" }, [text]);
     (document.querySelector(".sheet") || document.querySelector("main")).prepend(t);
     float(t);
   }

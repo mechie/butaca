@@ -116,37 +116,17 @@ func (s *Store) RemoveFromRanking(ctx context.Context, userID int64, year int, t
 // MoveInRanking moves a ranked entry one place up or down, or to the top
 // or bottom (MoveTop, …).
 func (s *Store) MoveInRanking(ctx context.Context, userID int64, year int, typ string, entryID int64, move string) error {
-	switch move {
-	case MoveTop, MoveUp, MoveDown, MoveBottom:
-	default:
-		return invalid("move", "error.move")
+	where, err := moved(move)
+	if err != nil {
+		return err
 	}
-	return s.placeInRanking(ctx, userID, year, typ, entryID, func(others []ordered, pos int) (int, bool) {
-		switch move {
-		case MoveTop:
-			return 0, true
-		case MoveUp:
-			return max(pos-1, 0), true
-		case MoveDown:
-			return min(pos+1, len(others)), true
-		}
-		return len(others), true
-	})
+	return s.placeInRanking(ctx, userID, year, typ, entryID, where)
 }
 
 // PlaceInRanking moves a ranked entry just above another ranked entry (a
 // drag and drop), or to the bottom when before is 0.
 func (s *Store) PlaceInRanking(ctx context.Context, userID int64, year int, typ string, entryID, before int64) error {
-	return s.placeInRanking(ctx, userID, year, typ, entryID, func(others []ordered, pos int) (int, bool) {
-		if before == entryID {
-			return pos, true
-		}
-		if before == 0 {
-			return len(others), true
-		}
-		i := slices.IndexFunc(others, func(x ordered) bool { return x.id == before })
-		return i, i >= 0
-	})
+	return s.placeInRanking(ctx, userID, year, typ, entryID, above(entryID, before))
 }
 
 // placeInRanking moves a ranked entry (reorder).
