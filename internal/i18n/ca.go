@@ -848,6 +848,7 @@ var ca = map[string]string{
 	"history.yesterday":                             "Ahir",
 	"history.set":                                   "%s: %s",
 	"history.cleared":                               "%s: s'ha esborrat",
+	"history.name_quoted":                           "«%s»", // a name with a comma, in a list
 	"history.change":                                "%s: %s → %s",
 	"history.library_entries.insert":                "Afegit a la biblioteca",
 	"history.library_entries.update":                "Canviat",

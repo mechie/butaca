@@ -1104,6 +1104,7 @@ var en = map[string]string{
 	"history.yesterday":                             "Yesterday",
 	"history.set":                                   "%s: %s",
 	"history.cleared":                               "%s: removed",
+	"history.name_quoted":                           "“%s”", // a name with a comma, in a list
 	"history.change":                                "%s: %s → %s",
 	"history.library_entries.insert":                "Added to your library",
 	"history.library_entries.update":                "Changed",

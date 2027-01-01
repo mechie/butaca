@@ -325,8 +325,11 @@ func fieldValue(p *i18n.Printer, kind fieldKind, v string) string {
 		var names []string
 		if json.Unmarshal([]byte(v), &names) == nil {
 			for i, n := range names {
-				if n == "" {
+				switch {
+				case n == "":
 					names[i] = p.T("plays.me")
+				case strings.Contains(n, ","):
+					names[i] = p.T("history.name_quoted", n)
 				}
 			}
 			return strings.Join(names, ", ")

@@ -160,6 +160,12 @@ func TestEditPlayWinners(t *testing.T) {
 	c.post(edit, with(as(f, []string{kai}, []string{robin}), "my_score", ""))
 	is("unticked once refused", []string{kai}, nil)
 
+	// Someone who won is ticked on a refused form's page too.
+	f = c.openPlay(c.req(http.MethodPost, edit, with(as(open(), []string{kai}, []string{sam}), "my_score", "99999999999999999999")).Body.String())
+	if !slices.Contains(f["player"], sam) || !slices.Contains(f["winner"], sam) {
+		t.Errorf("Sam won, refused: %v", f)
+	}
+
 	// The user's own row goes the same way.
 	mine := func(what, played, won string) {
 		t.Helper()

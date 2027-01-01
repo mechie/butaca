@@ -271,14 +271,16 @@ func (s *server) playRows(ctx context.Context, u int64, pg *page, sent url.Value
 	winners := slices.DeleteFunc(now["winner"], func(p store.PersonRef) bool {
 		return !slices.Contains(now["player"], p) && (!competitive || slices.Contains(now["unticked"], p))
 	})
+	players := now["player"]
 	f["player"], f["winner"] = nil, nil
-	for _, p := range now["player"] {
-		f.Add("player", s.IDs.Encode(p.ID))
-	}
 	for _, p := range winners {
 		f.Add("winner", s.IDs.Encode(p.ID))
+		if !slices.Contains(players, p) {
+			players = append(players, p)
+		}
 	}
-	for _, p := range slices.Concat(now["player"], winners) {
+	for _, p := range players {
+		f.Add("player", s.IDs.Encode(p.ID))
 		if !slices.ContainsFunc(d.Players, func(c coPlayer) bool { return c.ID == p.ID }) {
 			d.Players = append(d.Players, coPlayer{ID: p.ID, Name: p.Name, Value: s.IDs.Encode(p.ID)})
 		}
