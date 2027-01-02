@@ -26,7 +26,7 @@ import (
 type reviewCandidate struct {
 	store.MatchCandidate
 	Percent int    // the score, as a percentage (may pass 100 with a year or author match)
-	EntryID int64  // the user already has this work: picking merges
+	EntryID int64  // the user's other entry for this work, which picking it merges the import into
 	Page    string // its page at the source
 	Missing bool   // its source isn't set up here: it can't be picked
 	// LocalTitle and LocalOverview are in the viewer's language, when it
@@ -191,14 +191,18 @@ func (s *server) renderReviewItem(w http.ResponseWriter, r *http.Request, code i
 	entries := s.libraryEntries(ctx, u, m.Type, refs)
 	cands := make([]reviewCandidate, len(m.Candidates))
 	for i, c := range m.Candidates {
-		cands[i] = reviewCandidate{MatchCandidate: c, Percent: percent(c.Score), EntryID: entries[i],
+		into, err := s.mergesInto(ctx, u, m, c.Source, c.ID, entries[i])
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		cands[i] = reviewCandidate{MatchCandidate: c, Percent: percent(c.Score), EntryID: into,
 			Page: resultPage(c.Source, m.Type, c.ID, c.URL), Missing: s.Matcher == nil || s.source(c.Source) == nil}
 	}
 	q := r.URL.Query()
 	query := strings.TrimSpace(q.Get("q"))
 	data := reviewItemData{
-		Match: m, Candidates: cands, Sources: sources, Open: m.Status == store.MatchReview || m.Status == store.MatchPending ||
-			m.Status == store.MatchFailed,
+		Match: m, Candidates: cands, Sources: sources, Open: m.Open(),
 		Query: query, Links: safeLinks(m.Hints.Links), Problem: problem, Anime: anime,
 		Note: m.Error,
 	}
@@ -219,7 +223,12 @@ func (s *server) renderReviewItem(w http.ResponseWriter, r *http.Request, code i
 			mc := store.MatchCandidate{Source: c.Source, ID: c.ID, Title: c.Title, OriginalTitle: c.OriginalTitle,
 				ReleaseDate: c.ReleaseDate, Hint: c.Hint, Format: c.Format, Episodes: c.Episodes, Overview: c.Overview, URL: c.URL}
 			mc.Score = match.Score(subject, mc)
-			found[i] = reviewCandidate{MatchCandidate: mc, Percent: percent(mc.Score), EntryID: c.EntryID, Page: c.Page}
+			into, err := s.mergesInto(ctx, u, m, c.Source, c.ID, c.EntryID)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			found[i] = reviewCandidate{MatchCandidate: mc, Percent: percent(mc.Score), EntryID: into, Page: c.Page}
 		}
 		for _, src := range res.Sources {
 			s.localizeCandidates(ctx, src, m.Type, query, found)
@@ -243,6 +252,16 @@ func (s *server) libraryEntries(ctx context.Context, userID int64, typ string, r
 	return ids
 }
 
+// mergesInto is the user's entry that picking source's work id for m merges
+// m's into, 0 for none; entry is one they have for it (libraryEntries), which
+// can be m's own, or one entered by hand.
+func (s *server) mergesInto(ctx context.Context, userID int64, m store.Match, source, id string, entry int64) (int64, error) {
+	if entry == 0 {
+		return 0, nil
+	}
+	return s.store.OtherEntry(ctx, userID, m.EntryID, m.Type, source, id)
+}
+
 // safeLinks keeps the http(s) links of an import's hints, for showing as
 // links; anything else is shown as text.
 func safeLinks(links []string) []string {
@@ -255,8 +274,10 @@ func safeLinks(links []string) []string {
 	return out
 }
 
-// reviewPick accepts a candidate (from the list or a new search). An
-// AniList show is walked first: the page then shows its seasons.
+// reviewPick accepts a candidate (from the list or a new search), or opens
+// the page that merges it into the entry the user has for it
+// (entry_merge.go). An AniList show is walked first: the page then shows its
+// seasons, unless there are none to place.
 func (s *server) reviewPick(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.pathID(r, "id")
 	if !ok || s.Matcher == nil {
@@ -278,6 +299,15 @@ func (s *server) reviewPick(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if match.AnimeShow(m.Type, source) {
+		into, err := s.Matcher.WholeShowInto(ctx, userID(r), m, workID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if into != 0 {
+			seeOther(w, r, s.reviewMergeURL(into, m.EntryID, id, nil))
+			return
+		}
 		if err := s.Matcher.PickAnimeShow(ctx, userID(r), id, workID, score); err != nil {
 			s.fail(w, r, err)
 			return
@@ -292,11 +322,13 @@ func (s *server) reviewPick(w http.ResponseWriter, r *http.Request) {
 			s.nextReview(w, r, id)
 			return
 		}
-		seeOther(w, r, "/review/"+s.IDs.Encode(id))
+		seeOther(w, r, s.reviewURL(id))
 		return
 	}
-	_, err = s.Matcher.Accept(ctx, userID(r), id, source, workID, "user", score)
+	res, err := s.Matcher.Accept(ctx, userID(r), id, source, workID, "user", score)
 	switch {
+	case err == nil && res.Into != 0:
+		seeOther(w, r, s.reviewMergeURL(res.Into, m.EntryID, id, nil))
 	case err == nil:
 		s.nextReview(w, r, id)
 	case errors.Is(err, store.ErrNotFound):
@@ -411,7 +443,8 @@ func years(started, finished int) string {
 }
 
 // reviewSeasons accepts an anime show with the seasons the user chose
-// (season_<work ID> = a chain season's AniList ID, or 0 for none).
+// (season_<work ID> = a chain season's AniList ID, or 0 for none), or opens
+// the page that merges it into the show the user has, with those picked.
 func (s *server) reviewSeasons(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.pathID(r, "id")
 	if !ok || s.Matcher == nil {
@@ -438,8 +471,15 @@ func (s *server) reviewSeasons(w http.ResponseWriter, r *http.Request) {
 		}
 		seasons[work] = to
 	}
-	_, err = s.Matcher.AcceptAnimeSeasons(r.Context(), userID(r), id, seed, seasons)
+	m, err := s.store.Match(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	res, err := s.Matcher.AcceptAnimeSeasons(r.Context(), userID(r), id, seed, seasons)
 	switch {
+	case err == nil && res.Into != 0:
+		seeOther(w, r, s.reviewMergeURL(res.Into, m.EntryID, id, res.Seasons))
 	case err == nil:
 		s.nextReview(w, r, id)
 	case errors.Is(err, store.ErrNotFound):
@@ -460,19 +500,30 @@ func (s *server) reviewKeep(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// nextReview goes on to the next work to review after done (which may
-// still be waiting for its walk), or back to the queue.
+// nextReview goes on to the next work to review after done, or back to the
+// queue.
 func (s *server) nextReview(w http.ResponseWriter, r *http.Request, done int64) {
-	next, err := s.store.Matches(r.Context(), userID(r), store.MatchReview, store.Window{Limit: 2})
+	next, err := s.nextReviewURL(r.Context(), userID(r), done)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	seeOther(w, r, next)
+}
+
+// nextReviewURL is the next work to review after done (which may still be
+// waiting, for its walk or its merge), or the queue.
+func (s *server) nextReviewURL(ctx context.Context, userID, done int64) (string, error) {
+	next, err := s.store.Matches(ctx, userID, store.MatchReview, store.Window{Limit: 2})
+	if err != nil {
+		return "", err
+	}
 	for _, m := range next {
 		if m.ID != done {
-			seeOther(w, r, "/review/"+s.IDs.Encode(m.ID))
-			return
+			return s.reviewURL(m.ID), nil
 		}
 	}
-	seeOther(w, r, "/review")
+	return "/review", nil
 }
+
+func (s *server) reviewURL(matchID int64) string { return "/review/" + s.IDs.Encode(matchID) }

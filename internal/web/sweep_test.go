@@ -94,7 +94,11 @@ func (f *sweepFixture) values(t testing.TB, d *sql.DB, r sweepRoute, login strin
 	if strings.Contains(r.form, "{plan}") {
 		rows.Close()
 		row := func(c string) int64 { return vals[slices.Index(cols, c)].(int64) }
-		m, err := (&store.Store{DB: d}).MergeEntriesPreview(t.Context(), f.users[login], row("id"), row("from"), nil)
+		preview := (&store.Store{DB: d}).MergeEntriesPreview
+		if strings.Contains(r.form, "match=1") {
+			preview = (&store.Store{DB: d}).MergeMatchedPreview
+		}
+		m, err := preview(t.Context(), f.users[login], row("id"), row("from"), nil)
 		if err != nil {
 			t.Fatalf("plan: %v", err)
 		}

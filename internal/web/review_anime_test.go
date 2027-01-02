@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -161,10 +162,16 @@ func TestReviewAnimeShow(t *testing.T) {
 	runAll()
 	page = alexC.get(sgPath)
 	contains(t, "walked", page, `data-hook="picked"`, "Star Garden Season 2", `<option value="9101" selected>`, `<option value="9102" selected>`)
-	if loc := alexC.post(sgPath+"/seasons", form("seed", "9102")); loc != lrPath {
-		t.Errorf("after accepting Star Garden: %s", loc)
+	// Sky Garden is that show in the library, so the two merge.
+	merge := alexC.post(sgPath+"/seasons", form("seed", "9102"))
+	into, _, ok := strings.Cut(merge, "?from=")
+	if !ok {
+		t.Fatalf("after accepting Star Garden: %s", merge)
 	}
-	if mt, _ := st.Match(ctx, u.ID, sg); mt.Status != store.MatchAccepted || mt.SourceID != "9102" {
+	if loc := alexC.post(into, pageForm(alexC.get(merge))); loc != lrPath {
+		t.Errorf("after merging Star Garden: %s", loc)
+	}
+	if mt, _ := st.Match(ctx, u.ID, sg); mt.Status != store.MatchAccepted || mt.SourceID != "9101" {
 		t.Errorf("Star Garden %+v", mt)
 	}
 

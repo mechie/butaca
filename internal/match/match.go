@@ -326,11 +326,23 @@ func candidate(c provider.Candidate) store.MatchCandidate {
 	}
 }
 
+// Accepted is what accepting a pick did, or, with Into, what it left for the
+// user to say: that's their other entry for the work, which the import's
+// merges into from a page of its own, as a merge can't be undone. Seasons
+// are then where the import's go, as they picked: to those of Into's show,
+// or 0.
+type Accepted struct {
+	store.AcceptResult
+	Into    int64
+	Seasons map[int64]int64
+}
+
 // Accept fetches the picked work from its source and makes the match's
 // custom work that work (store.AcceptMatch), then queues what a new work
-// needs next (refresh.AfterAdd) and its cover. by is "auto" or "user".
-func (m *Matcher) Accept(ctx context.Context, userID, matchID int64, sourceID, id, by string, score float64) (store.AcceptResult, error) {
-	var res store.AcceptResult
+// needs next (refresh.AfterAdd) and its cover. by is "auto" or "user", whose
+// pick merges nothing (Accepted.Into).
+func (m *Matcher) Accept(ctx context.Context, userID, matchID int64, sourceID, id, by string, score float64) (Accepted, error) {
+	var res Accepted
 	mt, err := m.Store.Match(ctx, userID, matchID)
 	if err != nil {
 		return res, err
@@ -346,12 +358,30 @@ func (m *Matcher) Accept(ctx context.Context, userID, matchID int64, sourceID, i
 	if err != nil {
 		return res, err
 	}
+	to := store.CatalogFrom(mt.Type, src.ID(), work)
 	err = m.Shared.Together(ctx, func(ctx context.Context) error {
-		var err error
-		if res, err = m.Store.AcceptMatch(ctx, userID, matchID, store.CatalogFrom(mt.Type, src.ID(), work), by, score); err != nil || m.Refresh == nil {
-			return err
+		if by == "user" && mt.Open() {
+			found, err := m.Store.MatchEntry(ctx, userID, mt.EntryID, to)
+			if err != nil {
+				return err
+			}
+			if found.Into != 0 {
+				res.Into, res.WorkID, res.NeedsCover = found.Into, found.WorkID, found.NeedsCover
+				if err := m.Store.HoldMatch(ctx, userID, matchID); err != nil {
+					return err
+				}
+			}
 		}
-		if !res.Merged {
+		if res.Into == 0 {
+			var err error
+			if res.AcceptResult, err = m.Store.AcceptMatch(ctx, userID, matchID, to, by, score); err != nil {
+				return err
+			}
+		}
+		if m.Refresh == nil {
+			return nil
+		}
+		if !res.Merged && res.Into == 0 {
 			if err := m.Refresh.AfterAdd(ctx, src.ID(), mt.Type, res.WorkID); err != nil {
 				return err
 			}
@@ -361,11 +391,11 @@ func (m *Matcher) Accept(ctx context.Context, userID, matchID int64, sourceID, i
 		}
 		return nil
 	})
-	if err != nil {
+	if err != nil || res.Into != 0 {
 		return res, err
 	}
 	m.Log.Info("match accepted", "match", matchID, "source", src.ID(), "by", by, "merged", res.Merged)
-	m.removeCover(res)
+	m.removeCover(res.AcceptResult)
 	return res, nil
 }
 

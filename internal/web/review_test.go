@@ -110,16 +110,21 @@ func TestReviewQueue(t *testing.T) {
 	lacks(t, "no results", nothing, `role="alert"`)
 
 	// Search again: Paper Moons is in the library already, so picking it
-	// merges the two.
+	// asks before it merges the two.
 	found := alexC.get(igPath + "?q=paper")
 	contains(t, "search again", found, "Paper Moons", "Already in your library", `action="`+igPath+`/pick"`,
 		`<a href="https://www.themoviedb.org/tv/201" target="_blank" rel="noreferrer" aria-label="View on TMDB">TMDB</a>`)
-	next := alexC.post(igPath+"/pick", form("source", "tmdb", "work", "201", "score", "0.4"))
+	merge := alexC.post(igPath+"/pick", form("source", "tmdb", "work", "201", "score", "0.4"))
+	into, _, ok := strings.Cut(merge, "?from=")
+	if !ok {
+		t.Fatalf("after picking: %s", merge)
+	}
+	next := alexC.post(into, pageForm(alexC.get(merge)))
 	if !strings.HasPrefix(next, "/review/") || next == igPath {
-		t.Errorf("after picking: %s", next)
+		t.Errorf("after merging: %s", next)
 	}
 	m, err := st.Match(t.Context(), alexID, ig)
-	if err != nil || m.Status != store.MatchAccepted || m.DecidedBy != "user" || m.Score != 0.4 {
+	if err != nil || m.Status != store.MatchAccepted || m.DecidedBy != "user" {
 		t.Errorf("picked: %+v, %v", m, err)
 	}
 	contains(t, "decided", alexC.get(igPath), "Matched.")
@@ -226,7 +231,7 @@ func TestReviewSourceMissing(t *testing.T) {
 	path := "/review/" + a.id(id)
 	item := a.get(path)
 	contains(t, "item", item, "Iron Garden", "TMDB isn&#39;t set up on this server.")
-	lacks(t, "item", item, `action="`+path+`/pick"`)
+	lacks(t, "item", item, `action="`+path+`/pick"`, `class="row trailing" data-key="tmdb:101"`) // the note is no button, at the row's end
 }
 
 // The search a match offers leaves out an email address in its title,

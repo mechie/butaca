@@ -311,6 +311,26 @@ func (m *Matcher) PickAnimeShow(ctx context.Context, userID, matchID int64, id s
 	return m.propose(ctx, userID, matchID, id, score, "user")
 }
 
+// WholeShowInto is the entry an import of an anime show with no seasons to
+// place merges into, for the user's pick of AniList entry id, as Accept's
+// Into; 0 if there's none, or there are seasons, which are placed first.
+func (m *Matcher) WholeShowInto(ctx context.Context, userID int64, mt store.Match, id string) (into int64, err error) {
+	if !mt.Open() || mt.EntryID == 0 {
+		return 0, nil
+	}
+	err = m.Shared.Together(ctx, func(ctx context.Context) error {
+		seasons, err := m.Store.KeepSeasons(ctx, userID, mt.ID)
+		if err != nil || len(seasons) > 0 {
+			return err
+		}
+		if into, err = m.Store.OtherEntry(ctx, userID, mt.EntryID, mt.Type, "anilist", id); err != nil || into == 0 {
+			return err
+		}
+		return m.Store.HoldMatch(ctx, userID, mt.ID)
+	})
+	return into, err
+}
+
 func (m *Matcher) propose(ctx context.Context, userID, matchID int64, id string, score float64, by string) error {
 	seed, err := strconv.ParseInt(id, 10, 64)
 	if err != nil || seed <= 0 {
@@ -426,12 +446,12 @@ func (m *Matcher) proposed(ctx context.Context, userID int64, mt store.Match, w 
 		return err
 	}
 	if p.Error == "" && (p.By == "auto" && p.Sure && !mt.Hints.Uncertain || p.By == "user" && len(p.Seasons) == 0) {
-		_, err := m.acceptAnime(ctx, userID, mt.ID, p, p.By)
+		res, err := m.acceptAnime(ctx, userID, mt, p, p.By)
 		if errors.Is(err, store.ErrNotFound) {
 			return nil // picked again meanwhile
 		}
-		// An accept that would merge an import kept apart: review.
-		if !errors.Is(err, store.ErrWouldMerge) {
+		// An accept that would merge, for the user to say so: review.
+		if err != nil && !errors.Is(err, store.ErrWouldMerge) || err == nil && res.Into == 0 {
 			return err
 		}
 	}
@@ -445,72 +465,119 @@ var ErrStale = errors.New("the proposed seasons changed")
 // AcceptAnimeSeasons accepts the user's season mapping for a match's
 // walked proposal of entry seed: seasons maps each of the imported
 // show's seasons (work ID) to a chain season's AniList ID, or 0 for none.
-// Seasons left out keep the proposal's mapping.
-func (m *Matcher) AcceptAnimeSeasons(ctx context.Context, userID, matchID, seed int64, seasons map[int64]int64) (store.AcceptResult, error) {
+// Seasons left out keep the proposal's mapping. Nothing merges yet if the
+// user has the show (Accepted.Into).
+func (m *Matcher) AcceptAnimeSeasons(ctx context.Context, userID, matchID, seed int64, seasons map[int64]int64) (Accepted, error) {
 	mt, err := m.Store.Match(ctx, userID, matchID)
 	if err != nil {
-		return store.AcceptResult{}, err
+		return Accepted{}, err
 	}
 	p := mt.Proposal
 	if p == nil || p.Seed != seed || len(p.Chain) == 0 || p.Error != "" {
-		return store.AcceptResult{}, ErrStale
+		return Accepted{}, ErrStale
 	}
 	var ch anilist.Chain
 	if err := json.Unmarshal(p.Chain, &ch); err != nil {
-		return store.AcceptResult{}, err
+		return Accepted{}, err
 	}
 	if ChainNote(ch) != "" {
-		return store.AcceptResult{}, ErrStale
+		return Accepted{}, ErrStale
 	}
 	known := map[int64]bool{}
 	for i, sm := range p.Seasons {
 		known[sm.WorkID] = true
 		if to, ok := seasons[sm.WorkID]; ok {
 			if to != 0 && !ch.HasSeason(to) {
-				return store.AcceptResult{}, ErrStale
+				return Accepted{}, ErrStale
 			}
 			p.Seasons[i] = store.SeasonMapping{WorkID: sm.WorkID, AniList: to, How: "user"}
 		}
 	}
 	for w := range seasons {
 		if !known[w] {
-			return store.AcceptResult{}, ErrStale
+			return Accepted{}, ErrStale
 		}
 	}
-	return m.acceptAnime(ctx, userID, matchID, *p, "user")
+	return m.acceptAnime(ctx, userID, mt, *p, "user")
 }
 
 // acceptAnime accepts a walked proposal: the show becomes the chain's
 // AniList show (store.AcceptAnimeMatch), and what it needs next is
-// queued (refresh.AfterAnimeMatch).
-func (m *Matcher) acceptAnime(ctx context.Context, userID, matchID int64, p store.AnimeProposal, by string) (store.AcceptResult, error) {
+// queued (refresh.AfterAnimeMatch). By the user, who has the show, only that
+// one gets what the walk found.
+func (m *Matcher) acceptAnime(ctx context.Context, userID int64, mt store.Match, p store.AnimeProposal, by string) (Accepted, error) {
 	var ch anilist.Chain
 	if err := json.Unmarshal(p.Chain, &ch); err != nil {
-		return store.AcceptResult{}, err
+		return Accepted{}, err
 	}
 	ac, err := store.AnimeChainFrom(&ch)
 	if err != nil {
-		return store.AcceptResult{}, err
+		return Accepted{}, err
 	}
 	seasons := map[int64]int64{}
 	for _, sm := range p.Seasons {
 		seasons[sm.WorkID] = sm.AniList
 	}
-	var res store.AcceptResult
+	var res Accepted
 	err = m.Shared.Together(ctx, func(ctx context.Context) error {
 		var applied store.ChainApplied
 		var err error
-		if res, applied, err = m.Store.AcceptAnimeMatch(ctx, userID, matchID, ac, seasons, p.Seed, by, p.Score); err != nil || m.Refresh == nil {
-			return err
+		if by == "user" && mt.Open() && mt.EntryID != 0 {
+			if res, applied, err = m.chainInto(ctx, userID, mt.EntryID, ac, seasons); err != nil {
+				return err
+			}
+		}
+		if res.Into == 0 {
+			if res.AcceptResult, applied, err = m.Store.AcceptAnimeMatch(ctx, userID, mt.ID, ac, seasons, p.Seed, by, p.Score); err != nil {
+				return err
+			}
+		}
+		if m.Refresh == nil {
+			return nil
 		}
 		return m.Refresh.AfterAnimeMatch(ctx, applied, &ch)
 	})
-	if err != nil {
+	if err != nil || res.Into != 0 {
 		return res, err
 	}
-	m.Log.Info("anime match accepted", "match", matchID, "anilist", p.Seed, "by", by, "show", res.WorkID, "merged", res.Merged)
-	m.removeCover(res)
+	m.Log.Info("anime match accepted", "match", mt.ID, "anilist", p.Seed, "by", by, "show", res.WorkID, "merged", res.Merged)
+	m.removeCover(res.AcceptResult)
 	return res, nil
+}
+
+// chainInto is the user's other entry for the show of chain ch, if they have
+// one (Accepted.Into), with the chain stored on it, as its own walk would, so
+// that it has the seasons that seasons says the import's are.
+func (m *Matcher) chainInto(ctx context.Context, userID, entryID int64, ch store.AnimeChain, seasons map[int64]int64) (res Accepted, applied store.ChainApplied, err error) {
+	id, err := m.Store.ChainEntry(ctx, userID, entryID, ch)
+	if err != nil || id == 0 {
+		return res, applied, err
+	}
+	show, err := m.Store.Entry(ctx, userID, id)
+	if err != nil {
+		return res, applied, err
+	}
+	if applied, err = m.Shared.ApplyAnimeChain(ctx, show.Work.ID, ch); err != nil {
+		return res, applied, err
+	}
+	// Two shows of the chain are one by now, and so are the entries.
+	if res.Into, err = m.Store.ChainEntry(ctx, userID, entryID, ch); err != nil {
+		return res, applied, err
+	}
+	if show, err = m.Store.Entry(ctx, userID, res.Into); err != nil {
+		return res, applied, err
+	}
+	at := map[int64]int64{} // the chain's are numbered in its order
+	for _, w := range show.Seasons {
+		if !w.IsCustom && w.SortIndex >= 1 && w.SortIndex <= len(ch.Seasons) {
+			at[ch.Seasons[w.SortIndex-1].AniList] = w.ID
+		}
+	}
+	res.Seasons = map[int64]int64{}
+	for season, entry := range seasons {
+		res.Seasons[season] = at[entry]
+	}
+	return res, applied, nil
 }
 
 // oneToOne reports whether a TMDB show's seasons map onto a chain of n

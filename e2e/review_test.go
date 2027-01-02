@@ -67,6 +67,47 @@ const watchLists = `[
 	{"Type": "show", "Title": "Paper Moons", "Seasons": 2, "Hints": {"key": "show:paper-moons"},
 		"Passes": [{"Season": 1, "Status": "dropped", "Finished": "2024", "Notes": "gave up 2 eps in"}]}]`
 
+// TestReviewInLibrary picks a film that's in the library for an import: the
+// page that merges the two comes first, Cancel leads back to the import, and
+// Merge on to the next.
+func TestReviewInLibrary(t *testing.T) {
+	s := start(t, withEnv("TMDB_READ_ACCESS_TOKEN=e2e-tmdb-token", "BUTACA_TMDB_API_BASE="+fakeTMDB(t).URL), withImported(`[
+		{"Type": "movie", "Title": "ferry", "Hints": {"key": "movie:ferry", "uncertain": true}, "Passes": [{"Status": "done", "Finished": "2019"}]},
+		{"Type": "show", "Title": "Iron Garden", "Hints": {"key": "show:iron-garden"}}]`))
+	s.open("/add?type=movie&q=ferry&src=tmdb")
+	s.tap(`[data-key="tmdb:102"] summary`)
+	s.tapToLoad(`[data-key="tmdb:102"] button[name=then][value=none]`)
+	film := "/entries/" + s.entryID()
+
+	s.open("/review")
+	s.tapToLoad(`form[action="/review/match"] button`)
+	item := `main [data-hook=title][href^="/review/"]`
+	s.eventually("both to wait for review", func(context.Context) bool { return s.count(item) == 2 })
+	s.tapToLoad(item)
+	s.wantText("h1", "ferry")
+	first := s.path()
+	pick := func() {
+		t.Helper()
+		s.tapToLoad(`form[action="` + first + `/pick"]:has(input[name=work][value="102"]) button`)
+		if p := s.path(); !strings.HasPrefix(p, film+"/merge?") {
+			t.Fatalf("picking went to %s", p)
+		}
+	}
+	pick()
+	s.tapToLoad(`.entry-merge a[data-leave]`)
+	if p := s.path(); p != first {
+		t.Fatalf("Cancel went to %s", p)
+	}
+	pick()
+	s.tapToLoad(`.entry-merge [data-hook=confirm]`)
+	s.wantText("h1", "Iron Garden")
+	if toast := s.text("[data-toast]"); !strings.Contains(toast, "Northbound Ferry") {
+		t.Errorf("toast %q", toast)
+	}
+	s.open(film)
+	s.wantContains("main", "2019")
+}
+
 func TestReviewQueue(t *testing.T) {
 	tmdb := fakeTMDB(t)
 	s := start(t, withEnv("TMDB_READ_ACCESS_TOKEN=e2e-tmdb-token", "BUTACA_TMDB_API_BASE="+tmdb.URL), withImported(watchLists))
