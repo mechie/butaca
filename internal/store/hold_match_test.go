@@ -27,7 +27,8 @@ func TestChainEntry(t *testing.T) {
 }
 
 // A match held for the user is in review and keeps the proposal they can come
-// back to: not a pick whose walk would accept it.
+// back to, or are asked about (AniList's entry 2): not another pick whose walk
+// would accept it.
 func TestHoldMatch(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
@@ -42,22 +43,23 @@ func TestHoldMatch(t *testing.T) {
 		{MatchPending, `{"seed": 1, "by": "auto"}`, MatchReview, true, false},
 		{MatchReview, `{"seed": 1, "by": "user"}`, MatchReview, true, false},
 		{MatchReview, `{"seed": 1, "by": "user", "chain": {}}`, MatchReview, true, false},
-		{MatchFailed, `{"seed": 1, "by": "user", "chain": {}, "seasons": [{"work_id": 1}]}`, MatchFailed, true, true},
+		{MatchReview, `{"seed": 2, "by": "user", "chain": {}}`, MatchReview, true, true},
+		{MatchFailed, `{"seed": 1, "by": "user", "chain": {}, "seasons": [{"work_id": 1}]}`, MatchReview, true, true},
 		{MatchReview, `{"seed": 1, "by": "auto", "chain": {}}`, MatchReview, true, true},
 		{MatchReview, `{"seed": 1, "by": "user", "error": "not_found"}`, MatchReview, true, true},
 		{MatchAccepted, `{"seed": 1, "by": "user"}`, MatchAccepted, false, true},
 		{MatchKeptCustom, `{"seed": 1, "by": "user"}`, MatchKeptCustom, false, true},
 	} {
-		_, err := s.DB.ExecContext(t.Context(), `UPDATE matches SET status = ?, proposal = ? WHERE id = ?`, c.status, c.proposal, id)
+		_, err := s.DB.ExecContext(t.Context(), `UPDATE matches SET status = ?, error = iif(?1 = 'failed', 'igdb: HTTP 503', NULL), proposal = ? WHERE id = ?`, c.status, c.proposal, id)
 		check(t, err)
-		check(t, s.HoldMatch(t.Context(), robin, id))
+		check(t, s.HoldMatch(t.Context(), robin, id, 2))
 		m := must[Match](t)(s.Match(t.Context(), alex, id))
 		if m.Status != c.status || m.Proposal == nil || m.Open() != c.open {
 			t.Errorf("%s, %s: held by another user: %+v", c.status, c.proposal, m)
 		}
-		check(t, s.HoldMatch(t.Context(), alex, id))
+		check(t, s.HoldMatch(t.Context(), alex, id, 2))
 		m = must[Match](t)(s.Match(t.Context(), alex, id))
-		if m.Status != c.want || (m.Proposal != nil) != c.kept {
+		if m.Status != c.want || m.Error != "" || (m.Proposal != nil) != c.kept {
 			t.Errorf("%s, %s: held as %s, %+v", c.status, c.proposal, m.Status, m.Proposal)
 		}
 	}

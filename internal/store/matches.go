@@ -296,14 +296,15 @@ func (s *Store) SetMatchReview(ctx context.Context, userID, matchID int64, cands
 }
 
 // HoldMatch leaves an open match to the user, who has picked what merges its
-// work into an entry they have and is asked about it: no job decides it
-// meanwhile, for a pick made before, whose walk would still accept it, or
-// its own.
-func (s *Store) HoldMatch(ctx context.Context, userID, matchID int64) error {
-	_, err := s.q(ctx).ExecContext(ctx, `UPDATE matches SET status = iif(status = 'pending', 'review', status),
-		proposal = iif(proposal ->> '$.error' IS NULL AND (proposal ->> '$.chain' IS NULL
+// work into an entry they have and is asked about it: it's in review, so no
+// job decides it meanwhile, and a proposal whose walk would still accept it
+// goes, but for the one they're asked about, of AniList's entry seed (0:
+// none).
+func (s *Store) HoldMatch(ctx context.Context, userID, matchID, seed int64) error {
+	_, err := s.q(ctx).ExecContext(ctx, `UPDATE matches SET status = 'review', error = iif(status = 'failed', NULL, error),
+		proposal = iif(proposal ->> '$.seed' <> ? AND proposal ->> '$.error' IS NULL AND (proposal ->> '$.chain' IS NULL
 			OR proposal ->> '$.by' = 'user' AND coalesce(json_array_length(proposal, '$.seasons'), 0) = 0), NULL, proposal), updated_at = `+nowSQL+`
-		WHERE user_id = ? AND id = ? AND status IN ('pending', 'review', 'failed')`, userID, matchID)
+		WHERE user_id = ? AND id = ? AND status IN ('pending', 'review', 'failed')`, seed, userID, matchID)
 	return err
 }
 

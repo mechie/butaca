@@ -271,7 +271,7 @@ func TestReviewPicksAgain(t *testing.T) {
 func gardens() *al.Fake {
 	return al.New(
 		al.Entry(9101, "TV", "Star Garden", "Hoshi no Niwa", "2019-04-01", al.Sequel(9102)),
-		al.Entry(9102, "TV", "Star Garden: The Long Night", "Hoshi no Niwa: Nagai Yoru", "2020-10-01", al.Prequel(9101)),
+		al.Entry(9102, "TV", "Star Garden: The Long Night", "Hoshi no Niwa: Fuyu-hen", "2020-10-01", al.Prequel(9101)),
 	)
 }
 

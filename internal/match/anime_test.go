@@ -487,7 +487,7 @@ func TestAnimePickBeatsMatching(t *testing.T) {
 	if err := s3.m.PickAnimeShow(ctx, s3.user, sg.ID, "9102", 0.8); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s3.m.acceptAnime(ctx, s3.user, sg, stale, "auto"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := s3.m.acceptAnime(ctx, s3.user, sg.ID, stale, "auto"); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("accepting a stale pick: %v", err)
 	}
 	if m, _ := s3.store.Match(ctx, s3.user, sg.ID); m.Status == store.MatchAccepted || m.Proposal == nil || m.Proposal.Seed != 9102 {
@@ -515,7 +515,7 @@ func TestAnimePickBeatsMatching(t *testing.T) {
 	if err := s4.m.PickAnimeShow(ctx, s4.user, sg.ID, "9101", 0.7); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s4.m.acceptAnime(ctx, s4.user, sg, auto, "auto"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := s4.m.acceptAnime(ctx, s4.user, sg.ID, auto, "auto"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("accepting over the user's pick: %v", err)
 	}
 	if err := s4.m.proposed(ctx, s4.user, sg, auto); err != nil {

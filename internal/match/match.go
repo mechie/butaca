@@ -367,7 +367,7 @@ func (m *Matcher) Accept(ctx context.Context, userID, matchID int64, sourceID, i
 			}
 			if found.Into != 0 {
 				res.Into, res.WorkID, res.NeedsCover = found.Into, found.WorkID, found.NeedsCover
-				if err := m.Store.HoldMatch(ctx, userID, matchID); err != nil {
+				if err := m.Store.HoldMatch(ctx, userID, matchID, 0); err != nil {
 					return err
 				}
 			}

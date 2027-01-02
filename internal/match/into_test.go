@@ -2,6 +2,7 @@ package match
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -127,6 +128,74 @@ func TestWalkIntoLibrary(t *testing.T) {
 	if into, err := s.m.WholeShowInto(ctx, s.user, got, "9104"); err != nil || into != had {
 		t.Errorf("picked again: into %d, %v", into, err)
 	}
+}
+
+// A walk that's stored but not accepted yet when the user is asked about a
+// merge decides nothing after that: the job's own, or their earlier pick's.
+func TestWalkWhileAsked(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newAnimeSetup(t)
+	had := s.has(t, 9101, "Star Garden")
+	walked := func(mt store.Match, seed int64, by string) store.AnimeProposal {
+		t.Helper()
+		if err := s.m.propose(ctx, s.user, mt.ID, itoa(seed), 1, by); err != nil {
+			t.Fatal(err)
+		}
+		ch, err := s.al.Walk(ctx, seed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keep, err := s.store.KeepSeasons(ctx, s.user, mt.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := store.AnimeProposal{Seed: seed, Sure: true}
+		p.Seasons, _ = MapSeasons(mt.Title, keep, ch)
+		if p.Chain, err = json.Marshal(ch); err != nil {
+			t.Fatal(err)
+		}
+		if p, err = s.store.SetAnimeWalk(ctx, s.user, mt.ID, p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	left := func(key string, mt store.Match, proposal bool) {
+		t.Helper()
+		if got := s.byTitle(t)[key]; got.Status != store.MatchReview || got.EntryID != mt.EntryID || (got.Proposal != nil) != proposal {
+			t.Errorf("%s: %+v", key, got)
+		}
+	}
+
+	seasons := s.imported(t, "show:seasons", animeWork("show", "seasons", "Star Garden", nil, pass(1, "done", "2020")))
+	job := walked(seasons, 9101, "auto")
+	if res, err := s.m.AcceptAnimeSeasons(ctx, s.user, seasons.ID, 9101, nil); err != nil || res.Into != had {
+		t.Fatalf("placing seasons: %+v, %v", res, err)
+	}
+	if _, err := s.m.acceptAnime(ctx, s.user, seasons.ID, job, "auto"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the job's: %v", err)
+	}
+	left("show:seasons", seasons, true)
+
+	whole := s.imported(t, "show:whole", animeWork("show", "whole", "whole", nil, pass(0, "done", "2020")))
+	earlier := walked(whole, 9301, "user")
+	if into, err := s.m.WholeShowInto(ctx, s.user, whole, "9101"); err != nil || into != had {
+		t.Fatalf("picking again: %d, %v", into, err)
+	}
+	if _, err := s.m.acceptAnime(ctx, s.user, whole.ID, earlier, "user"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the earlier pick's: %v", err)
+	}
+	left("show:whole", whole, false)
+
+	// Nor does one in the library that they've replaced with another.
+	replaced := walked(whole, 9101, "user")
+	if err := s.m.PickAnimeShow(ctx, s.user, whole.ID, "9201", 1); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := s.m.acceptAnime(ctx, s.user, whole.ID, replaced, "user"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the one replaced: %+v, %v", res, err)
+	}
+	left("show:whole", whole, true)
 }
 
 // What the matching job is sure of merges by itself, but for an import kept

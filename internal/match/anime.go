@@ -326,7 +326,7 @@ func (m *Matcher) WholeShowInto(ctx context.Context, userID int64, mt store.Matc
 		if into, err = m.Store.OtherEntry(ctx, userID, mt.EntryID, mt.Type, "anilist", id); err != nil || into == 0 {
 			return err
 		}
-		return m.Store.HoldMatch(ctx, userID, mt.ID)
+		return m.Store.HoldMatch(ctx, userID, mt.ID, 0)
 	})
 	return into, err
 }
@@ -446,7 +446,7 @@ func (m *Matcher) proposed(ctx context.Context, userID int64, mt store.Match, w 
 		return err
 	}
 	if p.Error == "" && (p.By == "auto" && p.Sure && !mt.Hints.Uncertain || p.By == "user" && len(p.Seasons) == 0) {
-		res, err := m.acceptAnime(ctx, userID, mt, p, p.By)
+		res, err := m.acceptAnime(ctx, userID, mt.ID, p, p.By)
 		if errors.Is(err, store.ErrNotFound) {
 			return nil // picked again meanwhile
 		}
@@ -498,14 +498,14 @@ func (m *Matcher) AcceptAnimeSeasons(ctx context.Context, userID, matchID, seed 
 			return Accepted{}, ErrStale
 		}
 	}
-	return m.acceptAnime(ctx, userID, mt, *p, "user")
+	return m.acceptAnime(ctx, userID, matchID, *p, "user")
 }
 
 // acceptAnime accepts a walked proposal: the show becomes the chain's
 // AniList show (store.AcceptAnimeMatch), and what it needs next is
 // queued (refresh.AfterAnimeMatch). By the user, who has the show, only that
-// one gets what the walk found.
-func (m *Matcher) acceptAnime(ctx context.Context, userID int64, mt store.Match, p store.AnimeProposal, by string) (Accepted, error) {
+// one gets what the walk found. ErrNotFound: another entry is picked by now.
+func (m *Matcher) acceptAnime(ctx context.Context, userID, matchID int64, p store.AnimeProposal, by string) (Accepted, error) {
 	var ch anilist.Chain
 	if err := json.Unmarshal(p.Chain, &ch); err != nil {
 		return Accepted{}, err
@@ -520,17 +520,25 @@ func (m *Matcher) acceptAnime(ctx context.Context, userID int64, mt store.Match,
 	}
 	var res Accepted
 	err = m.Shared.Together(ctx, func(ctx context.Context) error {
+		mt, err := m.Store.Match(ctx, userID, matchID)
+		if err != nil {
+			return err
+		}
+		if mt.Proposal == nil || mt.Proposal.Seed != p.Seed {
+			return store.ErrNotFound
+		}
 		var applied store.ChainApplied
-		var err error
 		if by == "user" && mt.Open() && mt.EntryID != 0 {
 			if res, applied, err = m.chainInto(ctx, userID, mt.EntryID, ac, seasons); err != nil {
 				return err
 			}
 		}
-		if res.Into == 0 {
-			if res.AcceptResult, applied, err = m.Store.AcceptAnimeMatch(ctx, userID, mt.ID, ac, seasons, p.Seed, by, p.Score); err != nil {
+		if res.Into != 0 {
+			if err := m.Store.HoldMatch(ctx, userID, matchID, p.Seed); err != nil {
 				return err
 			}
+		} else if res.AcceptResult, applied, err = m.Store.AcceptAnimeMatch(ctx, userID, matchID, ac, seasons, p.Seed, by, p.Score); err != nil {
+			return err
 		}
 		if m.Refresh == nil {
 			return nil
@@ -540,7 +548,7 @@ func (m *Matcher) acceptAnime(ctx context.Context, userID int64, mt store.Match,
 	if err != nil || res.Into != 0 {
 		return res, err
 	}
-	m.Log.Info("anime match accepted", "match", mt.ID, "anilist", p.Seed, "by", by, "show", res.WorkID, "merged", res.Merged)
+	m.Log.Info("anime match accepted", "match", matchID, "anilist", p.Seed, "by", by, "show", res.WorkID, "merged", res.Merged)
 	m.removeCover(res.AcceptResult)
 	return res, nil
 }
