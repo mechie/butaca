@@ -43,7 +43,7 @@ type entryMergeData struct {
 	Notes      string
 	Seasons    []mergeSeason // that the user says where they go
 	SeasonsOf  []seasonOption
-	Walking    bool // the kept show's seasons are still being found
+	Walking    bool // either show's seasons are still being found
 	Same       []samePass
 	Scores     []int
 	Score      int

@@ -639,7 +639,7 @@ func airedIn(seasons []store.Work, w store.Work) (id int64) {
 	var in int64
 	var last time.Time
 	began, nearest := start(w), apart+1
-	before, followed := 0, false
+	followed := false
 	if began.IsZero() {
 		return 0
 	}
@@ -648,17 +648,13 @@ func airedIn(seasons []store.Work, w store.Work) (id int64) {
 		if off := at.Sub(began).Abs(); off < nearest {
 			id, nearest = k.ID, off
 		}
-		switch {
-		case at.After(began):
+		if at.After(began) {
 			followed = true
-		case !at.IsZero():
-			before++
-			if at.After(last) {
-				in, last = k.ID, at
-			}
+		} else if at.After(last) {
+			in, last = k.ID, at
 		}
 	}
-	if before > 1 && !followed && began.Sub(last) > split {
+	if len(seasons) > 1 && !followed && began.Sub(last) > split {
 		in = 0
 	}
 	return cmp.Or(id, in)

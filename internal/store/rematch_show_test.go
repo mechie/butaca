@@ -215,6 +215,9 @@ func TestMatchShowInLibrary(t *testing.T) {
 	if counts(t, s) != rows || len(seasonsOf(t, s, u, had.EntryID)) != 1 {
 		t.Error("one linked was added, or its seasons")
 	}
+	if p := must[EntriesMerge](t)(s.RematchSeasonsPreview(ctx, u, other, "tmdb", "7", nil)); p.Keep.ID != had.EntryID || p.Ask {
+		t.Errorf("its seasons, linked: %+v", p)
+	}
 	// Its own, by the link, can still move to the other source's.
 	if m := matchShow(t, s, u, had.EntryID, twin("show", 7, 1)); m.Into != 0 || !m.Created {
 		t.Errorf("itself, linked: %+v", m)

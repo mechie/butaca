@@ -766,6 +766,8 @@ func TestMapMergedByDate(t *testing.T) {
 		{"years after them all", []fuzzy.Date{"2019-04-01", "2020-04-01"}, []fuzzy.Date{"2019-04-01", "2020-04-01", "2021-05-16", "2021-05-17"}, false, []int64{1, 2, 2, 0}},
 		{"years into one", []fuzzy.Date{"2019-04-01", "2026-01-10"}, []fuzzy.Date{"2019-04-01", "2026-01-10", "2025-01-10"}, false, []int64{1, 2, 1}},
 		{"one without end", []fuzzy.Date{"1999-10-20"}, []fuzzy.Date{"1999-10-20", "2001-03-21", "2024-01-07"}, false, []int64{1, 1, 1}},
+		{"the last undated", []fuzzy.Date{"2019-04-01", ""}, []fuzzy.Date{"2019-04-01", "2024-01-07"}, false, []int64{1, 2}},
+		{"the last by year", []fuzzy.Date{"2019-04-01", "2024"}, []fuzzy.Date{"2019-04-01", "2024-01-07"}, false, []int64{1, 2}},
 		{"years after, by number", []fuzzy.Date{"2019-04-01", "2020-04-01"}, []fuzzy.Date{"2025-01-10"}, false, []int64{1}},
 		{"before them all", []fuzzy.Date{"2022-04", "2023-04"}, []fuzzy.Date{"2022-04", "2020-01-01"}, false, []int64{1, 2}},
 		{"by month", []fuzzy.Date{"2022-04-20", "2022-10"}, []fuzzy.Date{"2022-04", "2023", "", "2022-10-30"}, false, []int64{1, 2, 0, 2}},

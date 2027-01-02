@@ -212,6 +212,32 @@ func TestRematchSeasonsBetweenAniLists(t *testing.T) {
 	}
 }
 
+// A show of TMDB's that's AniList's in the library, by its link, merges into
+// that one, which stays AniList's.
+func TestRematchLinkedShow(t *testing.T) {
+	t.Parallel()
+	r, show, old := newMatchRig(t)
+	had := r.from("anilist", 7, "show", "Lanterns", store.CatalogSeason{Number: 1, Title: "Lanterns", ReleaseDate: "2022-04-09"}, store.CatalogSeason{Number: 2, Title: "Part 2", ReleaseDate: "2024-01-08"})
+	e, err := r.st.Entry(t.Context(), r.u, had)
+	r.do(err)
+	r.do((&store.Shared{DB: r.st.DB}).SetLinks(t.Context(), e.Work.ID, store.Links{"tmdb": {"201"}}))
+	to := r.post("/entries/"+r.id(show)+"/match", form("source", "tmdb", "work", "201"))
+	if to != "/entries/"+r.id(had)+"/merge?from="+r.id(show)+"&match=1" {
+		t.Fatalf("picking went to %s", to)
+	}
+	page := r.get(to)
+	contains(t, "merge page", page, "Which season is which?", `name="season_`+r.id(old[0].ID)+`"`)
+	if got := r.post("/entries/"+r.id(had)+"/merge", pageForm(page)); got != "/entries/"+r.id(had) {
+		t.Errorf("merging went to %s", got)
+	}
+	if got := r.on(had); len(got) != 2 || got[0] != 1 || got[1] != 2 {
+		t.Errorf("watches on %v", got)
+	}
+	if e, err = r.st.Entry(t.Context(), r.u, had); err != nil || e.Work.ExternalIDs["anilist"] == nil || len(e.Seasons) != 2 {
+		t.Errorf("kept %+v, %v", e, err)
+	}
+}
+
 // What's missing when a show is picked may have been found by the time the
 // step is drawn (AniList gives a show's first season, then the rest): it
 // still asks, as nothing has moved, with the season of that number picked.

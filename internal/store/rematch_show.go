@@ -45,18 +45,12 @@ func (s *Store) MatchShow(ctx context.Context, userID, entryID int64, w CatalogW
 		if err != nil {
 			return err
 		}
-		into, err := s.CatalogEntry(ctx, userID, "show", w.Source, w.sourceID())
+		had, err := s.otherEntry(ctx, userID, entryID, w.Source, w.sourceID())
 		if err != nil {
 			return err
 		}
-		var had Entry
-		if into != 0 && into != entryID {
-			if had, err = s.Entry(ctx, userID, into); err != nil {
-				return err
-			}
-		}
 		switch {
-		case had.ID != 0 && !had.Work.IsCustom:
+		case had.ID != 0:
 			work, err := catalogShow(ctx, tx, w.Source, w.sourceID())
 			if err != nil && !errors.Is(err, ErrNotFound) {
 				return err
@@ -85,6 +79,21 @@ func (s *Store) MatchShow(ctx context.Context, userID, entryID int64, w CatalogW
 	return res, err
 }
 
+// otherEntry is the user's entry for source's show sourceID besides entryID,
+// as results are marked (CatalogEntries), if it's a provider's: with ID 0 if
+// there's none.
+func (s *Store) otherEntry(ctx context.Context, userID, entryID int64, source, sourceID string) (Entry, error) {
+	id, err := s.CatalogEntry(ctx, userID, "show", source, sourceID)
+	if err != nil || id == 0 || id == entryID {
+		return Entry{}, err
+	}
+	e, err := s.Entry(ctx, userID, id)
+	if err != nil || e.Work.IsCustom {
+		return Entry{}, err
+	}
+	return e, nil
+}
+
 // ensureSeasons gives a show in the catalog the provider's seasons it lacks.
 func ensureSeasons(ctx context.Context, tx *sql.Tx, work int64, seasons []CatalogSeason) error {
 	for _, se := range seasons {
@@ -99,10 +108,10 @@ func ensureSeasons(ctx context.Context, tx *sql.Tx, work int64, seasons []Catalo
 // going where the user says (MergeEntriesPreview): From is the entry, and
 // Keep source's show sourceID, which MatchShow put in the catalog, with
 // the user's entry for it, if they have one by now (this one, if it has
-// moved). It asks about every season with something logged, as what's
-// missing when MatchShow said to ask may be there now, with its number:
-// the user hasn't said yes to anything yet. ErrNotFound: there's no such
-// show.
+// moved), and nothing else then, as the two merge. It asks about every
+// season with something logged, as what's missing when MatchShow said to
+// ask may be there now, with its number: the user hasn't said yes to
+// anything yet. ErrNotFound: there's no such show.
 func (s *Store) RematchSeasonsPreview(ctx context.Context, userID, entryID int64, source, sourceID string, seasons map[int64]int64) (EntriesMerge, error) {
 	var m EntriesMerge
 	err := withTx(ctx, s.DB, func(ctx context.Context, tx *sql.Tx) error {
@@ -112,6 +121,10 @@ func (s *Store) RematchSeasonsPreview(ctx context.Context, userID, entryID int64
 		}
 		if e.Work.IsCustom || e.Work.Type != "show" {
 			return ErrNotFound
+		}
+		if m.Keep, err = s.otherEntry(ctx, userID, entryID, source, sourceID); err != nil || m.Keep.ID != 0 {
+			m.From = e
+			return err
 		}
 		// The work may have merged into another show of its chain since.
 		work, err := catalogShow(ctx, tx, source, sourceID)
