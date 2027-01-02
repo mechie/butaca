@@ -90,3 +90,23 @@ func TestRematchLinkedFilm(t *testing.T) {
 		t.Errorf("films %+v, %v", films, err)
 	}
 }
+
+// A game entered by hand that keeps the ID picked isn't merged into, so its
+// result doesn't say so; nor does it pass for the match there is now.
+func TestRematchOntoHandsID(t *testing.T) {
+	t.Parallel()
+	r := newMergeRig(t)
+	r.client = newApp(t, r.st.DB, withSources(&anySource{listSource{id: "bgg", types: []string{"board_game"}, cands: []provider.Candidate{{Source: "bgg", ID: "2", Type: "board_game", Title: "Tidewater"}}}}))
+	r.lang = "en"
+	hand, err := r.st.AddEntry(t.Context(), r.u, store.NewEntry{Type: "board_game", Title: "Tide", ExternalIDs: map[string]any{"bgg": 2}})
+	r.do(err)
+	entry := "/entries/" + r.id(r.from("bgg", 1, "board_game", "Low Tide"))
+	page := r.get(entry + "/match")
+	contains(t, "results", page, "Tidewater", "Match to this one")
+	lacks(t, "results", page, "In library", "picking it merges", "Matched now")
+	if to := r.post(entry+"/match", form("source", "bgg", "work", "2")); to != entry {
+		t.Errorf("picking went to %s", to)
+	}
+	// From the one by hand, it's in the library now.
+	contains(t, "the one by hand", r.get("/entries/"+r.id(hand)+"/match"), "In library", "picking it merges")
+}

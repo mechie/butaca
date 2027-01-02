@@ -619,16 +619,16 @@ another work.
   included (the rank shown wins, else the kept entry's), each recommender is
   kept once, and notes are joined; the entry's form asks to shorten notes
   over the limit. An entry by hand that keeps the pick's ID (a BoardGameGeek
-  link) isn't one to merge into, as a provider's is the one kept: Library
-  health offers the two after. Rejected: merging at once, which nothing
+  link) isn't one to merge into, as a provider's is the one kept: Fix match
+  on that one merges the two. Rejected: merging at once, which nothing
   takes back.
 - **The pick decides the user's match** for the old work, open or
   accepted. Matches and collections aren't in the change log, so the
   toast's Undo leaves them on the new work. It settles nothing for other
   users still on the work.
 - **A work entered by hand becomes the one picked**, as accepting a
-  match does: converted in place, or merged into the catalog's copy. Its open match, if imported, is accepted
-  as the user's pick. No Undo, as the page says: the custom work is gone.
+  match does: converted in place, or merged into the catalog's copy. Its
+  open match, if imported, is accepted as the user's pick. No Undo, as the page says: the custom work is gone.
   A cover uploaded for it is deleted, here and on accepting a match: the work is now
   shared, and other users would see the upload; its source's cover is
   fetched instead. AniList isn't
