@@ -623,9 +623,9 @@ func MapMerged(m store.EntriesMerge) map[int64]int64 {
 // airedIn is the season w aired as, or as a part of, by when it started:
 // the nearest, as two providers may say it started some weeks apart, else
 // the last that had by then, as one splits what another has as one, but
-// not one that none follows and that started over a year before: w is newer
-// than all there is. 0: that, no month is known, or it's from before them
-// all.
+// not the last of several if it started over a year before: w is newer than
+// all there is. A lone one may be all that the other splits over years. 0:
+// it's newer, no month is known, or it's from before them all.
 func airedIn(seasons []store.Work, w store.Work) (id int64) {
 	const apart = 45 * 24 * time.Hour
 	const split = 365*24*time.Hour + apart
@@ -638,7 +638,8 @@ func airedIn(seasons []store.Work, w store.Work) (id int64) {
 	}
 	var in int64
 	var last time.Time
-	began, nearest, followed := start(w), apart+1, false
+	began, nearest := start(w), apart+1
+	before, followed := 0, false
 	if began.IsZero() {
 		return 0
 	}
@@ -647,12 +648,17 @@ func airedIn(seasons []store.Work, w store.Work) (id int64) {
 		if off := at.Sub(began).Abs(); off < nearest {
 			id, nearest = k.ID, off
 		}
-		if at.After(last) && at.Before(began) {
-			in, last = k.ID, at
+		switch {
+		case at.After(began):
+			followed = true
+		case !at.IsZero():
+			before++
+			if at.After(last) {
+				in, last = k.ID, at
+			}
 		}
-		followed = followed || at.After(began)
 	}
-	if !followed && began.Sub(last) > split {
+	if before > 1 && !followed && began.Sub(last) > split {
 		in = 0
 	}
 	return cmp.Or(id, in)

@@ -189,6 +189,25 @@ func TestMatchShow(t *testing.T) {
 	}
 }
 
+// Between two of AniList's a season left as it is keeps its number, if
+// that's free.
+func TestRematchSeasonsNewOfAniLists(t *testing.T) {
+	t.Parallel()
+	s, ctx := newStore(t), t.Context()
+	u := user(t, s, "alex@example.com")
+	a := must[Added](t)(s.AddFromCatalog(ctx, u, otherAnime(5), false))
+	pass := must[int64](t)(s.AddPass(ctx, u, a.EntryID, PassInput{SeasonID: a.Seasons[4], Status: "done"}))
+	if m := matchShow(t, s, u, a.EntryID, twinAnime(2)); !m.Ask {
+		t.Fatalf("picked %+v", m)
+	}
+	p := must[EntriesMerge](t)(s.RematchSeasonsPreview(ctx, u, a.EntryID, "anilist", "5", nil))
+	in := MergeChoices{Seasons: map[int64]int64{a.Seasons[4]: 0}, KeepSeasons: []int64{p.Keep.Seasons[0].ID, p.Keep.Seasons[1].ID}}
+	must[Rematched](t)(s.RematchSeasons(ctx, u, a.EntryID, "anilist", "5", in))
+	if got := must[Pass](t)(s.Pass(ctx, u, pass)).SeasonIndex; got != 5 {
+		t.Errorf("on season %d, want 5", got)
+	}
+}
+
 // A merge page left open says which shows it joins: with either fixed onto
 // another since, what it sends is refused.
 func TestMergeMatchedMoved(t *testing.T) {

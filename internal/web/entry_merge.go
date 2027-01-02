@@ -106,7 +106,7 @@ func (s *server) entryMergeForm(w http.ResponseWriter, r *http.Request) {
 	}
 	m, err := s.mergePreview(r.Context(), userID(r), keep, from, s.seasonPicks(r.URL.Query()), fromMatch(r.URL.Query()))
 	if err != nil {
-		s.fail(w, r, err)
+		s.mergeFailed(w, r, keep, from, s.entryURL(keep), err)
 		return
 	}
 	if m.Keep.Work.IsCustom && !m.From.Work.IsCustom {
@@ -253,12 +253,21 @@ func mergeSeasons(p *i18n.Printer, m store.EntriesMerge) (asked []mergeSeason, o
 	return asked, of
 }
 
-// mergeWalking says that the seasons to ask about are still being fetched.
+// mergeWalking says that the seasons to ask about are still being fetched,
+// of either show: until then one's numbers aren't final.
 func (s *server) mergeWalking(ctx context.Context, m store.EntriesMerge) (bool, error) {
-	if !m.Ask || s.Refresh == nil || healthEntryOf(m.Keep).Source != "anilist" {
+	if !m.Ask || s.Refresh == nil {
 		return false, nil
 	}
-	return s.Refresh.Walking(ctx, m.Keep.Work.ID)
+	for _, e := range []store.Entry{m.Keep, m.From} {
+		if healthEntryOf(e).Source != "anilist" {
+			continue
+		}
+		if walking, err := s.Refresh.Walking(ctx, e.Work.ID); err != nil || walking {
+			return walking, err
+		}
+	}
+	return false, nil
 }
 
 // seasonName is a season's number, with the title it has of its own,
@@ -558,12 +567,17 @@ func (s *server) entryMerge(w http.ResponseWriter, r *http.Request) {
 	seeOther(w, r, home)
 }
 
-// mergeFailed answers a merge that failed with err: pressed twice, the
-// second finds it done, and goes home as the first.
+// mergeFailed answers a merge, or its page, that failed with err: pressed
+// twice, the second finds it done, and goes home as the first. Two of
+// AniList's that turn out to be one show are one entry by then.
 func (s *server) mergeFailed(w http.ResponseWriter, r *http.Request, keep, from int64, home string, err error) {
 	if errors.Is(err, store.ErrNotFound) {
 		if into, merr := s.store.MergedInto(r.Context(), userID(r), from); merr == nil && into == keep {
 			seeOther(w, r, home)
+			return
+		}
+		if into, merr := s.store.MergedInto(r.Context(), userID(r), keep); merr == nil && into == from {
+			seeOther(w, r, s.entryURL(from))
 			return
 		}
 	}

@@ -33,8 +33,9 @@ type Rematched struct {
 // entered by hand becomes w instead (rematchCustom). Only the user's own
 // data moves: the old work stays in the catalog as it is (others may
 // have it), and so do shared collections. A show's passes go to the new
-// work's seasons by number, if numbers tell: where MatchShow says to ask,
-// RematchSeasons moves it instead (here it's ErrSeasonMissing). An entry
+// work's seasons by number: where MatchShow says to ask, RematchSeasons
+// moves it instead (here it's ErrSeasonMissing, but between two of
+// AniList's). An entry
 // the user already has for w takes this one in, as merges do. An imported
 // entry's match records the new pick as the user's.
 func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w CatalogWork) (Rematched, error) {

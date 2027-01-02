@@ -161,9 +161,14 @@ func TestEntryMerge(t *testing.T) {
 	if w.Code != http.StatusSeeOther || leftToast(t, w) != "" {
 		t.Errorf("pressed twice: %d, toast %q", w.Code, leftToast(t, w))
 	}
-	for name, path := range map[string]string{"merged already": r.page(kept, hand), "with itself": r.page(kept, kept), "no other": post, "a raw ID": "/entries/1/merge?from=2"} {
+	for name, path := range map[string]string{"with itself": r.page(kept, kept), "no other": post, "gone into another": r.page(hand, r.hand("movie", "Southbound")), "a raw ID": "/entries/1/merge?from=2"} {
 		if w := r.req(http.MethodGet, path, nil); w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d", name, w.Code)
+		}
+	}
+	for name, path := range map[string]string{"merged already": r.page(kept, hand), "the other way round": r.page(hand, kept)} {
+		if w := r.req(http.MethodGet, path, nil); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/entries/"+r.id(kept) {
+			t.Errorf("%s: %d %s", name, w.Code, w.Header().Get("Location"))
 		}
 	}
 	if w := r.req(http.MethodPost, "/entries/"+r.id(r.hand("movie", "Northbound"))+"/merge", form("from", r.id(hand))); w.Code != http.StatusNotFound {
@@ -491,6 +496,13 @@ func TestEntryMergeWalking(t *testing.T) {
 	}
 	if ps, err := r.st.Passes(t.Context(), r.u, hand); err != nil || len(ps) != 1 {
 		t.Errorf("merged meanwhile: %+v, %v", ps, err)
+	}
+
+	// The one that goes waits too: its numbers aren't final.
+	r.pass(kept, store.PassInput{SeasonID: k.Seasons[0].ID, Status: "done"})
+	for i, source := range []string{"tmdb", "anilist"} {
+		other := r.from(source, 20+i, "show", "Lamps", store.CatalogSeason{Number: 1, Title: "Season 1"})
+		contains(t, "the other walking, into "+source+"'s", r.get(r.page(other, kept)), `data-poll="merge-body"`)
 	}
 }
 

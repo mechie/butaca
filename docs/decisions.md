@@ -1352,7 +1352,7 @@ match onto the other's work would, with no search.
   has none to go to. Then the page asks where each season with something
   logged goes, with the likeliest picked (`match.MapMerged`: the one of the
   same name, else, with one of the two AniList's, the one that started
-  nearest or it aired during, unless that's the last and over a year older,
+  nearest or it aired during, unless that's the last of several and over a year older,
   else of the same number). A new season is as one entered by hand, by its
   number if that's free, else, or with one of the two AniList's, after the
   others. A season with only watches in the Trash isn't asked about: with

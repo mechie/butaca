@@ -515,8 +515,11 @@ func (s *Store) mergeKeeps(ctx context.Context, userID int64, a, b Entry) (int64
 		return 0, err
 	}
 	other := EntriesMerge{Keep: b, From: a, FromPasses: m.KeepPasses}
-	_, lacks := m.seasons(nil)
-	_, lacked := other.seasons(nil)
+	lack := func(m EntriesMerge) bool { // by number: whether to ask is another matter
+		seasons, _ := m.seasons(nil)
+		return !m.From.Work.IsCustom && slices.ContainsFunc(seasons, func(x MergeSeason) bool { return x.To == 0 })
+	}
+	lacks, lacked := lack(m), lack(other)
 	if lacks != lacked {
 		if lacks {
 			return b.ID, nil
