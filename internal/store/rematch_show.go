@@ -31,9 +31,10 @@ type ShowMatch struct {
 func (m ShowMatch) Asks() bool { return m.Into != 0 || m.Ask }
 
 // MatchShow is what matching the user's entry for a show to show w takes.
-// It puts w in the catalog, whose seasons the user is asked about; but not
-// for a show entered by hand, which becomes w instead, its seasons the
-// ones of their number (RematchEntry).
+// Another entry they have for it, as results are marked (CatalogEntries),
+// takes this one in. Else it puts w in the catalog, whose seasons the user
+// is asked about; but not for a show entered by hand, which becomes w
+// instead, its seasons the ones of their number (RematchEntry).
 func (s *Store) MatchShow(ctx context.Context, userID, entryID int64, w CatalogWork) (ShowMatch, error) {
 	var res ShowMatch
 	if err := w.complete(); err != nil {
@@ -44,18 +45,29 @@ func (s *Store) MatchShow(ctx context.Context, userID, entryID int64, w CatalogW
 		if err != nil {
 			return err
 		}
-		if e.Work.IsCustom {
-			if res.WorkID, err = providerWork(ctx, tx, "show", w.Source, w.sourceID()); errors.Is(err, sql.ErrNoRows) {
-				return nil
-			} else if err != nil {
+		into, err := s.CatalogEntry(ctx, userID, "show", w.Source, w.sourceID())
+		if err != nil {
+			return err
+		}
+		var had Entry
+		if into != 0 && into != entryID {
+			if had, err = s.Entry(ctx, userID, into); err != nil {
 				return err
 			}
-			if res.Into, err = liveEntry(ctx, tx, userID, res.WorkID); errors.Is(err, ErrNotFound) {
-				return nil
-			} else if err != nil {
+		}
+		switch {
+		case had.ID != 0 && !had.Work.IsCustom:
+			work, err := catalogShow(ctx, tx, w.Source, w.sourceID())
+			if err != nil && !errors.Is(err, ErrNotFound) {
 				return err
 			}
-			return ensureSeasons(ctx, tx, res.WorkID, w.Seasons)
+			res.Into = had.ID
+			if had.Work.ID != work { // another source's, linked to w, whose seasons aren't its own
+				res.WorkID = had.Work.ID
+				return nil
+			}
+		case e.Work.IsCustom:
+			return nil
 		}
 		if res.WorkID, res.Created, err = catalogWork(ctx, tx, w); err != nil || res.WorkID == e.Work.ID {
 			return err

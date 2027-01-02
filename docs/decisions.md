@@ -612,9 +612,10 @@ another work.
   pass in the Trash whose season has no counterpart stays where it is
   (see "Back from the Trash"). Rejected: refusing a show that lacks a
   season.
-- **Onto a show the user already has**, the two merge on the page that
-  merges Library health's pairs, as the same watch may be on both. Other
-  types merge at once. Neither has Undo (see "Undo goes through the change
+- **Onto a show the user already has**, also as AniList's that is linked to
+  the TMDB one picked, the two merge on the page that merges Library
+  health's pairs, as the same watch may be on both. Other types merge at
+  once. Neither has Undo (see "Undo goes through the change
   log"): everything moves, year ranks included (the rank shown wins, else
   the kept entry's), each recommender is kept once, and notes are joined;
   the entry's form asks to shorten notes over the limit.

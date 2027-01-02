@@ -155,7 +155,7 @@ func TestMatchShow(t *testing.T) {
 	if m := matchShow(t, s, u, hand, twin("show", 2, 1)); m.Asks() {
 		t.Errorf("by hand, in the catalog: %+v", m)
 	}
-	if m := matchShow(t, s, u, hand, twin("show", 1, 3)); m.Into != a.EntryID || m.Created || m.NeedsCover {
+	if m := matchShow(t, s, u, hand, twin("show", 1, 3)); m.Into != a.EntryID || m.Created || !m.NeedsCover {
 		t.Errorf("by hand, in the library: %+v", m)
 	}
 	// With the seasons it has had since, for the merge to go by.
@@ -190,6 +190,50 @@ func TestMatchShow(t *testing.T) {
 		Seasons: map[int64]int64{a.Seasons[1]: p.Seasons[0].To}, KeepSeasons: seasonsOf(t, s, u, had)}))
 	if got := must[Pass](t)(s.Pass(ctx, u, pass)); res.Entry.ID != had || got.EntryID != had || got.SeasonIndex != 2 {
 		t.Errorf("merged %+v, %+v", res, got)
+	}
+}
+
+// A show picked that's in the library goes into the entry there, as its
+// result says, also where the ID picked is a later season's, or where the
+// one there is linked to it; and that one gets what it lacks.
+func TestMatchShowInLibrary(t *testing.T) {
+	t.Parallel()
+	s, ctx := newStore(t), t.Context()
+	u := user(t, s, "alex@example.com")
+	had := must[Added](t)(s.AddFromCatalog(ctx, u, twinAnime(1), false))
+	check(t, shared(s).SetLinks(ctx, had.WorkID, Links{"tmdb": {"7"}}))
+	_, err := s.DB.ExecContext(ctx, `UPDATE works SET external_ids = '{"anilist":6}' WHERE id = ?`, had.Seasons[0])
+	check(t, err)
+	hand := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "High Tide"}))
+	other := must[Added](t)(s.AddFromCatalog(ctx, u, twin("show", 1, 1), false)).EntryID
+	rows := counts(t, s)
+	for name, entry := range map[string]int64{"by hand": hand, "a provider's": other} {
+		if m := matchShow(t, s, u, entry, twin("show", 7, 3)); m != (ShowMatch{WorkID: had.WorkID, Into: had.EntryID}) {
+			t.Errorf("%s, linked: %+v", name, m)
+		}
+	}
+	if counts(t, s) != rows || len(seasonsOf(t, s, u, had.EntryID)) != 1 {
+		t.Error("one linked was added, or its seasons")
+	}
+	// Its own, by the link, can still move to the other source's.
+	if m := matchShow(t, s, u, had.EntryID, twin("show", 7, 1)); m.Into != 0 || !m.Created {
+		t.Errorf("itself, linked: %+v", m)
+	}
+	later := twinAnime(0)
+	later.ExternalIDs, later.Metadata, later.Titles = map[string]any{"anilist": 6}, []byte(`{"id":6}`), map[string]string{"ca": "Marea baixa"}
+	if m := matchShow(t, s, u, hand, later); m.Into != had.EntryID || m.WorkID != had.WorkID || m.Created || !m.NeedsCover {
+		t.Errorf("by hand, by a later season: %+v", m)
+	}
+	var filled bool
+	check(t, s.DB.QueryRowContext(ctx, `SELECT metadata IS NOT NULL AND titles IS NOT NULL FROM works WHERE id = ?`, had.WorkID).Scan(&filled))
+	if !filled {
+		t.Error("its metadata and titles are still missing")
+	}
+	// One entered by hand that keeps the ID isn't a provider's.
+	_, err = s.DB.ExecContext(ctx, `UPDATE works SET external_ids = '{"tmdb":9}' WHERE id = (SELECT work_id FROM library_entries WHERE id = ?)`, hand)
+	check(t, err)
+	if m := matchShow(t, s, u, other, twin("show", 9, 1)); m.Into != 0 || !m.Created {
+		t.Errorf("one by hand with the ID: %+v", m)
 	}
 }
 
