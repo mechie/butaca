@@ -17,8 +17,8 @@ import (
 	"github.com/mechie/butaca/internal/store"
 )
 
-// Two entries that are the same work, as Library health finds or, of
-// shows, Fix match is told, merge from a page that says which one is kept
+// Two entries that are the same work, as Library health finds or Fix match
+// is told, merge from a page that says which one is kept
 // and what moves over from the other, before anything does: a merge can't
 // be undone.
 

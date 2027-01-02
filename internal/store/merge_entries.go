@@ -17,9 +17,9 @@ import (
 )
 
 // Two entries that are the same work (LikelySameEntries) merge from the
-// health page, with no search: one is kept and the other goes into it,
-// as Fix match would do picking the kept one's work. MergeEntriesPreview
-// says what moves, before anything does.
+// health page, or as Fix match finds one picked in the library: one is
+// kept and the other goes into it. MergeEntriesPreview says what moves,
+// before anything does.
 
 // EntriesMerge is what merging entry From into entry Keep would do.
 type EntriesMerge struct {
@@ -250,15 +250,15 @@ func (s *Store) MergeEntriesPreview(ctx context.Context, userID, keep, from int6
 	return s.entriesMerge(ctx, userID, keep, from, seasons)
 }
 
-// MergeMatchedPreview is MergeEntriesPreview for a show the user says is
-// one they have from a provider, by picking it in Fix match (MatchShow):
+// MergeMatchedPreview is MergeEntriesPreview for an entry the user says is
+// one they have from a provider, by picking it in Fix match (MatchEntry):
 // MergeChoices.Matched then merges them.
 func (s *Store) MergeMatchedPreview(ctx context.Context, userID, keep, from int64, seasons map[int64]int64) (EntriesMerge, error) {
 	if keep == from {
 		return EntriesMerge{}, ErrNotFound
 	}
 	m, err := s.entriesMerge(ctx, userID, keep, from, seasons)
-	if err == nil && (m.Keep.Work.Type != "show" || m.From.Work.Type != "show" || m.Keep.Work.IsCustom) {
+	if err == nil && (m.Keep.Work.Type != m.From.Work.Type || m.Keep.Work.IsCustom) {
 		return EntriesMerge{}, ErrNotFound
 	}
 	m.Either = false

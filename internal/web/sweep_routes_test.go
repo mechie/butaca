@@ -306,6 +306,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /entries/{id}/merge", ids: twoTitles, form: "from={from}"},
 	{pattern: "POST /entries/{id}/merge", ids: twoTitles, form: "from={from}&plan={plan}&pass={pass}&with_{pass}={with}&same={pass}&score_{pass}=8", invalid: "from={from}&pass={from}&same={from}"},
 	{pattern: "GET /entries/{id}/merge", ids: twoAnime, form: "from={from}&season_{h1}={k2}", common: "k1 k2 k3 k4", again: "an anime's seasons are asked about"},
+	{pattern: "GET /entries/{id}/merge", ids: twoTitles, form: "from={from}&match=1", again: "Fix match picked the other"},
 	{pattern: "GET /entries/{id}/merge", ids: twoAnime, form: "from={from}&match=1", common: "k1 k2 k3 k4", again: "Fix match picked the other"},
 	{pattern: "POST /entries/{id}/merge", ids: twoAnime, form: "from={from}&plan={plan}&kept_season={k1}&kept_season={k2}&kept_season={k3}&kept_season={k4}&season_{h1}={k1}&season_{h2}={k2}&season_{h5}=0&pass={pass}&with_{pass}={with}&same={pass}&score_{pass}=8",
 		invalid: "from={from}&kept_season={k1}&season_{h1}={k2}", common: "k1 k2 k3 k4", again: "an anime's seasons move"},

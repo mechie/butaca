@@ -310,7 +310,7 @@ func TestRematchShowInLibrary(t *testing.T) {
 		t.Errorf("watches on %v", got)
 	}
 
-	// By hand too; a film merges at once, as ever.
+	// By hand too.
 	hand := r.hand("show", "Lights")
 	tmdb := r.from("tmdb", 201, "show", "Paper Moons")
 	if to := r.post("/entries/"+r.id(hand)+"/match", form("source", "tmdb", "work", "201")); to != "/entries/"+r.id(tmdb)+"/merge?from="+r.id(hand)+"&match=1" {

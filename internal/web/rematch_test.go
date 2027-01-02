@@ -82,15 +82,16 @@ func TestRematch(t *testing.T) {
 		}
 	}
 
-	// Onto a work already in the library: the entries merge, and the
-	// toast says into which and what moved.
+	// Onto a work already in the library: the entries merge, on a page of
+	// its own, whose toast says what moved.
 	other := alex.post("/add/catalog", form("source", "tmdb", "id", "102", "type", "movie", "then", "none"))
-	w = alex.req(http.MethodPost, entry+"/match", form("source", "tmdb", "work", "102"))
+	merge := alex.post(entry+"/match", form("source", "tmdb", "work", "102"))
+	w = alex.req(http.MethodPost, other+"/merge", pageForm(alex.get(merge)))
 	if loc := w.Header().Get("Location"); loc != other {
-		t.Errorf("merging rematch went to %s, want %s", loc, other)
+		t.Errorf("merging went to %s, want %s", loc, other)
 	}
-	if v := toastValues(t, w); v.Get("m") != "toast.merged_entry" || v.Get("t") != "Northbound Ferry" || v.Get("s") != "1 pass moved over" {
-		t.Errorf("merging rematch toast %v", v)
+	if v := toastValues(t, w); v.Get("m") != "toast.merged_twice" || v.Get("t") != "Northbound Ferry" || v.Get("s") != "1 pass moved over" {
+		t.Errorf("merging toast %v", v)
 	}
 
 	if w := robin.req(http.MethodPost, entry+"/match", form("source", "tmdb", "work", "102")); w.Code != http.StatusNotFound {
@@ -344,14 +345,14 @@ func TestRematchSaysNoUndo(t *testing.T) {
 	c.post(own, form("source", "tmdb", "work", "101"))
 	lacks(t, "a provider's", c.get(own), "be undone.")
 
-	// A show in the library already opens the page that merges the two,
-	// which says so itself; a film merges at once.
+	// One in the library already opens the page that merges the two, which
+	// says so itself: of the results, only the other film's button does it.
 	r, _, _ := newMatchRig(t)
 	for typ, want := range map[string]struct {
 		id    int
 		title string
 		said  int
-	}{"show": {201, "Paper Moons", 1}, "movie": {101, "Northbound", 3}} {
+	}{"show": {201, "Paper Moons", 1}, "movie": {101, "Northbound", 2}} {
 		r.from("tmdb", want.id, typ, want.title)
 		page := r.get("/entries/" + r.id(r.hand(typ, want.title)) + "/match")
 		contains(t, typ, page, "In library")

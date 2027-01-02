@@ -221,8 +221,8 @@ func FuzzSeasonsTrashUndo(f *testing.F) {
 				// A custom show becomes the pick, with no toast to undo.
 				check(t, s.DB.QueryRowContext(ctx, `SELECT w.is_custom FROM library_entries e JOIN works w ON w.id = e.work_id
 					WHERE e.id = ?`, entry).Scan(&custom))
-				var r Rematched
-				r, err = s.RematchEntry(ctx, alex, entry, show(arg%5))
+				var r fixed
+				r, err = fixMatch(ctx, s, alex, entry, show(arg%5))
 				switch {
 				case err == nil && r.Merged:
 					// The show lives on as the entry it merged into; its
@@ -240,7 +240,7 @@ func FuzzSeasonsTrashUndo(f *testing.F) {
 							passRows(t, s, entry), passesBefore)
 					}
 					before = last(entry)
-					again, err := s.RematchEntry(ctx, alex, entry, show(arg%5))
+					again, err := fixMatch(ctx, s, alex, entry, show(arg%5))
 					if err != nil || again.Same || again.Merged || !slices.Equal(passRows(t, s, entry), fixed) {
 						t.Fatalf("step %d (%s): again: %v %+v; passes %v, first %v", step, what, err, again, passRows(t, s, entry), fixed)
 					}

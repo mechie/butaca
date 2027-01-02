@@ -206,14 +206,9 @@ func catalogWork(ctx context.Context, tx *sql.Tx, w CatalogWork) (id int64, crea
 	if err != nil {
 		return 0, false, err
 	}
-	srcID := w.sourceID()
-	id, err = providerWork(ctx, tx, w.Type, w.Source, srcID)
-	if errors.Is(err, sql.ErrNoRows) && seasonKeyed[w.Source] {
-		// Maybe a later season of a show already here.
-		id, err = showOfSeason(ctx, tx, w.Type, w.Source, srcID)
-	}
+	id, err = foundWork(ctx, tx, w.Type, w.Source, w.sourceID())
 	switch {
-	case errors.Is(err, sql.ErrNoRows):
+	case errors.Is(err, ErrNotFound):
 		res, err := tx.ExecContext(ctx, `INSERT INTO works (type, title, original_title, release_date, external_ids, metadata, metadata_at, titles, is_custom)
 			VALUES (?, ?, ?, ?, ?, ?, CASE WHEN ? IS NOT NULL THEN `+nowSQL+` END, ?, 0)`,
 			w.Type, w.Title, nullString(w.OriginalTitle), w.ReleaseDate.Null(), string(ids), nullJSON(w.Metadata), nullJSON(w.Metadata), titles)
@@ -241,9 +236,9 @@ func fillGaps(ctx context.Context, tx *sql.Tx, id int64, w CatalogWork, titles a
 
 // providerWork returns the live top-level provider work of type typ with
 // this ID at source, or sql.ErrNoRows.
-func providerWork(ctx context.Context, tx *sql.Tx, typ, source, srcID string) (int64, error) {
+func providerWork(ctx context.Context, q querier, typ, source, srcID string) (int64, error) {
 	var id int64
-	err := tx.QueryRowContext(ctx, `SELECT id FROM works
+	err := q.QueryRowContext(ctx, `SELECT id FROM works
 		WHERE type = ? AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0 AND CAST(external_ids ->> ? AS TEXT) = ?
 		ORDER BY id LIMIT 1`, typ, "$."+source, srcID).Scan(&id)
 	return id, err
@@ -251,9 +246,9 @@ func providerWork(ctx context.Context, tx *sql.Tx, typ, source, srcID string) (i
 
 // showOfSeason returns the live provider show that has the season with this
 // ID at source, or sql.ErrNoRows.
-func showOfSeason(ctx context.Context, tx *sql.Tx, typ, source, srcID string) (int64, error) {
+func showOfSeason(ctx context.Context, q querier, typ, source, srcID string) (int64, error) {
 	var id int64
-	err := tx.QueryRowContext(ctx, `SELECT p.id FROM works s JOIN works p ON p.id = s.parent_id
+	err := q.QueryRowContext(ctx, `SELECT p.id FROM works s JOIN works p ON p.id = s.parent_id
 		WHERE p.type = ? AND p.deleted_at IS NULL AND p.is_custom = 0 AND s.deleted_at IS NULL AND CAST(s.external_ids ->> ? AS TEXT) = ?
 		ORDER BY p.id LIMIT 1`, typ, "$."+source, srcID).Scan(&id)
 	return id, err

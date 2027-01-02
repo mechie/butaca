@@ -13,31 +13,133 @@ var ErrSeasonMissing = errors.New("the new work lacks a season passes are on")
 
 // Rematched says what RematchEntry did.
 type Rematched struct {
-	EntryID int64 // the entry now: the same one, or the one it merged into
-	WorkID  int64
-	Created bool // the work is new to the catalog
-	Merged  bool // the user already had the new work: the entries merged
-	Moved   int  // on a merge: the passes and plays that moved over
-	// On a merge where both entries had a score: the one kept (the
-	// entry merged into's) and the one dropped.
-	KeptScore, DroppedScore int
-	Same                    bool // the entry was already on that work: nothing changed
-	NeedsCover              bool // the work has no cover yet
+	WorkID     int64
+	Created    bool // the work is new to the catalog
+	Same       bool // the entry was already on that work: nothing changed
+	NeedsCover bool // the work has no cover yet
 	// DroppedCover is the cover file uploaded for a work entered by hand,
 	// which the provider work doesn't keep: the caller deletes it.
 	DroppedCover string
 }
 
+// EntryMatch is what MatchEntry finds: Into is the user's other entry for
+// the work picked, 0 for none, and Ask says to ask which season is which
+// (EntriesMerge.Ask) before moving anything. Created: the work is new to
+// the catalog.
+type EntryMatch struct {
+	WorkID     int64
+	Into       int64
+	Ask        bool
+	Created    bool
+	NeedsCover bool
+}
+
+// Asks says that the user is asked something before the entry moves.
+func (m EntryMatch) Asks() bool { return m.Into != 0 || m.Ask }
+
+// MatchEntry is what matching the user's entry to w takes. Another entry
+// they have for it (OtherEntry) takes this one in, once they say so
+// (MergeMatchedPreview). Else, for a show, it puts w in the catalog, whose
+// seasons the user is asked about; but not for one entered by hand, which
+// becomes w instead, its seasons the ones of their number (RematchEntry).
+func (s *Store) MatchEntry(ctx context.Context, userID, entryID int64, w CatalogWork) (EntryMatch, error) {
+	var res EntryMatch
+	if err := w.complete(); err != nil {
+		return res, err
+	}
+	err := withTx(ctx, s.DB, func(ctx context.Context, tx *sql.Tx) error {
+		e, err := s.Entry(ctx, userID, entryID)
+		if err != nil {
+			return err
+		}
+		if w.Type != e.Work.Type {
+			return errOtherType(e.Work.Type, w.Type)
+		}
+		if res.Into, err = s.OtherEntry(ctx, userID, entryID, w.Type, w.Source, w.sourceID()); err != nil {
+			return err
+		}
+		switch {
+		case res.Into != 0:
+			had, err := s.Entry(ctx, userID, res.Into)
+			if err != nil {
+				return err
+			}
+			work, err := foundWork(ctx, tx, w.Type, w.Source, w.sourceID())
+			if err != nil && !errors.Is(err, ErrNotFound) {
+				return err
+			}
+			if had.Work.ID != work { // another source's, linked to w, whose details aren't its own
+				res.WorkID = had.Work.ID
+				return nil
+			}
+		case e.Work.IsCustom || w.Type != "show":
+			return nil
+		}
+		if res.WorkID, res.Created, err = catalogWork(ctx, tx, w); err != nil || res.WorkID == e.Work.ID {
+			return err
+		}
+		if err := ensureSeasons(ctx, tx, res.WorkID, w.Seasons); err != nil {
+			return err
+		}
+		if err := needsCover(ctx, tx, res.WorkID, &res.NeedsCover); err != nil {
+			return err
+		}
+		m, err := s.rematchPreview(ctx, tx, userID, e, res.WorkID, nil)
+		res.Ask = m.Ask
+		return err
+	})
+	return res, err
+}
+
+// OtherEntry is the user's entry besides entryID that source's sourceID, of
+// type typ, goes into when it's picked for entryID: one for that very work,
+// else one for another source's that is linked to it. One entered by hand
+// that keeps the ID isn't one; 0 if there's none.
+func (s *Store) OtherEntry(ctx context.Context, userID, entryID int64, typ, source, sourceID string) (int64, error) {
+	var id int64
+	work, err := foundWork(ctx, s.q(ctx), typ, source, sourceID)
+	if err == nil {
+		id, err = liveEntry(ctx, s.q(ctx), userID, work)
+	}
+	if errors.Is(err, ErrNotFound) {
+		id, err = s.CatalogEntry(ctx, userID, typ, source, sourceID)
+	}
+	if err != nil || id == 0 || id == entryID {
+		return 0, err
+	}
+	e, err := s.Entry(ctx, userID, id)
+	if err != nil || e.Work.IsCustom {
+		return 0, err
+	}
+	return id, nil
+}
+
+// foundWork is source's work sourceID in the catalog, as catalogWork finds
+// it: the show sourceID is a season of, where seasons have IDs of their own.
+func foundWork(ctx context.Context, q querier, typ, source, sourceID string) (int64, error) {
+	id, err := providerWork(ctx, q, typ, source, sourceID)
+	if errors.Is(err, sql.ErrNoRows) && seasonKeyed[source] {
+		id, err = showOfSeason(ctx, q, typ, source, sourceID)
+	}
+	return id, notFound(err)
+}
+
+func errOtherType(is, picked string) error {
+	return fmt.Errorf("a %s can't become a %s", is, picked)
+}
+
+// errInLibrary refuses a rematch onto a work the user has another entry
+// for: the two merge instead, which MatchEntry says.
+var errInLibrary = errors.New("the user has an entry for the new work")
+
 // RematchEntry moves the user's entry off the provider work it was
 // matched to and onto w, for a match that was wrong; a work the user
 // entered by hand becomes w instead (rematchCustom). Only the user's own
 // data moves: the old work stays in the catalog as it is (others may
-// have it), and so do shared collections. A show's passes go to the new
-// work's seasons by number: where MatchShow says to ask, RematchSeasons
-// moves it instead (here it's ErrSeasonMissing, but between two of
-// AniList's). An entry
-// the user already has for w takes this one in, as merges do. An imported
-// entry's match records the new pick as the user's.
+// have it), and so do shared collections. An imported entry's match records
+// the new pick as the user's. Only where MatchEntry asks nothing: a show's
+// passes go to the new work's seasons by number (ErrSeasonMissing if that
+// leaves one behind), and an entry the user has for w is an error.
 func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w CatalogWork) (Rematched, error) {
 	var res Rematched
 	if err := w.complete(); err != nil {
@@ -54,19 +156,21 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 			return notFound(err)
 		}
 		if w.Type != typ {
-			return fmt.Errorf("entry %d: a %s can't become a %s", entryID, typ, w.Type)
+			return errOtherType(typ, w.Type)
 		}
 		if custom {
-			return rematchCustom(ctx, tx, userID, entryID, old, w, &res)
+			return rematchCustom(ctx, tx, userID, old, w, &res)
 		}
 		if res.WorkID, res.Created, err = catalogWork(ctx, tx, w); err != nil {
 			return err
 		}
-		res.EntryID = entryID
 		if res.WorkID == old {
 			// Picking the same work again still fetches a cover it lacks.
 			res.Same = true
 			return needsCover(ctx, tx, res.WorkID, &res.NeedsCover)
+		}
+		if err := notInLibrary(ctx, tx, userID, res.WorkID); err != nil {
+			return err
 		}
 		if err := ensureSeasons(ctx, tx, res.WorkID, w.Seasons); err != nil {
 			return err
@@ -78,21 +182,7 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 		if err := moveSeasonPasses(ctx, tx, entryID, old, res.WorkID, aniList != (w.Source == "anilist")); err != nil {
 			return err
 		}
-		other, err := liveEntry(ctx, tx, userID, res.WorkID)
-		switch {
-		case err == nil:
-			if err := mergeCounts(ctx, tx, entryID, other, &res); err != nil {
-				return err
-			}
-			if err := mergeEntry(ctx, tx, other, entryID); err != nil {
-				return err
-			}
-			res.EntryID, res.Merged = other, true
-		case errors.Is(err, ErrNotFound):
-			if err := entryOnto(ctx, tx, entryID, res.WorkID); err != nil {
-				return err
-			}
-		default:
+		if err := entryOnto(ctx, tx, entryID, res.WorkID); err != nil {
 			return err
 		}
 		if err := workMoved(ctx, tx, userID, old, res.WorkID, w.Source, w.sourceID()); err != nil {
@@ -101,6 +191,18 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 		return needsCover(ctx, tx, res.WorkID, &res.NeedsCover)
 	})
 	return res, err
+}
+
+// notInLibrary refuses a work the user has an entry for.
+func notInLibrary(ctx context.Context, tx *sql.Tx, userID, workID int64) error {
+	_, err := liveEntry(ctx, tx, userID, workID)
+	switch {
+	case err == nil:
+		return errInLibrary
+	case errors.Is(err, ErrNotFound):
+		return nil
+	}
+	return err
 }
 
 // entryOnto moves an entry, and its games on stores, onto another work.
@@ -198,26 +300,17 @@ func storeGamesFollowSQL(entry, work string) string {
 		WHERE w.igdb IS NOT NULL AND (user_id, service, game_id) IN (SELECT user_id, service, game_id FROM v_store_copies WHERE entry_id = ` + entry + `)`
 }
 
-// rematchCustom makes the user's custom work old, the work of their
-// entry, the provider work w, as accepting a match does (becomeProvider):
-// it is converted in place, keeping the entry, or merged into w when the
-// catalog has it, the entry with it into the user's entry there if they
-// have one. Its match, if it was imported, records the pick as the user's.
-func rematchCustom(ctx context.Context, tx *sql.Tx, userID, entryID, old int64, w CatalogWork, res *Rematched) error {
-	res.EntryID = entryID
+// rematchCustom makes the user's custom work old the provider work w, as
+// accepting a match does (becomeProvider): it is converted in place, or
+// merged into w when the catalog has it; their entry stays. Its match, if it
+// was imported, records the pick as the user's.
+func rematchCustom(ctx context.Context, tx *sql.Tx, userID, old int64, w CatalogWork, res *Rematched) error {
 	target, err := providerWork(ctx, tx, w.Type, w.Source, w.sourceID())
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 	if target != 0 {
-		other, err := liveEntry(ctx, tx, userID, target)
-		switch {
-		case err == nil:
-			if err := mergeCounts(ctx, tx, entryID, other, res); err != nil {
-				return err
-			}
-			res.EntryID, res.Merged = other, true
-		case !errors.Is(err, ErrNotFound):
+		if err := notInLibrary(ctx, tx, userID, target); err != nil {
 			return err
 		}
 	}
@@ -230,23 +323,6 @@ func rematchCustom(ctx context.Context, tx *sql.Tx, userID, entryID, old int64, 
 		return err
 	}
 	return needsCover(ctx, tx, res.WorkID, &res.NeedsCover)
-}
-
-// mergeCounts fills in what merging entry from into entry into will do:
-// the passes and plays that move, and the scores, when both have one
-// and they differ.
-func mergeCounts(ctx context.Context, tx *sql.Tx, from, into int64, res *Rematched) error {
-	var kept, dropped sql.NullInt64
-	if err := tx.QueryRowContext(ctx, `SELECT
-		(SELECT count(*) FROM passes WHERE entry_id = ?1 AND deleted_at IS NULL) + (SELECT count(*) FROM plays WHERE entry_id = ?1 AND deleted_at IS NULL),
-		(SELECT score FROM library_entries WHERE id = ?2), (SELECT score FROM library_entries WHERE id = ?1)`,
-		from, into).Scan(&res.Moved, &kept, &dropped); err != nil {
-		return err
-	}
-	if kept.Valid && dropped.Valid && kept.Int64 != dropped.Int64 {
-		res.KeptScore, res.DroppedScore = int(kept.Int64), int(dropped.Int64)
-	}
-	return nil
 }
 
 func needsCover(ctx context.Context, tx *sql.Tx, workID int64, needs *bool) error {

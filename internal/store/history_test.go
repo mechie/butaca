@@ -101,10 +101,7 @@ func TestHistoryNamesMoves(t *testing.T) {
 		t.Error("the row ID is shown as a field")
 	}
 
-	res := must[Rematched](t)(s.RematchEntry(ctx, u, a.EntryID, show(402, "Paper Stars")))
-	if res.Merged {
-		t.Fatalf("merged %+v", res)
-	}
+	must[Rematched](t)(s.RematchEntry(ctx, u, a.EntryID, show(402, "Paper Stars")))
 	entry := moved("library_entries")
 	if len(entry) != 1 {
 		t.Fatalf("entry updates %+v", entry)
