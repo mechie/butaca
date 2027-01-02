@@ -1349,14 +1349,14 @@ match onto the other's work would, with no search.
   logged, or the older; the page can swap them.
 - **Seasons** go by number, unless either is AniList's, which numbers them
   its own way, in each chain from its start, or a provider's season logged
-  has none to go to. Then the page asks where each season with something logged goes,
-  with the likeliest picked (`match.MapMerged`: the one of the same name,
-  else, with one of the two AniList's, the one that started nearest or it
-  aired during, else of the same number). A new season is as one entered
-  by hand, by its number if that's free, else, or with one of the two
-  AniList's, after the others. A season with only watches in the Trash
-  isn't asked about: with one of the two AniList's, they're of the whole
-  show if restored.
+  has none to go to. Then the page asks where each season with something
+  logged goes, with the likeliest picked (`match.MapMerged`: the one of the
+  same name, else, with one of the two AniList's, the one that started
+  nearest or it aired during, unless that's the last and over a year older,
+  else of the same number). A new season is as one entered by hand, by its
+  number if that's free, else, or with one of the two AniList's, after the
+  others. A season with only watches in the Trash isn't asked about: with
+  one of the two AniList's, they're of the whole show if restored.
 - **A pass on both counts once** unless unticked: same season, both
   finished, both given up or both still open, and dates that don't
   contradict each other (two open ones may have started on other days of
