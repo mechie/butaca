@@ -59,6 +59,50 @@ func TestFixMatch(t *testing.T) {
 	}
 }
 
+// TestFixMatchInLibrary picks a film that's in the library too: the page that
+// merges the two comes first, and Cancel leaves both as they were.
+func TestFixMatchInLibrary(t *testing.T) {
+	s := start(t, withEnv("TMDB_READ_ACCESS_TOKEN=e2e-tmdb-token", "BUTACA_TMDB_API_BASE="+fakeTMDB(t).URL))
+	add := func(id string) string {
+		t.Helper()
+		s.open("/add?type=movie&q=ferry&src=tmdb")
+		s.tap(`[data-key="tmdb:` + id + `"] summary`)
+		s.tapToLoad(`[data-key="tmdb:` + id + `"] button[name=then][value=none]`)
+		return "/entries/" + s.entryID()
+	}
+	film, ferry := add("101"), add("102")
+	pick := func() {
+		t.Helper()
+		s.open(film + "/match?q=ferry&src=tmdb")
+		s.tap(`[data-key="tmdb:102"] summary`)
+		s.tapToLoad(`[data-key="tmdb:102"] form[action="` + film + `/match"] button`)
+		if p := s.path(); !strings.HasPrefix(p, ferry+"/merge?") {
+			t.Fatalf("picking went to %s", p)
+		}
+	}
+	pick()
+	s.tapToLoad(`.entry-merge a[data-leave]`)
+	if p := s.path(); p != film+"/match" {
+		t.Errorf("Cancel went to %s", p)
+	}
+	s.open(film)
+	s.wantText("h1", "Northbound")
+
+	pick()
+	s.tapToLoad(`.entry-merge [data-hook=confirm]`)
+	if p := s.path(); p != ferry {
+		t.Fatalf("merging went to %s", p)
+	}
+	s.wantText("h1", "Northbound Ferry")
+	if toast := s.text("[data-toast]"); !strings.Contains(toast, "Northbound Ferry") {
+		t.Errorf("toast %q", toast)
+	}
+	s.open("/library?type=movie")
+	if s.count(`main a[href="`+ferry+`"]`) == 0 || s.count(`main a[href="`+film+`"]`) != 0 {
+		t.Error("the library doesn't have just the one kept")
+	}
+}
+
 // TestFixMatchSeasons moves a show from TMDB to AniList, which finds its
 // seasons, then asks which one the season watched is: the one it aired in
 // is picked.

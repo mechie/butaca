@@ -1,15 +1,66 @@
 package store
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"slices"
 	"testing"
 )
 
+// fixed is what fixMatch did: the entry it's in now, and on a merge (Merged)
+// how many passes and plays moved.
+type fixed struct {
+	Rematched
+	EntryID int64
+	Merged  bool
+	Moved   int
+}
+
+// fixMatch matches the entry to w as Fix match does, merging it into one the
+// user has: its seasons by number, nothing counted once, the score there kept.
+func fixMatch(ctx context.Context, s *Store, u, entry int64, w CatalogWork) (fixed, error) {
+	res := fixed{EntryID: entry}
+	err := withTx(ctx, s.DB, func(ctx context.Context, _ *sql.Tx) error {
+		m, err := s.MatchEntry(ctx, u, entry, w)
+		if err != nil {
+			return err
+		}
+		if m.Into == 0 {
+			res.Rematched, err = s.RematchEntry(ctx, u, entry, w)
+			return err
+		}
+		p, err := s.MergeMatchedPreview(ctx, u, m.Into, entry, nil)
+		if err != nil {
+			return err
+		}
+		in := MergeChoices{Plan: p.Plan(), Source: w.Source, Matched: true, Seasons: map[int64]int64{}}
+		for _, x := range p.Same {
+			in.Apart = append(in.Apart, x.From.ID)
+		}
+		if p.Ask {
+			for _, x := range p.Seasons {
+				in.Seasons[x.Work.ID] = x.To
+			}
+			for _, k := range p.Keep.Seasons {
+				in.KeepSeasons = append(in.KeepSeasons, k.ID)
+			}
+		}
+		if p.Scores {
+			in.Score = p.Keep.Score
+		}
+		merged, err := s.MergeEntries(ctx, u, m.Into, entry, in)
+		res.EntryID, res.Merged, res.Moved = m.Into, true, merged.Moved
+		res.WorkID, res.NeedsCover, res.DroppedCover = m.WorkID, m.NeedsCover, merged.DroppedCover
+		return err
+	})
+	return res, err
+}
+
 // matchShow picks show w for the entry, as Fix match does.
-func matchShow(t *testing.T, s *Store, u, entry int64, w CatalogWork) ShowMatch {
+func matchShow(t *testing.T, s *Store, u, entry int64, w CatalogWork) EntryMatch {
 	t.Helper()
-	return must[ShowMatch](t)(s.MatchShow(t.Context(), u, entry, w))
+	return must[EntryMatch](t)(s.MatchEntry(t.Context(), u, entry, w))
 }
 
 // A show picked at AniList, whose seasons are its own, takes what's logged
@@ -74,7 +125,7 @@ func TestRematchSeasons(t *testing.T) {
 
 	before, last := passRows(t, s, id), must[int64](t)(s.LastChange(ctx, u, id))
 	res := must[Rematched](t)(s.RematchSeasons(ctx, u, id, "anilist", "5", in))
-	if res.EntryID != id || res.WorkID != m.WorkID || res.Merged {
+	if res.WorkID != m.WorkID {
 		t.Errorf("rematched %+v", res)
 	}
 	e := must[Entry](t)(s.Entry(ctx, u, id))
@@ -134,7 +185,7 @@ func TestMatchShow(t *testing.T) {
 	if _, err := s.RematchEntry(ctx, u, a.EntryID, twinAnime(2)); !errors.Is(err, ErrSeasonMissing) {
 		t.Errorf("across AniList, unasked: %v", err)
 	}
-	if _, err := s.MatchShow(ctx, u, a.EntryID, CatalogWork{Type: "show", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 9}}); !errors.Is(err, ErrIncomplete) {
+	if _, err := s.MatchEntry(ctx, u, a.EntryID, CatalogWork{Type: "show", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 9}}); !errors.Is(err, ErrIncomplete) {
 		t.Errorf("untitled: %v", err)
 	}
 
@@ -208,7 +259,7 @@ func TestMatchShowInLibrary(t *testing.T) {
 	other := must[Added](t)(s.AddFromCatalog(ctx, u, twin("show", 1, 1), false)).EntryID
 	rows := counts(t, s)
 	for name, entry := range map[string]int64{"by hand": hand, "a provider's": other} {
-		if m := matchShow(t, s, u, entry, twin("show", 7, 3)); m != (ShowMatch{WorkID: had.WorkID, Into: had.EntryID}) {
+		if m := matchShow(t, s, u, entry, twin("show", 7, 3)); m != (EntryMatch{WorkID: had.WorkID, Into: had.EntryID}) {
 			t.Errorf("%s, linked: %+v", name, m)
 		}
 	}

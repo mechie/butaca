@@ -612,21 +612,23 @@ another work.
   pass in the Trash whose season has no counterpart stays where it is
   (see "Back from the Trash"). Rejected: refusing a show that lacks a
   season.
-- **Onto a show the user already has**, also as AniList's that is linked to
+- **Onto a work the user already has**, also as AniList's that is linked to
   the TMDB one picked, the two merge on the page that merges Library
-  health's pairs, as the same watch may be on both. Other types merge at
-  once. Neither has Undo (see "Undo goes through the change
-  log"): everything moves, year ranks included (the rank shown wins, else
-  the kept entry's), each recommender is kept once, and notes are joined;
-  the entry's form asks to shorten notes over the limit.
+  health's pairs, as the same watch may be on both and there's no Undo (see
+  "Undo goes through the change log"): everything moves, year ranks
+  included (the rank shown wins, else the kept entry's), each recommender is
+  kept once, and notes are joined; the entry's form asks to shorten notes
+  over the limit. An entry by hand that keeps the pick's ID (a BoardGameGeek
+  link) isn't one to merge into, as a provider's is the one kept: Fix match
+  on that one merges the two. Rejected: merging at once, which nothing
+  takes back.
 - **The pick decides the user's match** for the old work, open or
   accepted. Matches and collections aren't in the change log, so the
   toast's Undo leaves them on the new work. It settles nothing for other
   users still on the work.
 - **A work entered by hand becomes the one picked**, as accepting a
-  match does: converted in place, or merged into the catalog's copy, its
-  entry into the user's there. Its open match, if imported, is accepted
-  as the user's pick. No Undo, as the page says: the custom work is gone.
+  match does: converted in place, or merged into the catalog's copy. Its
+  open match, if imported, is accepted as the user's pick. No Undo, as the page says: the custom work is gone.
   A cover uploaded for it is deleted, here and on accepting a match: the work is now
   shared, and other users would see the upload; its source's cover is
   fetched instead. AniList isn't
@@ -1343,8 +1345,7 @@ and the user would want it fixed:
 Merge, on a pair's row, opens a page that says which entry is kept, what
 moves over and that there's no Undo, before anything does
 (`store.MergeEntries`). It merges only pairs Library health finds, or
-shows Fix match is told are one (`MergeMatchedPreview`), and does what Fix
-match onto the other's work would, with no search.
+that Fix match is told are one (`MergeMatchedPreview`).
 - **Kept**: a provider's over one entered by hand, always. Of two alike,
   AniList's, the one with all the other's seasons, the one with more
   logged, or the older; the page can swap them.

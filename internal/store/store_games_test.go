@@ -838,7 +838,7 @@ func TestRematchMovesStoreGame(t *testing.T) {
 	is("undone", e, 7001)
 
 	has := must[Added](t)(s.AddFromCatalog(ctx, u, game(7003, "Fog Light"), false)).EntryID
-	must[Rematched](t)(s.RematchEntry(ctx, u, e, game(7003, "Fog Light")))
+	must[fixed](t)(fixMatch(ctx, s, u, e, game(7003, "Fog Light")))
 	is("merged", has, 7003)
 }
 
@@ -890,7 +890,7 @@ func TestMergeKeepsStoreOwned(t *testing.T) {
 			if on := ownedText(t, s, u, has); on != "" {
 				t.Fatalf("unticked, but owned on %q", on)
 			}
-			must[Rematched](t)(s.RematchEntry(ctx, u, add(t, s, u), game(7002)))
+			must[fixed](t)(fixMatch(ctx, s, u, add(t, s, u), game(7002)))
 			if on := ownedText(t, s, u, has); on != "gog" {
 				t.Errorf("merged, owned on %q", on)
 			}

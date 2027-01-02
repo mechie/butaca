@@ -376,7 +376,7 @@ func (sd *seeder) rematching() {
 		club[i].Plain = club[i].Description
 	}
 	sd.do("picking a match", func() error {
-		m, err := sd.s.MatchShow(sd.ctx, sd.u, show, club[0].anime().CatalogWork)
+		m, err := sd.s.MatchEntry(sd.ctx, sd.u, show, club[0].anime().CatalogWork)
 		if err != nil {
 			return err
 		}

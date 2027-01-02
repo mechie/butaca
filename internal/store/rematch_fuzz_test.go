@@ -110,7 +110,7 @@ func FuzzRematch(f *testing.F) {
 		exact := exactPasses(t, s, alex)
 		last := must[int64](t)(s.LastChange(ctx, alex, a.EntryID))
 
-		res, err := s.RematchEntry(ctx, alex, a.EntryID, w)
+		res, err := fixMatch(ctx, s, alex, a.EntryID, w)
 		if err != nil {
 			if !errors.Is(err, ErrSeasonMissing) && !errors.Is(err, ErrIncomplete) {
 				t.Fatalf("rematch onto %+v: %v", w, err)

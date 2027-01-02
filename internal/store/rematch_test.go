@@ -39,7 +39,7 @@ func TestRematchEntry(t *testing.T) {
 	}
 	before := must[int64](t)(s.LastChange(ctx, alex, wrong.EntryID))
 	res := must[Rematched](t)(s.RematchEntry(ctx, alex, wrong.EntryID, book("901")))
-	if !res.Created || res.Merged || res.Same || res.EntryID != wrong.EntryID || res.WorkID == wrong.WorkID || !res.NeedsCover {
+	if !res.Created || res.Same || res.WorkID == wrong.WorkID || !res.NeedsCover {
 		t.Fatalf("rematched %+v", res)
 	}
 	e := must[Entry](t)(s.Entry(ctx, alex, wrong.EntryID))
@@ -79,8 +79,13 @@ func TestRematchEntry(t *testing.T) {
 
 	// Onto a work the user already has: the entries merge.
 	had := must[Added](t)(s.AddFromCatalog(ctx, alex, book("901"), true))
-	res = must[Rematched](t)(s.RematchEntry(ctx, alex, wrong.EntryID, book("901")))
-	if !res.Merged || res.EntryID != had.EntryID || res.WorkID != had.WorkID || res.Moved != 1 || res.KeptScore != 0 {
+	if _, err := s.RematchEntry(ctx, alex, wrong.EntryID, book("901")); !errors.Is(err, errInLibrary) {
+		t.Errorf("onto a work in the library, unasked: %v", err)
+	}
+	if got := entryPasses(t, s, had.EntryID); len(got) != 0 {
+		t.Errorf("refused, yet passes %v", got)
+	}
+	if res := must[fixed](t)(fixMatch(ctx, s, alex, wrong.EntryID, book("901"))); !res.Merged || res.EntryID != had.EntryID || res.WorkID != had.WorkID || res.Moved != 1 {
 		t.Errorf("merged %+v", res)
 	}
 	if got := entryPasses(t, s, had.EntryID); len(got) != 1 || got[0].Status != "done" {
@@ -113,14 +118,14 @@ func TestRematchShow(t *testing.T) {
 	if e := must[Entry](t)(s.Entry(ctx, alex, wrong.EntryID)); e.Work.ID != wrong.WorkID {
 		t.Errorf("a refused rematch moved the entry")
 	}
-	res := must[Rematched](t)(s.RematchEntry(ctx, alex, wrong.EntryID, show(302, 3)))
-	e := must[Entry](t)(s.Entry(ctx, alex, res.EntryID))
+	must[Rematched](t)(s.RematchEntry(ctx, alex, wrong.EntryID, show(302, 3)))
+	e := must[Entry](t)(s.Entry(ctx, alex, wrong.EntryID))
 	byNumber := map[int64]int{}
 	for _, se := range e.Seasons {
 		byNumber[se.ID] = se.SortIndex
 	}
 	var got []int
-	for _, p := range entryPasses(t, s, res.EntryID) {
+	for _, p := range entryPasses(t, s, wrong.EntryID) {
 		got = append(got, byNumber[p.Season])
 	}
 	if !slices.Equal(got, []int{1, 3}) {
@@ -153,13 +158,11 @@ func TestRematchMergeScores(t *testing.T) {
 	for _, c := range []struct {
 		name          string
 		kept, dropped int
-		wantKept      int
-		wantDropped   int
 	}{
-		{"both scored differently", 7, 3, 7, 3},
-		{"same score", 5, 5, 0, 0},
-		{"only the kept one scored", 6, 0, 0, 0},
-		{"only the dropped one scored", 0, 4, 0, 0},
+		{"both scored differently", 7, 3},
+		{"same score", 5, 5},
+		{"only the kept one scored", 6, 0},
+		{"only the dropped one scored", 0, 4},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			id := c.name
@@ -171,12 +174,12 @@ func TestRematchMergeScores(t *testing.T) {
 			if c.dropped > 0 {
 				check(t, s.RateEntry(ctx, alex, wrong.EntryID, Rating{Score: c.dropped}))
 			}
-			res := must[Rematched](t)(s.RematchEntry(ctx, alex, wrong.EntryID, game("h-"+id)))
+			res := must[fixed](t)(fixMatch(ctx, s, alex, wrong.EntryID, game("h-"+id)))
 			if e := must[Entry](t)(s.Entry(ctx, alex, res.EntryID)); e.Score != cmp.Or(c.kept, c.dropped) {
 				t.Errorf("merged score %d", e.Score)
 			}
-			if !res.Merged || res.KeptScore != c.wantKept || res.DroppedScore != c.wantDropped {
-				t.Errorf("rematched %+v, want kept %d dropped %d", res, c.wantKept, c.wantDropped)
+			if !res.Merged {
+				t.Errorf("rematched %+v", res)
 			}
 		})
 	}
@@ -204,7 +207,7 @@ func TestRematchMergeDeclined(t *testing.T) {
 		into := must[Added](t)(s.AddFromCatalog(ctx, alex, game("into"), false))
 		check(t, s.RateEntry(ctx, alex, from.EntryID, c.from))
 		check(t, s.RateEntry(ctx, alex, into.EntryID, c.into))
-		must[Rematched](t)(s.RematchEntry(ctx, alex, from.EntryID, game("into")))
+		must[fixed](t)(fixMatch(ctx, s, alex, from.EntryID, game("into")))
 		e := must[Entry](t)(s.Entry(ctx, alex, into.EntryID))
 		if got := (Rating{e.Score, e.ScoreDeclined}); got != c.want {
 			t.Errorf("%+v merged with %+v: %+v, want %+v", c.into, c.from, got, c.want)
@@ -244,7 +247,7 @@ func TestRematchCustom(t *testing.T) {
 		t.Errorf("another user's entry: %v", err)
 	}
 	res := must[Rematched](t)(s.RematchEntry(ctx, alex, mine, book("900")))
-	if !res.Created || res.Merged || res.Same || res.EntryID != mine || res.WorkID != own || !res.NeedsCover {
+	if !res.Created || res.Same || res.WorkID != own || !res.NeedsCover {
 		t.Fatalf("rematched %+v", res)
 	}
 	if w := workOf(alex, mine); w.IsCustom || w.Title != "The Long Orbit" || w.ExternalIDs["hardcover"] != "900" || w.CoverPath != "" {
@@ -272,8 +275,10 @@ func TestRematchCustom(t *testing.T) {
 	copyWork := workOf(alex, copyID).ID
 	must[string](t)(s.SetCustomCover(ctx, alex, copyID, "copy.jpg"))
 	must[int64](t)(s.AddPass(ctx, alex, copyID, PassInput{Status: "done"}))
-	res = must[Rematched](t)(s.RematchEntry(ctx, alex, copyID, book("900")))
-	if !res.Merged || res.Created || res.EntryID != mine || res.WorkID != own || res.Moved != 1 || res.DroppedCover != "copy.jpg" {
+	if _, err := s.RematchEntry(ctx, alex, copyID, book("900")); !errors.Is(err, errInLibrary) {
+		t.Errorf("onto a work in the library, unasked: %v", err)
+	}
+	if res := must[fixed](t)(fixMatch(ctx, s, alex, copyID, book("900"))); !res.Merged || res.Created || res.EntryID != mine || res.WorkID != own || res.Moved != 1 || res.DroppedCover != "copy.jpg" {
 		t.Errorf("merged %+v", res)
 	}
 	if got := entryPasses(t, s, mine); len(got) != 2 {
@@ -291,7 +296,7 @@ func TestRematchCustom(t *testing.T) {
 	fetched := book("901")
 	fetched.Metadata = json.RawMessage(`{"description":"A second orbit."}`)
 	res = must[Rematched](t)(s.RematchEntry(ctx, alex, other, fetched))
-	if res.Merged || res.Created || res.EntryID != other || res.WorkID != theirs.WorkID {
+	if res.Created || res.WorkID != theirs.WorkID {
 		t.Errorf("moved %+v", res)
 	}
 	var meta, metaAt sql.NullString
@@ -302,7 +307,7 @@ func TestRematchCustom(t *testing.T) {
 	// A snapshot it has stays.
 	fetched.Metadata = json.RawMessage(`{"description":"Newer."}`)
 	again := custom("Orbit 2")
-	must[Rematched](t)(s.RematchEntry(ctx, alex, again, fetched))
+	must[fixed](t)(fixMatch(ctx, s, alex, again, fetched))
 	check(t, s.DB.QueryRowContext(ctx, `SELECT metadata ->> 'description' FROM works WHERE id = ?`, theirs.WorkID).Scan(&meta))
 	if meta.String != "A second orbit." {
 		t.Errorf("metadata replaced: %v", meta)
@@ -375,7 +380,7 @@ func TestRematchMergeRanks(t *testing.T) {
 			pass(kept.EntryID, year+10)
 		}
 		check(t, s.AddToRanking(ctx, alex, year, "movie", wrong.EntryID))
-		must[Rematched](t)(s.RematchEntry(ctx, alex, wrong.EntryID, film(base+2)))
+		must[fixed](t)(fixMatch(ctx, s, alex, wrong.EntryID, film(base+2)))
 		ranks := must[map[int64]int](t)(s.YearRanks(ctx, alex, year))
 		want := map[int64]int{other.EntryID: 1, kept.EntryID: 2}
 		if had == "shown" {
@@ -508,6 +513,81 @@ func TestRematchTrashedSeasonPasses(t *testing.T) {
 		check(t, s.Restore(ctx, alex, "pass", p))
 		if got := must[Pass](t)(s.Pass(ctx, alex, p)); got.SeasonID != 0 {
 			t.Errorf("pass %d back on season %d", p, got.SeasonID)
+		}
+	}
+}
+
+// A title picked that's in the library goes into the entry there once the
+// user says so, whatever its type: the one for that very work, or for
+// another source's that is linked to it. One entered by hand that keeps the
+// ID isn't one, nor in the way of one that is.
+func TestMatchEntryInLibrary(t *testing.T) {
+	t.Parallel()
+	s, ctx := newStore(t), t.Context()
+	u, robin := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
+	other := func(entry int64, w CatalogWork) int64 {
+		t.Helper()
+		return must[int64](t)(s.OtherEntry(ctx, u, entry, w.Type, w.Source, w.sourceID()))
+	}
+	film := func(source string, id int) CatalogWork {
+		return CatalogWork{Type: "movie", Title: "Low Tide", Source: source, ExternalIDs: map[string]any{source: id}, Metadata: []byte(`{"id":1}`)}
+	}
+	wrong := must[Added](t)(s.AddFromCatalog(ctx, u, film("tmdb", 1), false)).EntryID
+	hand := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Tide"}))
+	anime := must[Added](t)(s.AddFromCatalog(ctx, u, film("anilist", 5), false))
+	check(t, shared(s).SetLinks(ctx, anime.WorkID, Links{"tmdb": {"2"}}))
+	must[Added](t)(s.AddFromCatalog(ctx, robin, film("tmdb", 3), false))
+	rows := counts(t, s)
+	for name, entry := range map[string]int64{"a provider's": wrong, "by hand": hand} {
+		if m := must[EntryMatch](t)(s.MatchEntry(ctx, u, entry, film("tmdb", 2))); m != (EntryMatch{WorkID: anime.WorkID, Into: anime.EntryID}) {
+			t.Errorf("%s, linked: %+v", name, m)
+		}
+		if m := must[EntryMatch](t)(s.MatchEntry(ctx, u, entry, film("anilist", 5))); m != (EntryMatch{WorkID: anime.WorkID, Into: anime.EntryID, NeedsCover: true}) {
+			t.Errorf("%s, in the library: %+v", name, m)
+		}
+		// What no entry of the user's is for asks nothing, and adds nothing yet.
+		for _, id := range []int{3, 4} {
+			if m := must[EntryMatch](t)(s.MatchEntry(ctx, u, entry, film("tmdb", id))); m != (EntryMatch{}) {
+				t.Errorf("%s, film %d: %+v", name, id, m)
+			}
+		}
+	}
+	// Its own, by the link, can still move to the other source's.
+	if m := must[EntryMatch](t)(s.MatchEntry(ctx, u, anime.EntryID, film("tmdb", 2))); m != (EntryMatch{}) {
+		t.Errorf("itself, linked: %+v", m)
+	}
+	if counts(t, s) != rows {
+		t.Error("something was added")
+	}
+	// With TMDB's there too, it's that one.
+	direct := must[Added](t)(s.AddFromCatalog(ctx, u, film("tmdb", 2), false)).EntryID
+	for name, entry := range map[string]int64{"another": wrong, "the linked one": anime.EntryID} {
+		if got := other(entry, film("tmdb", 2)); got != direct {
+			t.Errorf("%s: goes into entry %d, want %d", name, got, direct)
+		}
+	}
+	if got := other(direct, film("tmdb", 2)); got != 0 {
+		t.Errorf("itself: goes into entry %d", got)
+	}
+	if _, err := s.MatchEntry(ctx, u, wrong, twin("show", 9, 1)); err == nil {
+		t.Error("a film matched to a show")
+	}
+	if _, err := s.MatchEntry(ctx, robin, wrong, film("tmdb", 2)); !errors.Is(err, ErrNotFound) {
+		t.Errorf("another user's entry: %v", err)
+	}
+
+	game := func(id int) CatalogWork {
+		return CatalogWork{Type: "board_game", Title: "Harbour Masters", Source: "bgg", ExternalIDs: map[string]any{"bgg": id}}
+	}
+	link := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "board_game", Title: "Harbour", ExternalIDs: map[string]any{"bgg": 2}}))
+	moved := must[Added](t)(s.AddFromCatalog(ctx, u, game(1), false)).EntryID
+	if got := other(moved, game(2)); got != 0 {
+		t.Errorf("onto one by hand: %d", got)
+	}
+	had := must[Added](t)(s.AddFromCatalog(ctx, u, game(2), false)).EntryID
+	for name, entry := range map[string]int64{"another": moved, "the one by hand itself": link} {
+		if got := other(entry, game(2)); got != had {
+			t.Errorf("%s: goes into entry %d, want %d", name, got, had)
 		}
 	}
 }

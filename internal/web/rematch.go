@@ -20,8 +20,8 @@ import (
 // by a pasted link. Only this user's entry moves (store.RematchEntry).
 // A work entered by hand becomes the work picked, as a match from the
 // review queue does. A show whose seasons the numbers don't place asks
-// which is which first (rematchSeasons), and one the user also has as
-// picked merges on a page of its own (entry_merge.go).
+// which is which first (rematchSeasons), and a pick the user also has
+// merges on a page of its own (entry_merge.go).
 
 func (s *server) rematchForm(w http.ResponseWriter, r *http.Request) {
 	s.renderRematch(w, r, http.StatusOK, "")
@@ -75,10 +75,18 @@ func (s *server) renderRematch(w http.ResponseWriter, r *http.Request, code int,
 		res := s.search(r, typ, query, picked, wait)
 		for i := range res.Results {
 			c := &res.Results[i]
-			if c.EntryID == e.ID {
-				c.EntryID = 0
+			if c.EntryID == 0 {
+				continue
+			}
+			other, err := s.store.OtherEntry(r.Context(), userID(r), id, typ, c.Source, c.ID)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			if other == 0 && c.EntryID == id {
 				data.Current = c.Source + ":" + c.ID
 			}
+			c.EntryID = other
 		}
 		data.Results, data.Failed, data.Picked = res.Results, res.Failed, res.picked()
 		data.Pending, data.Again, data.SearchProblem = res.Pending, searchAgainURL(r), res.Problem
@@ -189,24 +197,22 @@ func (s *server) rematch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var res store.Rematched
-	var show store.ShowMatch
+	var found store.EntryMatch
 	to := store.CatalogFrom(typ, src.ID(), work)
 	err = s.shared.Together(ctx, func(ctx context.Context) error {
 		var err error
-		if typ == "show" {
-			if show, err = s.store.MatchShow(ctx, u, id, to); err != nil {
-				return err
-			}
+		if found, err = s.store.MatchEntry(ctx, u, id, to); err != nil {
+			return err
 		}
-		if !show.Asks() {
+		if !found.Asks() {
 			if res, err = s.store.RematchEntry(ctx, u, id, to); err != nil {
 				return err
 			}
 		}
-		if s.Refresh == nil || !res.Created && !show.Created {
+		if s.Refresh == nil || !res.Created && !found.Created {
 			return nil
 		}
-		return s.Refresh.AfterAdd(ctx, src.ID(), typ, cmp.Or(res.WorkID, show.WorkID))
+		return s.Refresh.AfterAdd(ctx, src.ID(), typ, cmp.Or(res.WorkID, found.WorkID))
 	})
 	switch {
 	case errors.Is(err, store.ErrIncomplete):
@@ -216,12 +222,12 @@ func (s *server) rematch(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if show.Asks() {
-		if show.NeedsCover {
-			s.fetchCovers(ctx, store.Added{WorkID: show.WorkID}, work)
+	if found.Asks() {
+		if found.NeedsCover {
+			s.fetchCovers(ctx, store.Added{WorkID: found.WorkID}, work)
 		}
-		if show.Into != 0 {
-			seeOther(w, r, s.matchMergeURL(show.Into, id))
+		if found.Into != 0 {
+			seeOther(w, r, s.matchMergeURL(found.Into, id))
 			return
 		}
 		seeOther(w, r, s.matchSeasonsURL(id, src.ID(), workID))
@@ -235,32 +241,10 @@ func (s *server) rematch(w http.ResponseWriter, r *http.Request) {
 	if res.NeedsCover {
 		s.fetchCovers(ctx, store.Added{WorkID: res.WorkID}, work)
 	}
-	if res.Merged {
-		e, err := s.store.Entry(ctx, u, res.EntryID)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		pr := reqCtx(ctx).printer
-		var said []string
-		if res.Moved > 0 {
-			moved := "toast.passes_moved"
-			if e.Work.Type == "board_game" {
-				moved = "toast.plays_moved"
-			}
-			said = append(said, pr.N(moved, res.Moved))
-		}
-		if res.KeptScore != 0 {
-			said = append(said, pr.T("toast.score_kept", res.KeptScore, res.DroppedScore))
-		}
-		s.setToast(w, toast{Msg: "toast.merged_entry", Title: e.Work.Shown(), Summary: strings.Join(said, " · ")})
+	if !res.Same && !s.rematchedToast(w, r, e, work.Title, before) {
+		return
 	}
-	if !res.Same && !res.Merged {
-		if !s.rematchedToast(w, r, e, work.Title, before) {
-			return
-		}
-	}
-	seeOther(w, r, s.entryURL(res.EntryID))
+	seeOther(w, r, s.entryURL(id))
 }
 
 // rematchedToast says that e, whose last change was before, is matched to

@@ -29,7 +29,7 @@ func TestRematchMerges(t *testing.T) {
 	check(t, s.AddRecommendation(ctx, alex, wrong.EntryID, "Robin", "a podcast", "", ""))
 	setNotes(t, s, had.EntryID, strings.Repeat("a", MaxNotes*2/3))
 	setNotes(t, s, wrong.EntryID, strings.Repeat("b", MaxNotes*2/3))
-	must[Rematched](t)(s.RematchEntry(ctx, alex, wrong.EntryID, film(1)))
+	must[fixed](t)(fixMatch(ctx, s, alex, wrong.EntryID, film(1)))
 	if e := must[Entry](t)(s.Entry(ctx, alex, had.EntryID)); len(e.Notes) != 2*(MaxNotes*2/3)+2 {
 		t.Errorf("%d characters of notes", len(e.Notes))
 	}
@@ -374,7 +374,7 @@ func TestEmptyRecommenderText(t *testing.T) {
 	if err := s.Restore(ctx, alex, "recommendation", robin); err != nil {
 		t.Errorf("restore: %v", err)
 	}
-	must[Rematched](t)(s.RematchEntry(ctx, alex, moved.EntryID, film(1)))
+	must[fixed](t)(fixMatch(ctx, s, alex, moved.EntryID, film(1)))
 	var live int
 	check(t, s.DB.QueryRowContext(ctx, `SELECT count(*) FROM recommendations WHERE entry_id = ? AND deleted_at IS NULL`, kept.EntryID).Scan(&live))
 	if live != 3 {
@@ -399,7 +399,7 @@ func TestMergeRecommenderTwice(t *testing.T) {
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO recommendations (entry_id, person_id, date, note)
 		SELECT entry_id, person_id, '2018', 'second' FROM recommendations WHERE entry_id = ?`, moved.EntryID)
 	check(t, err)
-	must[Rematched](t)(s.RematchEntry(ctx, alex, moved.EntryID, film(1)))
+	must[fixed](t)(fixMatch(ctx, s, alex, moved.EntryID, film(1)))
 	var n int
 	var date, note string
 	check(t, s.DB.QueryRowContext(ctx, `SELECT count(*), max(date), max(note) FROM recommendations WHERE entry_id = ? AND deleted_at IS NULL`,

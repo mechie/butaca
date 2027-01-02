@@ -49,7 +49,7 @@
               <input type="hidden" name="source" value="{{.Source}}">
               <input type="hidden" name="work" value="{{.ID}}">
               <button class="primary">{{if $current}}{{t "rematch.get_cover"}}{{else}}{{t "rematch.pick"}}{{end}}</button>
-              {{if and $e.Work.IsCustom (not (and .EntryID (eq $e.Work.Type "show")))}}<p class="muted">{{t "merge.no_undo"}}</p>{{end}}
+              {{if and $e.Work.IsCustom (not .EntryID)}}<p class="muted">{{t "merge.no_undo"}}</p>{{end}}
             </form>
             {{end}}
           </div>
