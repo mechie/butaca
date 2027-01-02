@@ -70,6 +70,7 @@ var pageData = map[string]reflect.Type{
 	"home":           reflect.TypeFor[homeData](),
 	"inbox":          reflect.TypeFor[inboxData](),
 	"library":        reflect.TypeFor[libraryData](),
+	"match_seasons":  reflect.TypeFor[matchSeasonsData](),
 	"message":        reflect.TypeFor[messageData](),
 	"pass_form":      reflect.TypeFor[*passData](),
 	"pass_split":     reflect.TypeFor[splitData](),

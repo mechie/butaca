@@ -328,3 +328,35 @@ func (q *queriedSource) Search(ctx context.Context, typ, query string) ([]provid
 	q.queries = append(q.queries, query)
 	return q.listSource.Search(ctx, typ, query)
 }
+
+// Matching a title entered by hand can't be undone, which the page says
+// by each button that does it; one from a provider can.
+func TestRematchSaysNoUndo(t *testing.T) {
+	t.Parallel()
+	c := newApp(t, dbtest.Migrated(t), withSources(&fakeSource{}))
+	c.lang = "en"
+	own := c.post("/add", form("type", "movie", "title", "northbound", "then", "none")) + "/match"
+	page := c.get(own)
+	buttons := strings.Count(page, `name="work"`) + 1 // the results' and the link's
+	if got := strings.Count(page, "be undone."); buttons < 2 || got != buttons {
+		t.Errorf("the page says %d times that it can't be undone, want it by each of %d buttons", got, buttons)
+	}
+	c.post(own, form("source", "tmdb", "work", "101"))
+	lacks(t, "a provider's", c.get(own), "be undone.")
+
+	// A show in the library already opens the page that merges the two,
+	// which says so itself; a film merges at once.
+	r, _, _ := newMatchRig(t)
+	for typ, want := range map[string]struct {
+		id    int
+		title string
+		said  int
+	}{"show": {201, "Paper Moons", 1}, "movie": {101, "Northbound", 3}} {
+		r.from("tmdb", want.id, typ, want.title)
+		page := r.get("/entries/" + r.id(r.hand(typ, want.title)) + "/match")
+		contains(t, typ, page, "In library")
+		if got := strings.Count(page, "be undone."); got != want.said {
+			t.Errorf("a %s in the library: said %d times, want %d", typ, got, want.said)
+		}
+	}
+}

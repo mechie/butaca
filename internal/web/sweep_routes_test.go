@@ -117,6 +117,13 @@ const (
 		JOIN works h1 ON h1.parent_id = hw.id AND h1.sort_index = 1 JOIN works h2 ON h2.parent_id = hw.id AND h2.sort_index = 2 JOIN works h5 ON h5.parent_id = hw.id AND h5.sort_index = 5
 		JOIN passes hp ON hp.season_work_id = h1.id AND hp.entry_id = h.id JOIN passes kp ON kp.season_work_id = k1.id AND kp.entry_id = k.id
 		WHERE k.user_id = ?1 AND k.deleted_at IS NULL AND h.deleted_at IS NULL AND kw.title = 'Starlight Courier'`
+	// A show from TMDB with both its seasons watched, and AniList's of it,
+	// which the user doesn't have.
+	matchShow = `SELECT e.id, a.external_ids ->> '$.anilist' AS anilist1, a1.id AS a1, a2.id AS a2, a3.id AS a3, t1.id AS t1, t2.id AS t2 FROM library_entries e
+		JOIN works t ON t.id = e.work_id JOIN works a ON a.title = t.title AND a.parent_id IS NULL AND a.external_ids ->> '$.anilist' IS NOT NULL
+		JOIN works a1 ON a1.parent_id = a.id AND a1.sort_index = 1 JOIN works a2 ON a2.parent_id = a.id AND a2.sort_index = 2 JOIN works a3 ON a3.parent_id = a.id AND a3.sort_index = 3
+		JOIN works t1 ON t1.parent_id = t.id AND t1.sort_index = 1 JOIN works t2 ON t2.parent_id = t.id AND t2.sort_index = 2
+		WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND t.title = 'Lighthouse Club'`
 	// A playthrough on no store, of a game owned on several, Epic too.
 	storeless = `SELECT p.id FROM v_passes p WHERE p.user_id = ?1 AND p.service IS NULL AND p.entry_id IN
 		(SELECT entry_id FROM entry_owned WHERE service = 'epic' AND state = 'owned') ORDER BY p.id LIMIT 1`
@@ -204,6 +211,10 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /entries/{id}/tags/{tag}/remove", ids: entryTag},
 	{pattern: "GET /entries/{id}/match", ids: providerFilm, form: "q=Northbound&src=tmdb"},
 	{pattern: "POST /entries/{id}/match", ids: providerFilm, form: "source=tmdb&work=101"},
+	{pattern: "POST /entries/{id}/match", ids: matchShow, form: "source=tmdb&work=201", common: "a1 a2 a3 t1 t2", again: "a show's seasons may be asked about"},
+	{pattern: "GET /entries/{id}/match/seasons", ids: matchShow, form: "source=anilist&work={anilist1}", common: "a1 a2 a3 t1 t2"},
+	{pattern: "POST /entries/{id}/match/seasons", ids: matchShow, form: "source=anilist&work={anilist1}&kept_season={a1}&kept_season={a2}&kept_season={a3}&season_{t1}={a1}&season_{t2}=0",
+		invalid: "source=anilist&work={anilist1}&kept_season={a1}&season_{t1}={a2}&season_{t2}=0", common: "a1 a2 a3 t1 t2"},
 	{pattern: "POST /entries/{id}/refresh", ids: providerFilm},
 	{pattern: "GET /entries/{id}/play", ids: playSeveral, form: "show=played"},
 	{pattern: "POST /entries/{id}/play", ids: playPaused, form: "resume={pass}&show=played"},
@@ -295,6 +306,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /entries/{id}/merge", ids: twoTitles, form: "from={from}"},
 	{pattern: "POST /entries/{id}/merge", ids: twoTitles, form: "from={from}&plan={plan}&pass={pass}&with_{pass}={with}&same={pass}&score_{pass}=8", invalid: "from={from}&pass={from}&same={from}"},
 	{pattern: "GET /entries/{id}/merge", ids: twoAnime, form: "from={from}&season_{h1}={k2}", common: "k1 k2 k3 k4", again: "an anime's seasons are asked about"},
+	{pattern: "GET /entries/{id}/merge", ids: twoAnime, form: "from={from}&match=1", common: "k1 k2 k3 k4", again: "Fix match picked the other"},
 	{pattern: "POST /entries/{id}/merge", ids: twoAnime, form: "from={from}&plan={plan}&kept_season={k1}&kept_season={k2}&kept_season={k3}&kept_season={k4}&season_{h1}={k1}&season_{h2}={k2}&season_{h5}=0&pass={pass}&with_{pass}={with}&same={pass}&score_{pass}=8",
 		invalid: "from={from}&kept_season={k1}&season_{h1}={k2}", common: "k1 k2 k3 k4", again: "an anime's seasons move"},
 

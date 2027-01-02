@@ -296,6 +296,10 @@ var features = []struct{ name, query string }{
 	{"a season announced, not out yet", `SELECT count(*) FROM works WHERE parent_id IS NOT NULL AND release_date > '2026-10-31' AND deleted_at IS NULL`},
 	{"a TMDB season announced with no air date or episodes", `SELECT count(*) FROM works sh, json_each(sh.metadata, '$.seasons') j
 		WHERE j.value ->> 'season_number' > 0 AND j.value ->> 'air_date' = '' AND j.value ->> 'episode_count' = 0`},
+	{"a show picked on AniList in Fix match, whose seasons are split otherwise", `SELECT count(*) FROM works a JOIN works t ON t.title = a.title AND t.external_ids ->> '$.tmdb' IS NOT NULL
+		JOIN library_entries e ON e.work_id = t.id JOIN v_passes p ON p.entry_id = e.id AND p.season_work_id IS NOT NULL
+		WHERE a.type = 'show' AND a.external_ids ->> '$.anilist' IS NOT NULL AND NOT EXISTS (SELECT 1 FROM library_entries x WHERE x.work_id = a.id)
+			AND (SELECT count(*) FROM works s WHERE s.parent_id = a.id) > (SELECT count(*) FROM works s WHERE s.parent_id = t.id)`},
 	{"an anime show whose walk is still to run", `SELECT count(*) FROM jobs j JOIN works w ON j.key = 'work:' || w.id
 		WHERE j.kind = 'anilist_walk' AND j.done_at IS NULL AND w.metadata ->> '$.anilist_chain' IS NULL`},
 	// Stats over time (internal/store/stats_time.go).

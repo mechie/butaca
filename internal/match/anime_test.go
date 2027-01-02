@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -735,6 +736,58 @@ func TestMapMerged(t *testing.T) {
 	m.Seasons = []store.MergeSeason{{Work: store.Work{ID: 11, SortIndex: 1, Title: "Tales of the Moon: The End"}}, {Work: custom}}
 	if got := MapMerged(m); got[11] != 2 || got[12] != 1 {
 		t.Errorf("with other titles to %v", got)
+	}
+}
+
+// Between AniList and another provider, a season no name places goes to the
+// one it aired as or in, as one splits what the other has as one, rather
+// than to its number; elsewhere dates say nothing.
+func TestMapMergedByDate(t *testing.T) {
+	t.Parallel()
+	seasons := func(id int64, dates ...fuzzy.Date) (out []store.Work) {
+		for i, d := range dates {
+			out = append(out, store.Work{ID: id + int64(i), SortIndex: i + 1, Title: "Season " + strconv.Itoa(int(id)+i), ReleaseDate: d})
+		}
+		return out
+	}
+	split, whole := []fuzzy.Date{"2022-04-09", "2022-10-08", "2024-01-08"}, []fuzzy.Date{"2022-04-08", "2024-01-07"}
+	for _, c := range []struct {
+		name       string
+		keep, from []fuzzy.Date
+		same       bool // both from one provider
+		want       []int64
+	}{
+		{"one split", split, whole, false, []int64{1, 3}},
+		{"several as one", whole, split, false, []int64{1, 1, 2}},
+		{"of one provider", split, whole, true, []int64{1, 2}},
+		{"some weeks apart", []fuzzy.Date{"2022-04-09", "2023-02-14"}, []fuzzy.Date{"2022-04-09", "2022-10-01", "2022-12-31", "2022-12-30"}, false, []int64{1, 1, 2, 1}},
+		{"another soon after", []fuzzy.Date{"2022-04-09", "2022-05-10", "2024-01-08"}, []fuzzy.Date{"2022-04-09", "2022-05-01", "2023-11-25"}, false, []int64{1, 2, 3}},
+		{"between two", []fuzzy.Date{"2022-04-09", "2022-04-29"}, []fuzzy.Date{"2022-04-19"}, false, []int64{1}},
+		{"years after them all", []fuzzy.Date{"2019-04-01", "2020-04-01"}, []fuzzy.Date{"2019-04-01", "2020-04-01", "2021-05-16", "2021-05-17"}, false, []int64{1, 2, 2, 0}},
+		{"years into one", []fuzzy.Date{"2019-04-01", "2026-01-10"}, []fuzzy.Date{"2019-04-01", "2026-01-10", "2025-01-10"}, false, []int64{1, 2, 1}},
+		{"one without end", []fuzzy.Date{"1999-10-20"}, []fuzzy.Date{"1999-10-20", "2001-03-21", "2024-01-07"}, false, []int64{1, 1, 1}},
+		{"the last undated", []fuzzy.Date{"2019-04-01", ""}, []fuzzy.Date{"2019-04-01", "2024-01-07"}, false, []int64{1, 2}},
+		{"the last by year", []fuzzy.Date{"2019-04-01", "2024"}, []fuzzy.Date{"2019-04-01", "2024-01-07"}, false, []int64{1, 2}},
+		{"years after, by number", []fuzzy.Date{"2019-04-01", "2020-04-01"}, []fuzzy.Date{"2025-01-10"}, false, []int64{1}},
+		{"before them all", []fuzzy.Date{"2022-04", "2023-04"}, []fuzzy.Date{"2022-04", "2020-01-01"}, false, []int64{1, 2}},
+		{"by month", []fuzzy.Date{"2022-04-20", "2022-10"}, []fuzzy.Date{"2022-04", "2023", "", "2022-10-30"}, false, []int64{1, 2, 0, 2}},
+		{"out of order", []fuzzy.Date{"2024-01-08", "2022-04-09", "2023"}, []fuzzy.Date{"2024-02-01", "2022-05-01"}, false, []int64{1, 2}},
+	} {
+		var m store.EntriesMerge
+		m.Keep.Work.ExternalIDs = map[string]any{"anilist": 1.0}
+		if c.same {
+			m.From.Work.ExternalIDs = m.Keep.Work.ExternalIDs
+		}
+		m.Keep.Seasons = seasons(1, c.keep...)
+		for _, w := range seasons(11, c.from...) {
+			m.Seasons = append(m.Seasons, store.MergeSeason{Work: w})
+		}
+		got := MapMerged(m)
+		for i, want := range c.want {
+			if to := got[int64(11+i)]; to != want {
+				t.Errorf("%s: season %d goes to %d, want %d", c.name, i+1, to, want)
+			}
+		}
 	}
 }
 

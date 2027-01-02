@@ -236,6 +236,8 @@ func (sd *seeder) shows() {
 	// Another, just added: its walk still to run, and its cover's
 	// download given up.
 	sd.walking()
+	// One matched on TMDB, picked on AniList in Fix match.
+	sd.rematching()
 
 	// A custom show, with seasons added by hand later: one under way, and
 	// one not started (which can be taken back).
@@ -346,6 +348,45 @@ func (sd *seeder) walking() {
 		return q.Enqueue(sd.ctx, refresh.KindWalk, fmt.Sprint("work:", e.Work.ID), map[string]any{"work_id": e.Work.ID}, sd.now.AddDate(0, 0, 1))
 	})
 	sd.failCover(e.Work.ID, relay.cover("ANIME"))
+}
+
+// rematching adds an anime show from TMDB, which has AniList's first two
+// seasons as one, with both of its own watched, and picks AniList's in Fix
+// match: in the catalog, it waits for which season is which.
+func (sd *seeder) rematching() {
+	y := sd.yearsAgo
+	on := func(yearsAgo, month, day int) string { return fmt.Sprintf("%d-%02d-%02d", y(yearsAgo), month, day) }
+	show, ss := sd.catalog(tmdbWork{ID: 930010, Title: "Lighthouse Club", Released: on(3, 4, 8), IMDb: "tt9300010", Status: "Ended",
+		Overview: "Four students keep a disused lighthouse running for the fishing boats.",
+		Seasons:  []tmdbSeason{{930101, "Season 1", on(3, 4, 8), 24}, {930102, "Season 2", on(1, 1, 7), 12}},
+	}.show(sd.now), false)
+	if len(ss) != 2 {
+		return
+	}
+	sd.pass(show, store.PassInput{SeasonID: ss[0], Status: "done", Started: sd.day(480), Finished: sd.day(455), Score: 8})
+	sd.pass(show, store.PassInput{SeasonID: ss[1], Status: "done", Started: sd.day(260), Finished: sd.day(250), Score: 7})
+	club := []aniListMedia{
+		{ID: 965001, Mal: 865001, English: "Lighthouse Club", Romaji: "Tōdai Kurabu", Native: "灯台クラブ", Start: [3]int{y(3), 4, 9}},
+		{ID: 965002, Mal: 865002, English: "Lighthouse Club Part 2", Romaji: "Tōdai Kurabu Part 2", Native: "灯台クラブ 第2クール", Start: [3]int{y(3), 10, 8}},
+		{ID: 965003, Mal: 865003, English: "Lighthouse Club: Winter Lamps", Romaji: "Tōdai Kurabu: Fuyu no Hi", Native: "灯台クラブ 冬の灯", Start: [3]int{y(1), 1, 8}},
+	}
+	for i := range club {
+		club[i].Format, club[i].Status, club[i].Episodes, club[i].Duration, club[i].Studio = "TV", "FINISHED", 12, 24, "Studio Example"
+		club[i].Description = "Four students keep a disused lighthouse running for the fishing boats."
+		club[i].Plain = club[i].Description
+	}
+	sd.do("picking a match", func() error {
+		m, err := sd.s.MatchShow(sd.ctx, sd.u, show, club[0].anime().CatalogWork)
+		if err != nil {
+			return err
+		}
+		ac, err := store.AnimeChainFrom(chain(club))
+		if err != nil {
+			return err
+		}
+		_, err = sd.shared.ApplyAnimeChain(sd.ctx, m.WorkID, ac)
+		return err
+	})
 }
 
 // failCover records a cover download for a work that gave up, as the

@@ -513,6 +513,13 @@ func twinAnime(seasons int) CatalogWork {
 	return w
 }
 
+// otherAnime is another of AniList's by the same title.
+func otherAnime(seasons int) CatalogWork {
+	w := twin("show", 50, seasons)
+	w.Source, w.ExternalIDs = "anilist", map[string]any{"anilist": 50}
+	return w
+}
+
 // A show entered by hand gives its seasons to the provider's by number,
 // with nothing to ask.
 func TestMergeEntriesShowByHand(t *testing.T) {
@@ -609,6 +616,7 @@ func TestMergeEntriesTrashedSeason(t *testing.T) {
 		"onto AniList's": {twinAnime(2), twin("show", 1, 2), 0},
 		"from AniList's": {twin("show", 1, 2), twinAnime(2), 0},
 		"by number":      {twin("show", 1, 2), twin("show", 2, 2), 2},
+		"both AniList's": {twinAnime(2), otherAnime(2), 2},
 	} {
 		s, ctx := newStore(t), t.Context()
 		u := user(t, s, "alex@example.com")
@@ -645,7 +653,8 @@ func TestMergeEntriesPlan(t *testing.T) {
 	plans := map[string]string{}
 	for name, m := range map[string]EntriesMerge{
 		"nothing": {}, "a score": {Keep: Entry{Score: 7}}, "the other's": {From: Entry{Score: 7}}, "plays": {KeepPlays: 2}, "the other's plays": {FromPlays: 2},
-		"notes to go after": {Keep: Entry{Notes: "Ours"}},
+		"notes to go after": {Keep: Entry{Notes: "Ours"}}, "another work": {Keep: Entry{Work: Work{ID: 3}}}, "the other's work": {From: Entry{Work: Work{ID: 3}}},
+		"one by hand": {From: Entry{Work: Work{IsCustom: true}}},
 	} {
 		if same, ok := plans[m.Plan()]; ok {
 			t.Errorf("%s shows as %s", name, same)
@@ -965,6 +974,20 @@ func TestMergeKeeps(t *testing.T) {
 	keeps("more logged", a, b, b)
 	must[int64](t)(s.AddPass(ctx, u, a, PassInput{Status: "done"}))
 	keeps("as much logged", b, a, a)
+
+	// Of two shows, the one that has all the other's seasons, also where the
+	// page asks about them.
+	for name, x := range map[string][2]CatalogWork{"TMDB": {twin("show", 7, 1), twin("show", 8, 3)}, "AniList": {twinAnime(1), otherAnime(3)}} {
+		short, long := must[Added](t)(s.AddFromCatalog(ctx, u, x[0], false)), must[Added](t)(s.AddFromCatalog(ctx, u, x[1], false))
+		for range 4 {
+			must[int64](t)(s.AddPass(ctx, u, short.EntryID, PassInput{SeasonID: short.Seasons[0], Status: "done"}))
+		}
+		keeps(name+", nothing on the long one", short.EntryID, long.EntryID, short.EntryID)
+		for _, season := range long.Seasons {
+			must[int64](t)(s.AddPass(ctx, u, long.EntryID, PassInput{SeasonID: season, Status: "done"}))
+		}
+		keeps(name+", more logged on the short one", short.EntryID, long.EntryID, long.EntryID)
+	}
 
 	played := func(plays int) int64 {
 		id := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "board_game", Title: "Harbour"}))

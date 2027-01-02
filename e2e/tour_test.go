@@ -33,7 +33,8 @@ const minTarget = 44
 // tourSkip are GET routes the crawl doesn't look for: files rather than
 // pages, OAuth's consent, which needs a registered client (the tour opens
 // it as a hosted assistant connects; see connectAssistant), and a token
-// just made, which only its form leads to (makeToken). Wrapped's
+// just made, which only its form leads to (makeToken), as to which season
+// is which in Fix match (matchSteps). Wrapped's
 // pictures are files too, reached through its share forms, and so is
 // its stylesheet, which its page links.
 var tourSkip = []string{
@@ -41,6 +42,7 @@ var tourSkip = []string{
 	"/stats/{year}/wrapped/{card}", "/stats/{year}/wrapped.zip", "/stats/{year}/wrapped.css",
 	"/oauth/authorize", "/add/thumb", "/settings/tokens/{id}",
 	"/settings/stores/{service}/sign-in", "/settings/stores/{service}/callback",
+	"/entries/{id}/match/seasons",
 }
 
 // tourExtra are pages the crawl wouldn't reach from links alone. It
@@ -121,11 +123,8 @@ func (s *session) doneSheets() []string {
 	s.t.Helper()
 	var out []string
 	for _, title := range tourDone {
-		s.open("/library?q=" + url.QueryEscape(title))
-		entry := step(s, "entry of "+title, chromedp.Evaluate[string](`[...document.querySelectorAll("a[href^='/entries/']")]
-			.map(a => a.getAttribute("href")).find(h => /^\/entries\/[a-z2-7]+$/.test(h)) || ""`))
+		entry := s.entryOf(title)
 		if entry == "" {
-			s.t.Errorf("tour: no entry for %s", title)
 			continue
 		}
 		s.open(entry)
@@ -134,6 +133,28 @@ func (s *session) doneSheets() []string {
 		}
 	}
 	return out
+}
+
+// matchSteps is Fix match's second step, for the demo's show picked on
+// AniList (internal/demo's rematching).
+func (s *session) matchSteps() []string {
+	s.t.Helper()
+	if entry := s.entryOf("Lighthouse Club"); entry != "" {
+		return []string{entry + "/match/seasons?source=anilist&work=965001"}
+	}
+	return nil
+}
+
+// entryOf is the page of the library's first entry by this title.
+func (s *session) entryOf(title string) string {
+	s.t.Helper()
+	s.open("/library?q=" + url.QueryEscape(title))
+	entry := step(s, "entry of "+title, chromedp.Evaluate[string](`[...document.querySelectorAll("a[href^='/entries/']")]
+		.map(a => a.getAttribute("href")).find(h => /^\/entries\/[a-z2-7]+$/.test(h)) || ""`))
+	if entry == "" {
+		s.t.Errorf("tour: no entry for %s", title)
+	}
+	return entry
 }
 
 type tourSetup struct {
@@ -224,7 +245,7 @@ func tourIn(t *testing.T, setup tourSetup) {
 	tr.connectAssistant(mcp)
 	tr.makeToken()
 	s.crawl(routes, tr.visit)
-	for _, p := range s.doneSheets() {
+	for _, p := range append(s.doneSheets(), s.matchSteps()...) {
 		s.open(p)
 		tr.visit(p)
 	}

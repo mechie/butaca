@@ -764,6 +764,22 @@ URL, Value, Meta, and bar's N, Max, Track, Class */}}
 </div>
 {{end}}
 
+{{/* Which season of another show each season with something logged is.
+dict: Seasons, Of (the other's) and Live, the regions that follow a pick,
+if any do. */}}
+{{define "season_picks"}}{{$d := .}}
+{{range $d.Of}}<input type="hidden" name="kept_season" value="{{pid .ID}}">{{end}}
+<div class="card season-picks">
+{{range $d.Seasons}}{{$to := .To}}
+<label><span class="pick-head"><span class="title">{{.Name}}</span> <span class="meta">{{.Passes}}</span></span>
+  <select name="season_{{pid .ID}}"{{with $d.Live}} data-live="{{.}}"{{end}} autocomplete="off">
+    {{range $d.Of}}<option value="{{pid .ID}}"{{if eq .ID $to}} selected{{end}}>{{.Name}}{{with .Year}} ({{.}}){{end}}</option>{{end}}
+    <option value="0"{{if not $to}} selected{{end}}>{{t "merge.new_season"}}</option>
+  </select></label>
+{{end}}
+</div>
+{{end}}
+
 {{/* Where an entry's work comes from, for two that look alike: entered
 by hand, or its provider, with its year. */}}
 {{define "health_origin"}}{{with .Source}}{{t (print "provider." .)}}{{else}}{{t "health.own"}}{{end}}{{with .Work.ReleaseDate.Year}}, {{.}}{{end}}{{end}}
