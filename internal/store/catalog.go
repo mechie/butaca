@@ -210,9 +210,7 @@ func catalogWork(ctx context.Context, tx *sql.Tx, w CatalogWork) (id int64, crea
 	id, err = providerWork(ctx, tx, w.Type, w.Source, srcID)
 	if errors.Is(err, sql.ErrNoRows) && seasonKeyed[w.Source] {
 		// Maybe a later season of a show already here.
-		err = tx.QueryRowContext(ctx, `SELECT p.id FROM works s JOIN works p ON p.id = s.parent_id
-			WHERE p.type = ? AND p.deleted_at IS NULL AND p.is_custom = 0 AND s.deleted_at IS NULL AND CAST(s.external_ids ->> ? AS TEXT) = ?
-			ORDER BY p.id LIMIT 1`, w.Type, "$."+w.Source, srcID).Scan(&id)
+		id, err = showOfSeason(ctx, tx, w.Type, w.Source, srcID)
 	}
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -248,6 +246,16 @@ func providerWork(ctx context.Context, tx *sql.Tx, typ, source, srcID string) (i
 	err := tx.QueryRowContext(ctx, `SELECT id FROM works
 		WHERE type = ? AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0 AND CAST(external_ids ->> ? AS TEXT) = ?
 		ORDER BY id LIMIT 1`, typ, "$."+source, srcID).Scan(&id)
+	return id, err
+}
+
+// showOfSeason returns the live provider show that has the season with this
+// ID at source, or sql.ErrNoRows.
+func showOfSeason(ctx context.Context, tx *sql.Tx, typ, source, srcID string) (int64, error) {
+	var id int64
+	err := tx.QueryRowContext(ctx, `SELECT p.id FROM works s JOIN works p ON p.id = s.parent_id
+		WHERE p.type = ? AND p.deleted_at IS NULL AND p.is_custom = 0 AND s.deleted_at IS NULL AND CAST(s.external_ids ->> ? AS TEXT) = ?
+		ORDER BY p.id LIMIT 1`, typ, "$."+source, srcID).Scan(&id)
 	return id, err
 }
 

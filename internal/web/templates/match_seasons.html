@@ -1,0 +1,27 @@
+{{define "heading"}}{{template "named_heading" dict "URL" (printf "/entries/%s/match" (pid .Data.ID)) "Label" (t "rematch.title") "Name" .Title}}{{end}}
+
+{{define "content"}}
+{{$d := .Data}}{{$w := $d.To.Work}}{{$here := printf "/entries/%s/match/seasons" (pid $d.ID)}}{{$back := printf "/entries/%s/match" (pid $d.ID)}}
+<form method="post" action="{{$here}}" class="entry-merge" data-task="page">
+  <input type="hidden" name="source" value="{{$d.Source}}"><input type="hidden" name="work" value="{{$d.Work}}">
+  <ul class="rows"><li class="row">
+    {{template "thumb" dict "Cover" $w.CoverPath "Type" $w.Type "Title" $w.Shown}}
+    <span class="row-main">
+      <span class="title" data-hook="title">{{$w.Shown}}</span>
+      <span class="meta">{{template "health_origin" $d.To}}</span>
+    </span>
+  </li></ul>
+  <div id="merge-body">
+  {{if $d.Walking}}
+  <p class="meta" role="status" data-poll="merge-body">{{t "seasons.walking"}} <a href="{{$here}}?source={{$d.Source}}&amp;work={{$d.Work}}" data-fallback>{{t "action.reload"}}</a></p>
+  <div class="actions"><a class="button" href="{{$back}}" data-leave>{{t "action.cancel"}}</a></div>
+  {{else}}
+  <div>{{template "season_picks" dict "Seasons" $d.Seasons "Of" $d.SeasonsOf "Live" ""}}</div>
+  <div class="actions">
+    <button class="primary" data-hook="confirm">{{t "rematch.pick"}}</button>
+    <a class="button" href="{{$back}}" data-leave>{{t "action.cancel"}}</a>
+  </div>
+  {{end}}
+  </div>
+</form>
+{{end}}

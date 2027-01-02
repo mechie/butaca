@@ -604,13 +604,20 @@ another work.
 - **Only the user's entry moves.** Provider works are shared, so the old
   one stays as it is, and nothing is merged into it: it was a different
   record.
-- **Seasons by number**; a live pass on a season the new work lacks
-  refuses the move (one in the Trash stays, see "Back from the Trash").
-  Onto a work the user already has, the entries merge (no Undo: see
-  "Undo goes through the change log"): everything moves, year ranks
-  included (the rank shown wins, else the kept entry's), each
-  recommender is kept once, and notes are joined; the entry's form asks
-  to shorten notes over the limit.
+- **Seasons by number**, unless one of the two is AniList's or the new
+  show lacks a season logged: then a page asks which is which before
+  anything moves, as merging two does ("Library health merges a title in
+  the library twice"), with Undo after. The show picked goes in the
+  catalog first, for its seasons, and stays there if the user cancels. A
+  pass in the Trash whose season has no counterpart stays where it is
+  (see "Back from the Trash"). Rejected: refusing a show that lacks a
+  season.
+- **Onto a show the user already has**, the two merge on the page that
+  merges Library health's pairs, as the same watch may be on both. Other
+  types merge at once. Neither has Undo (see "Undo goes through the change
+  log"): everything moves, year ranks included (the rank shown wins, else
+  the kept entry's), each recommender is kept once, and notes are joined;
+  the entry's form asks to shorten notes over the limit.
 - **The pick decides the user's match** for the old work, open or
   accepted. Matches and collections aren't in the change log, so the
   toast's Undo leaves them on the new work. It settles nothing for other
@@ -618,8 +625,8 @@ another work.
 - **A work entered by hand becomes the one picked**, as accepting a
   match does: converted in place, or merged into the catalog's copy, its
   entry into the user's there. Its open match, if imported, is accepted
-  as the user's pick. No Undo, as the page says: the custom work is gone. A cover uploaded
-  for it is deleted, here and on accepting a match: the work is now
+  as the user's pick. No Undo, as the page says: the custom work is gone.
+  A cover uploaded for it is deleted, here and on accepting a match: the work is now
   shared, and other users would see the upload; its source's cover is
   fetched instead. AniList isn't
   offered for a show entered by hand, whose seasons need the review
@@ -1334,8 +1341,9 @@ and the user would want it fixed:
 ### Library health merges a title in the library twice (2026-12-30)
 Merge, on a pair's row, opens a page that says which entry is kept, what
 moves over and that there's no Undo, before anything does
-(`store.MergeEntries`). It merges only pairs Library health finds, and
-does what Fix match onto the other's work would, with no search.
+(`store.MergeEntries`). It merges only pairs Library health finds, or
+shows Fix match is told are one (`MergeMatchedPreview`), and does what Fix
+match onto the other's work would, with no search.
 - **Kept**: a provider's over one entered by hand, always. Of two alike,
   AniList's, the one with all the other's seasons, the one with more
   logged, or the older; the page can swap them.
@@ -1343,6 +1351,7 @@ does what Fix match onto the other's work would, with no search.
   numbers them its own way, or a provider's season logged has none to go
   to. Then the page asks where each season with something logged goes,
   with the likeliest picked (`match.MapMerged`: the one of the same name,
+  else, with AniList's, the one that started nearest or it aired during,
   else of the same number). A new season is as one entered by hand, by its
   number if that's free, else, or with AniList's, after the others. A
   season with only watches in the Trash isn't asked about: with AniList's,

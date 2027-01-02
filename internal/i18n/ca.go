@@ -1768,7 +1768,6 @@ var ca = map[string]string{
 	"rematch.link":                     "Enllaç a l'obra",
 	"rematch.use_link":                 "Fes servir l'enllaç",
 	"rematch.link_unknown":             "Aquest enllaç no porta a cap obra d'aquest tipus que Butaca pugui consultar.",
-	"rematch.season_missing":           "A aquesta obra hi falta una temporada que has apuntat, així que no pot ser la coincidència.",
 	"review.keep_custom":               "Deixa-ho com estava",
 	"review.change_type":               "Canvia el tipus",
 	"review.move.about":                "Es va afegir des de TMDB, però l'anime ve d'AniList. Tria'n l'entrada d'AniList per moure-la-hi; el teu historial es manté.",

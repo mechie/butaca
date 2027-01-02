@@ -268,6 +268,9 @@ func describeField(p *i18n.Printer, table string, kind fieldKind, f store.FieldC
 		}
 		return out
 	}
+	if f.Field == "season_work_id" && f.Before == f.After && f.After != "" { // another show's of the same name
+		return []string{p.T("history.set", p.T("history.field."+table+"."+f.Field), f.After)}
+	}
 	show := func(v string) string { return fieldValue(p, kind, v) }
 	return setOrChange(p, p.T("history.field."+table+"."+f.Field), show(f.Before), show(f.After))
 }

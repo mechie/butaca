@@ -20,7 +20,8 @@ Where things live that the package names don't say:
   (`internal/match/anime_move.go`), and Wikidata links them to TMDB and
   IMDb (`works.links`, `internal/provider/wikidata`).
 - Catalog works merge in `internal/store/merge.go`; a wrong match is
-  fixed from the entry (`store.RematchEntry`), a title in the library
+  fixed from the entry (`store.RematchEntry`, with the seasons asked about
+  in `store.RematchSeasons`), a title in the library
   twice merges from Library health (`store.MergeEntries`,
   `internal/web/entry_merge.go`), and a refresh keeps what
   the source stops sending (`store.keepMerge`, `internal/web/refresh.go`).

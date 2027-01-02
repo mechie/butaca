@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -9,6 +10,22 @@ import (
 
 	"github.com/mechie/butaca/internal/provider"
 )
+
+// pageForm is what the one form of a page that asks about seasons or a
+// merge sends as it is.
+func pageForm(page string) url.Values {
+	f := url.Values{}
+	for _, m := range regexp.MustCompile(`<input type="(?:hidden|checkbox)" name="(\w+)" value="([^"]*)"`).FindAllStringSubmatch(page, -1) {
+		f.Add(m[1], m[2])
+	}
+	for _, m := range regexp.MustCompile(`<input type="radio" name="(\w+)" value="(\w+)" checked`).FindAllStringSubmatch(page, -1) {
+		f.Add(m[1], m[2])
+	}
+	for _, m := range regexp.MustCompile(`(?s)<select name="(\w+)".*?<option value="(\w+)" selected`).FindAllStringSubmatch(page, -1) {
+		f.Add(m[1], m[2])
+	}
+	return f
+}
 
 // FuzzFixMatch moves a show with a pass on one of its seasons onto a
 // work whatever the provider sends: titles, translated titles and
@@ -78,13 +95,21 @@ func FuzzFixMatch(f *testing.F) {
 
 		res := alex.req(http.MethodPost, entry+"/match", form("source", "tmdb", "work", id))
 		switch {
-		case res.Code == http.StatusSeeOther, res.Code == http.StatusConflict, res.Code == http.StatusBadGateway:
+		case res.Code == http.StatusSeeOther, res.Code == http.StatusBadGateway:
 		default:
 			t.Fatalf("Fix match: %d\n%s", res.Code, res.Body.String())
 		}
 		to := entry
 		if res.Code == http.StatusSeeOther {
 			to = res.Header().Get("Location")
+		}
+		if path, _, asked := strings.Cut(to, "?"); asked {
+			// Which season is which, or what merging does: as the page has it.
+			r := alex.req(http.MethodPost, path, pageForm(alex.get(to)))
+			if r.Code != http.StatusSeeOther {
+				t.Fatalf("%s: %d\n%s", to, r.Code, r.Body.String())
+			}
+			to = r.Header().Get("Location")
 		}
 		for _, path := range []string{to, "/library"} {
 			if r := alex.req(http.MethodGet, path, nil); r.Code != http.StatusOK {

@@ -1742,7 +1742,6 @@ var en = map[string]string{
 	"rematch.link":                     "Link to the work",
 	"rematch.use_link":                 "Use link",
 	"rematch.link_unknown":             "That link doesn't lead to a work of this type that Butaca can look up.",
-	"rematch.season_missing":           "That work lacks a season you've logged, so it can't be the match.",
 	"review.keep_custom":               "Keep as entered",
 	"review.change_type":               "Change type",
 	"review.move.about":                "Added from TMDB, but anime come from AniList. Pick its AniList entry to move it there; your history stays.",

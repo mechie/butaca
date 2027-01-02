@@ -1,6 +1,7 @@
 package match
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -571,9 +572,10 @@ func MapSeasons(show string, seasons []store.KeepSeason, ch *anilist.Chain) (out
 }
 
 // MapMerged says which season of the kept show each of a merge's is: the
-// one of the same name, whatever each has of the show's in it, else of the
-// same number, else none (0). The page has them picked already, so a name
-// that's only near doesn't count.
+// one of the same name, whatever each has of the show's in it, else, as
+// AniList's numbers are its own, the one it aired as or in (airedIn), else
+// of the same number, else none (0). The page has them picked already, so a
+// name that's only near doesn't count.
 func MapMerged(m store.EntriesMerge) map[int64]int64 {
 	var shows []string
 	for _, w := range []store.Work{m.Keep.Work, m.From.Work} {
@@ -606,13 +608,47 @@ func MapMerged(m store.EntriesMerge) map[int64]int64 {
 				same = append(same, k.ID)
 			}
 		}
-		if len(same) == 1 {
+		switch {
+		case len(same) == 1:
 			out[x.Work.ID] = same[0]
-		} else {
+		case m.AcrossAniList():
+			out[x.Work.ID] = cmp.Or(airedIn(m.Keep.Seasons, x.Work), m.Numbered(x.Work))
+		default:
 			out[x.Work.ID] = m.Numbered(x.Work)
 		}
 	}
 	return out
+}
+
+// airedIn is the season w aired as, or as a part of, by when it started:
+// the nearest, as two providers may say it started some weeks apart, else
+// the last that had by then, as one splits what another has as one. 0: no
+// month is known, or it's from before them all.
+func airedIn(seasons []store.Work, w store.Work) (id int64) {
+	const apart = 45 * 24 * time.Hour
+	start := func(w store.Work) time.Time {
+		d := w.ReleaseDate
+		if d.Month() == 0 {
+			return time.Time{}
+		}
+		return time.Date(d.Year(), time.Month(d.Month()), max(d.Day(), 1), 0, 0, 0, 0, time.UTC)
+	}
+	var in int64
+	var last time.Time
+	began, nearest := start(w), apart+1
+	if began.IsZero() {
+		return 0
+	}
+	for _, k := range seasons {
+		at := start(k)
+		if off := at.Sub(began).Abs(); off < nearest {
+			id, nearest = k.ID, off
+		}
+		if at.After(last) && at.Before(began) {
+			in, last = k.ID, at
+		}
+	}
+	return cmp.Or(id, in)
 }
 
 // seasonSimilarity compares a season's title from the lists with a chain

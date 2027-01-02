@@ -49,7 +49,7 @@
 //   data-poll="id…"    something under way: refetch, redraw those regions  entry, review*,
 //                      until it's gone; no form that saves by itself       source_pending,
 //                      goes in one (redraw)                                store, settings,
-//                                                                         entry_merge
+//                                                                         entry_merge, match_seasons
 //   data-fallback      by-hand link, hidden while data-poll works          same pages, add
 //   data-more="id"     a "more results" link that appends to region id     add
 //   data-append        the list in a region that keeps its rows (by        add, review*, rematch

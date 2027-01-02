@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/chromedp/chromedp"
@@ -55,5 +56,43 @@ func TestFixMatch(t *testing.T) {
 	s.wantText("h1", "Northbound")
 	if href := s.attr(`a[target=_blank][href*="themoviedb.org"]`, "href"); !strings.HasSuffix(href, "/movie/101") {
 		t.Errorf("after Undo, its TMDB link is %s", href)
+	}
+}
+
+// TestFixMatchSeasons moves a show from TMDB to AniList, which finds its
+// seasons, then asks which one the season watched is: the one it aired in
+// is picked.
+func TestFixMatchSeasons(t *testing.T) {
+	var requests atomic.Int32
+	s := start(t, withEnv("TMDB_READ_ACCESS_TOKEN=e2e-tmdb-token", "BUTACA_TMDB_API_BASE="+fakeTMDB(t).URL, "BUTACA_ANILIST_API_BASE="+fakeAniList(t, &requests).URL))
+	s.open("/add?type=show&q=Paper+Moons&src=tmdb")
+	s.tap(`[data-key="tmdb:201"] summary`)
+	s.tapToLoad(`[data-key="tmdb:201"] button[name=then][value=none]`)
+	entry := "/entries/" + s.entryID()
+	s.open(entry + "/finish")
+	s.set(`main select[name=season]`, s.value(`main select[name=season] option:nth-of-type(3)`))
+	s.tapToLoad(`button[name=score][value="7"]:not([hidden])`)
+
+	s.open(entry + "/match?q=Long+River&src=anilist")
+	s.tap(`[data-key="anilist:9301"] summary`)
+	s.tapToLoad(`[data-key="anilist:9301"] form[action="` + entry + `/match"] button`)
+	if p := s.path(); !strings.HasPrefix(p, entry+"/match/seasons?") {
+		t.Fatalf("picking a show went to %s", p)
+	}
+	pick := `.season-picks select`
+	s.eventually("AniList's seasons", func(context.Context) bool { return s.count(pick+` option`) == 3 })
+	first := s.value(pick + ` option:nth-of-type(1)`)
+	if v := s.value(pick); s.count(pick) != 1 || v == first || v == "0" {
+		t.Errorf("%d seasons to place, on %s, want AniList's second", s.count(pick), v)
+	}
+	s.set(pick, first)
+	s.tapToLoad(`[data-hook=confirm]`)
+	if p := s.path(); p != entry {
+		t.Fatalf("after matching: %s", p)
+	}
+	s.wantText("h1", "Long River")
+	s.open(s.attr(`#watches a[href$="/edit"]`, "href"))
+	if v := s.value(`main select[name=season]`); v != first {
+		t.Errorf("the watch is on %s, want the first season", v)
 	}
 }

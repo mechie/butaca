@@ -33,9 +33,10 @@ type Rematched struct {
 // entered by hand becomes w instead (rematchCustom). Only the user's own
 // data moves: the old work stays in the catalog as it is (others may
 // have it), and so do shared collections. A show's passes go to the new
-// work's seasons by number. An entry the user already has for w takes
-// this one in, as merges do. An imported entry's match records the new
-// pick as the user's.
+// work's seasons by number, if numbers tell: where MatchShow says to ask,
+// RematchSeasons moves it instead (here it's ErrSeasonMissing). An entry
+// the user already has for w takes this one in, as merges do. An imported
+// entry's match records the new pick as the user's.
 func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w CatalogWork) (Rematched, error) {
 	var res Rematched
 	if err := w.complete(); err != nil {
@@ -71,7 +72,11 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 				return err
 			}
 		}
-		if err := moveSeasonPasses(ctx, tx, entryID, old, res.WorkID); err != nil {
+		var aniList bool
+		if err := tx.QueryRowContext(ctx, `SELECT external_ids ->> '$.anilist' IS NOT NULL FROM works WHERE id = ?`, old).Scan(&aniList); err != nil {
+			return err
+		}
+		if err := moveSeasonPasses(ctx, tx, entryID, old, res.WorkID, aniList != (w.Source == "anilist")); err != nil {
 			return err
 		}
 		other, err := liveEntry(ctx, tx, userID, res.WorkID)
@@ -85,22 +90,7 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 			}
 			res.EntryID, res.Merged = other, true
 		case errors.Is(err, ErrNotFound):
-			var were string
-			if err := tx.QueryRowContext(ctx, `SELECT json_group_array(json_array(g.id, g.igdb_id, g.igdb_picked))
-				FROM v_store_copies c JOIN store_games g USING (user_id, service, game_id) WHERE c.entry_id = ?`, entryID).Scan(&were); err != nil {
-				return err
-			}
-			if _, err := tx.ExecContext(ctx, storeGamesFollowSQL(`?1`, `?2`), entryID, res.WorkID); err != nil {
-				return err
-			}
-			if _, err := tx.ExecContext(ctx, `UPDATE library_entries SET work_id = ?, updated_at = `+nowSQL+` WHERE id = ?`,
-				res.WorkID, entryID); err != nil {
-				return err
-			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO store_game_moves (change_id, store_game_id, was_igdb_id, was_picked, igdb_id)
-				SELECT `+lastEntryChangeSQL+`, g.id, j.value ->> 1, j.value ->> 2, g.igdb_id
-				FROM json_each(?2) j JOIN store_games g ON g.id = j.value ->> 0
-				WHERE g.igdb_id IS NOT j.value ->> 1 OR g.igdb_picked <> j.value ->> 2`, entryID, were); err != nil {
+			if err := entryOnto(ctx, tx, entryID, res.WorkID); err != nil {
 				return err
 			}
 		default:
@@ -112,6 +102,27 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 		return needsCover(ctx, tx, res.WorkID, &res.NeedsCover)
 	})
 	return res, err
+}
+
+// entryOnto moves an entry, and its games on stores, onto another work.
+func entryOnto(ctx context.Context, tx *sql.Tx, entryID, workID int64) error {
+	var were string
+	if err := tx.QueryRowContext(ctx, `SELECT json_group_array(json_array(g.id, g.igdb_id, g.igdb_picked))
+		FROM v_store_copies c JOIN store_games g USING (user_id, service, game_id) WHERE c.entry_id = ?`, entryID).Scan(&were); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, storeGamesFollowSQL(`?1`, `?2`), entryID, workID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE library_entries SET work_id = ?, updated_at = `+nowSQL+` WHERE id = ?`,
+		workID, entryID); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO store_game_moves (change_id, store_game_id, was_igdb_id, was_picked, igdb_id)
+		SELECT `+lastEntryChangeSQL+`, g.id, j.value ->> 1, j.value ->> 2, g.igdb_id
+		FROM json_each(?2) j JOIN store_games g ON g.id = j.value ->> 0
+		WHERE g.igdb_id IS NOT j.value ->> 1 OR g.igdb_picked <> j.value ->> 2`, entryID, were)
+	return err
 }
 
 // workMoved has the user's collections and match for work from follow
@@ -248,10 +259,14 @@ func needsCover(ctx context.Context, tx *sql.Tx, workID int64, needs *bool) erro
 
 // moveSeasonPasses points the entry's passes on live seasons of show
 // from at the seasons of show to with the same numbers (the provider's
-// before a custom one): ErrSeasonMissing if a live pass is left on from.
+// before a custom one), unless one of the two is AniList's (across), whose
+// numbers are its own: ErrSeasonMissing if a live pass is left on from.
 // A trashed pass whose season doesn't map stays where it is, to be a
 // whole-show pass if restored (offGoneSeason).
-func moveSeasonPasses(ctx context.Context, tx *sql.Tx, entryID, from, to int64) error {
+func moveSeasonPasses(ctx context.Context, tx *sql.Tx, entryID, from, to int64, across bool) error {
+	if across {
+		to = 0 // which has no seasons
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE passes SET season_work_id = m.to_id, updated_at = `+nowSQL+`
 		FROM (SELECT s.id AS from_id, (SELECT n.id FROM works n WHERE n.parent_id = ?3 AND n.sort_index = s.sort_index AND n.deleted_at IS NULL
 			ORDER BY n.is_custom, n.id LIMIT 1) AS to_id FROM works s WHERE s.parent_id = ?2 AND s.deleted_at IS NULL) AS m
