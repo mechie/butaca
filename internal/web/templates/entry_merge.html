@@ -1,9 +1,9 @@
-{{define "heading"}}{{template "named_heading" dict "URL" .Data.Back "Label" (t (or (and .Data.Matched "rematch.title") "health.title")) "Name" .Title}}{{end}}
+{{define "heading"}}{{template "named_heading" dict "URL" .Data.Back "Label" .Data.BackTo "Name" .Title}}{{end}}
 
 {{define "content"}}
 {{$d := .Data}}{{$here := printf "/entries/%s/merge" (pid $d.Keep.ID)}}
 <form method="post" action="{{if $d.Blocked}}/health/dismiss{{else}}{{$here}}{{end}}" class="entry-merge" data-task="page" data-swap="merge-rest merge-undo">
-  <input type="hidden" name="from" value="{{pid $d.From.ID}}">{{if $d.Matched}}<input type="hidden" name="match" value="1">{{end}}
+  <input type="hidden" name="from" value="{{pid $d.From.ID}}">{{if $d.Matched}}<input type="hidden" name="match" value="1">{{end}}{{with $d.Review}}<input type="hidden" name="review" value="{{pid .}}">{{end}}
   <section>
     <h2 class="label">{{t "merge.keep"}}</h2>
     <ul class="rows"><li class="row">{{template "merge_side" $d.Keep}}</li></ul>
@@ -26,7 +26,7 @@
   {{else}}
   <div id="merge-body">
   {{if $d.Walking}}
-  <p class="meta" role="status" data-poll="merge-body">{{t "seasons.walking"}} <a href="{{$here}}?from={{pid $d.From.ID}}{{if $d.Matched}}&amp;match=1{{end}}" data-fallback>{{t "action.reload"}}</a></p>
+  <p class="meta" role="status" data-poll="merge-body">{{t "seasons.walking"}} <a href="{{$d.Here}}" data-fallback>{{t "action.reload"}}</a></p>
   <div class="actions"><a class="button" href="{{$d.Back}}" data-leave>{{t "action.cancel"}}</a></div>
   {{else}}
   {{if $d.Seasons}}

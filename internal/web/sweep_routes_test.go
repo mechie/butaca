@@ -117,6 +117,12 @@ const (
 		JOIN works h1 ON h1.parent_id = hw.id AND h1.sort_index = 1 JOIN works h2 ON h2.parent_id = hw.id AND h2.sort_index = 2 JOIN works h5 ON h5.parent_id = hw.id AND h5.sort_index = 5
 		JOIN passes hp ON hp.season_work_id = h1.id AND hp.entry_id = h.id JOIN passes kp ON kp.season_work_id = k1.id AND kp.entry_id = k.id
 		WHERE k.user_id = ?1 AND k.deleted_at IS NULL AND h.deleted_at IS NULL AND kw.title = 'Starlight Courier'`
+	// An import under review that's a film in the library.
+	reviewHad = `SELECT k.id, h.id AS "from", m.id AS review FROM matches m, json_each(m.candidates) c
+		JOIN works kw ON kw.type = 'movie' AND CAST(kw.external_ids ->> '$.tmdb' AS TEXT) = c.value ->> '$.id' AND c.value ->> '$.source' = 'tmdb'
+		JOIN library_entries k ON k.work_id = kw.id AND k.user_id = m.user_id AND k.deleted_at IS NULL
+		JOIN library_entries h ON h.work_id = m.work_id AND h.user_id = m.user_id AND h.deleted_at IS NULL
+		WHERE m.user_id = ?1 AND m.status = 'review' AND h.id <> k.id ORDER BY m.id LIMIT 1`
 	// A show from TMDB with both its seasons watched, and AniList's of it,
 	// which the user doesn't have.
 	matchShow = `SELECT e.id, a.external_ids ->> '$.anilist' AS anilist1, a1.id AS a1, a2.id AS a2, a3.id AS a3, t1.id AS t1, t2.id AS t2 FROM library_entries e
@@ -308,6 +314,8 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /entries/{id}/merge", ids: twoAnime, form: "from={from}&season_{h1}={k2}", common: "k1 k2 k3 k4", again: "an anime's seasons are asked about"},
 	{pattern: "GET /entries/{id}/merge", ids: twoTitles, form: "from={from}&match=1", again: "Fix match picked the other"},
 	{pattern: "GET /entries/{id}/merge", ids: twoAnime, form: "from={from}&match=1", common: "k1 k2 k3 k4", again: "Fix match picked the other"},
+	{pattern: "GET /entries/{id}/merge", ids: reviewHad, form: "from={from}&match=1&review={review}", again: "Review matches picked the other"},
+	{pattern: "POST /entries/{id}/merge", ids: reviewHad, form: "from={from}&match=1&review={review}&plan={plan}", again: "Review matches picked the other"},
 	{pattern: "POST /entries/{id}/merge", ids: twoAnime, form: "from={from}&plan={plan}&kept_season={k1}&kept_season={k2}&kept_season={k3}&kept_season={k4}&season_{h1}={k1}&season_{h2}={k2}&season_{h5}=0&pass={pass}&with_{pass}={with}&same={pass}&score_{pass}=8",
 		invalid: "from={from}&kept_season={k1}&season_{h1}={k2}", common: "k1 k2 k3 k4", again: "an anime's seasons move"},
 

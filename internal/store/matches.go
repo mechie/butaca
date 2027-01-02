@@ -108,6 +108,11 @@ type Match struct {
 	Proposal *AnimeProposal
 }
 
+// Open says that the match is still to decide.
+func (m Match) Open() bool {
+	return m.Status == MatchPending || m.Status == MatchReview || m.Status == MatchFailed
+}
+
 const matchSelect = `SELECT m.id, m.work_id, coalesce((SELECT e.id FROM library_entries e
 		WHERE e.user_id = m.user_id AND e.work_id = coalesce(m.into_work_id, m.work_id) AND e.deleted_at IS NULL), 0),
 	w.type, w.title, coalesce(w.release_date, ''), m.status, m.hints, m.candidates, coalesce(m.score, 0),
@@ -288,6 +293,18 @@ func (s *Store) SetMatchReview(ctx context.Context, userID, matchID int64, cands
 	_, err = s.q(ctx).ExecContext(ctx, `UPDATE matches SET status = 'review', candidates = ?, score = ?, error = ?, updated_at = `+nowSQL+`
 		WHERE user_id = ? AND id = ? AND status = 'pending'`, string(b), best, nullString(note), userID, matchID)
 	return err
+}
+
+// HoldMatch leaves an open match to the user, who has picked what merges its
+// work into an entry they have and is asked about it: it's in review, so no
+// job decides it meanwhile, and a proposal whose walk would still accept it
+// goes, but for the one they're asked about, of AniList's entry seed (0:
+// none). ErrNotFound: it's decided by now.
+func (s *Store) HoldMatch(ctx context.Context, userID, matchID, seed int64) error {
+	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE matches SET status = 'review', error = iif(status = 'failed', NULL, error),
+		proposal = iif(proposal ->> '$.seed' <> ? AND proposal ->> '$.error' IS NULL AND (proposal ->> '$.chain' IS NULL
+			OR proposal ->> '$.by' = 'user' AND coalesce(json_array_length(proposal, '$.seasons'), 0) = 0), NULL, proposal), updated_at = `+nowSQL+`
+		WHERE user_id = ? AND id = ? AND status IN ('pending', 'review', 'failed')`, seed, userID, matchID))
 }
 
 // FailMatch marks a pending match as failed (its work went away, say).

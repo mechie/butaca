@@ -577,7 +577,12 @@ Imported custom works are matched afterwards (`internal/match`).
   work without one is never stored, and a season without one is named
   by its number, as TMDB names them ("Season 2").
 - **Accepting** merges into an existing provider work or converts the
-  custom work in place. User data is never changed. A custom season
+  custom work in place. Where the user has an entry for that work, or one
+  linked to it, their pick doesn't merge the two at once: it opens the page that merges
+  the two (see "A wrong match is fixed from the entry"), which leads back to
+  the queue. For an anime show that's after its seasons are placed, as the
+  page then has them so, or at the pick when there are none to place. The
+  matching job's own accepts still merge, but for imports kept apart. User data is never changed. A custom season
   keeps its number where the provider's show has none, and becomes the
   provider's season once the provider sends that number.
 - **The review queue shows no candidate covers**: covers are only
@@ -627,7 +632,7 @@ another work.
   toast's Undo leaves them on the new work. It settles nothing for other
   users still on the work.
 - **A work entered by hand becomes the one picked**, as accepting a
-  match does: converted in place, or merged into the catalog's copy. Its
+  match does ("Accepting"). Its
   open match, if imported, is accepted as the user's pick. No Undo, as the page says: the custom work is gone.
   A cover uploaded for it is deleted, here and on accepting a match: the work is now
   shared, and other users would see the upload; its source's cover is
@@ -1345,7 +1350,7 @@ and the user would want it fixed:
 Merge, on a pair's row, opens a page that says which entry is kept, what
 moves over and that there's no Undo, before anything does
 (`store.MergeEntries`). It merges only pairs Library health finds, or
-that Fix match is told are one (`MergeMatchedPreview`).
+that Fix match or Review matches is told are one (`MergeMatchedPreview`).
 - **Kept**: a provider's over one entered by hand, always. Of two alike,
   AniList's, the one with all the other's seasons, the one with more
   logged, or the older; the page can swap them.

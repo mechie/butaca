@@ -152,6 +152,18 @@ func (s *Store) SetAnimeWalk(ctx context.Context, userID, matchID int64, w Anime
 	return p, json.Unmarshal([]byte(stored), &p)
 }
 
+// ChainEntry is the user's entry besides entryID (OtherEntry) for the show of
+// chain ch, which accepting ch for entryID merges the two into; 0 if there's
+// none.
+func (s *Store) ChainEntry(ctx context.Context, userID, entryID int64, ch AnimeChain) (int64, error) {
+	for _, se := range ch.Seasons {
+		if id, err := s.OtherEntry(ctx, userID, entryID, "show", "anilist", fmt.Sprint(se.AniList)); err != nil || id != 0 {
+			return id, err
+		}
+	}
+	return 0, nil
+}
+
 // AcceptAnimeMatch makes the match's custom show the AniList show of
 // chain ch: seasons maps each of its seasons (by work ID) to the chain
 // season (AniList ID) it is; seasons left out or mapped to 0 stay as they

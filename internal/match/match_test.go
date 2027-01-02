@@ -650,14 +650,17 @@ func TestAccept(t *testing.T) {
 		if _, err := s.store.DB.Exec(`UPDATE works SET cover_path = 'covers/a.jpg' WHERE id = ?`, res.WorkID); err != nil {
 			t.Fatal(err)
 		}
-		importWork(t, s, "book", "long-orbit-again", "The Long Orbit", store.ImportHints{})
-		again := pending(t, s, "book:long-orbit-again")
-		res, err = s.m.Accept(t.Context(), s.user, again.ID, "hardcover", "501", "user", 1)
-		if err != nil || !res.Merged {
-			t.Fatalf("%+v, %v", res, err)
-		}
-		if jobs(t, s, refresh.KindCover, "work:"+itoa(res.WorkID)) || jobs(t, s, refresh.KindSeries, "series:hardcover:77") {
-			t.Errorf("a work that was there already got a cover or a series queued again: %+v", res)
+		// The user is asked before theirs merge; the job isn't.
+		for _, by := range []string{"user", "auto"} {
+			importWork(t, s, "book", "long-orbit-"+by, "The Long Orbit", store.ImportHints{})
+			again := pending(t, s, "book:long-orbit-"+by)
+			res, err = s.m.Accept(t.Context(), s.user, again.ID, "hardcover", "501", by, 1)
+			if err != nil || res.Merged != (by == "auto") || res.Into != map[string]int64{"user": first.EntryID}[by] {
+				t.Fatalf("%s: %+v, %v", by, res, err)
+			}
+			if jobs(t, s, refresh.KindCover, "work:"+itoa(res.WorkID)) || jobs(t, s, refresh.KindSeries, "series:hardcover:77") {
+				t.Errorf("%s: a work that was there already got a cover or a series queued again: %+v", by, res)
+			}
 		}
 	})
 }

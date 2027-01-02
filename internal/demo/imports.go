@@ -160,7 +160,8 @@ func (sd *seeder) matches() {
 		store.MatchCandidate{Source: "tmdb", ID: "930011", Title: "Harbour Watch", OriginalTitle: "Havnevagten", ReleaseDate: y(24),
 			Overview: "A 1990s Danish police drama.", Score: 0.55},
 	)
-	// The best candidate is already in the library: accepting merges.
+	// The best candidate is already in the library: picking it opens the
+	// page that merges the two.
 	review("Lighthouse Keeper", "",
 		store.MatchCandidate{Source: "tmdb", ID: "910001", Title: "The Lighthouse Keeper", ReleaseDate: y(7), Score: 0.93},
 		store.MatchCandidate{Source: "tmdb", ID: "910031", Title: "The Lighthouse Keepers", ReleaseDate: y(40), Score: 0.71},

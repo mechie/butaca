@@ -107,12 +107,12 @@
 {{$m := .Match}}
 <ul class="rows results" data-append>
   {{range .Items}}
-  <li class="row trailing" data-key="{{.Source}}:{{.ID}}">
+  <li class="row{{if not .Missing}} trailing{{end}}" data-key="{{.Source}}:{{.ID}}">
     <span class="title">{{or .LocalTitle .Title}}{{with .ReleaseDate}} <span class="muted">({{.Year}})</span>{{end}}</span>
     <span class="meta">{{if .LocalTitle}}{{.Title}} · {{end}}{{with .OriginalTitle}}{{.}} · {{end}}{{template "hint" .}}{{template "result_source" .}} · {{t "review.score" .Percent}}</span>
     {{with or .LocalOverview .Overview}}<p class="overview">{{.}}</p>{{end}}
-    {{if .Missing}}<p class="muted">{{t "review.source_missing" (t (printf "provider.%s" .Source))}}</p>
-    {{else}}{{if .EntryID}}<p class="muted">{{t "review.in_library"}}</p>{{end}}
+    {{if .Missing}}<span class="meta">{{t "review.source_missing" (t (printf "provider.%s" .Source))}}</span>
+    {{else}}{{if .EntryID}}<span class="meta">{{t "share.in_library"}}</span>{{end}}
     <form method="post" action="/review/{{pid $m.ID}}/pick" data-task>
       <input type="hidden" name="source" value="{{.Source}}">
       <input type="hidden" name="work" value="{{.ID}}">

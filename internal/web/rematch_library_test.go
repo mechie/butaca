@@ -38,7 +38,7 @@ func TestRematchInLibrary(t *testing.T) {
 			r.pass(id, store.PassInput{Status: "done", Finished: "2021", Score: 7})
 			entry := "/entries/" + r.id(id)
 			page := r.get(entry + "/match")
-			contains(t, what, page, "In library", "picking it merges the two")
+			contains(t, what, page, "In library", `<p class="notice">Already in your library.</p>`)
 			to := r.post(entry+"/match", form("source", src, "work", "2"))
 			if to != r.page(had, id)+"&match=1" {
 				t.Errorf("%s: picking went to %s", what, to)
@@ -103,10 +103,10 @@ func TestRematchOntoHandsID(t *testing.T) {
 	entry := "/entries/" + r.id(r.from("bgg", 1, "board_game", "Low Tide"))
 	page := r.get(entry + "/match")
 	contains(t, "results", page, "Tidewater", "Match to this one")
-	lacks(t, "results", page, "In library", "picking it merges", "Matched now")
+	lacks(t, "results", page, "In library", "Already in your library", "Matched now")
 	if to := r.post(entry+"/match", form("source", "bgg", "work", "2")); to != entry {
 		t.Errorf("picking went to %s", to)
 	}
 	// From the one by hand, it's in the library now.
-	contains(t, "the one by hand", r.get("/entries/"+r.id(hand)+"/match"), "In library", "picking it merges")
+	contains(t, "the one by hand", r.get("/entries/"+r.id(hand)+"/match"), "In library", "Already in your library")
 }

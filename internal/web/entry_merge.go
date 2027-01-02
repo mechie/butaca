@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -17,8 +18,8 @@ import (
 	"github.com/mechie/butaca/internal/store"
 )
 
-// Two entries that are the same work, as Library health finds or Fix match
-// is told, merge from a page that says which one is kept
+// Two entries that are the same work, as Library health finds, or Fix match
+// or Review matches is told, merge from a page that says which one is kept
 // and what moves over from the other, before anything does: a merge can't
 // be undone.
 
@@ -32,12 +33,16 @@ const shownPasses = 5
 // (Keep). Swap is the page the other way round, "" when only one can be
 // kept. Lines say what moves over, and Notes, after them. Scores are the
 // two there are to pick from, for board games (none: nothing to pick),
-// and Score the one picked. Matched says that it came from Fix match, and
-// Back is where it came from.
+// and Score the one picked. Matched says that a match picked found the two,
+// Review is the import that was under review, 0 in Fix match, and Back is
+// where it came from, called BackTo. Here is the page's own address.
 type entryMergeData struct {
 	Keep, From mergeSide
 	Matched    bool
+	Review     int64
 	Back       string
+	BackTo     string
+	Here       string
 	Swap       string
 	Lines      []string
 	Notes      string
@@ -97,11 +102,50 @@ func (s *server) matchMergeURL(keep, from int64) string {
 	return s.mergeURL(keep, from) + "&match=1"
 }
 
+// reviewMergeURL is matchMergeURL for a pick in Review matches, for match,
+// with from's seasons going where seasons says (seasonsQuery).
+func (s *server) reviewMergeURL(keep, from, match int64, seasons map[int64]int64) string {
+	return s.matchMergeURL(keep, from) + "&review=" + s.IDs.Encode(match) + s.seasonsQuery(seasons)
+}
+
+// seasonsQuery is the end of a merge's address that has the seasons that
+// picks says picked on its page (seasonPicks).
+func (s *server) seasonsQuery(picks map[int64]int64) string {
+	q := ""
+	for _, from := range slices.Sorted(maps.Keys(picks)) {
+		switch to := picks[from]; {
+		case to > 0:
+			q += "&season_" + s.IDs.Encode(from) + "=" + s.IDs.Encode(to)
+		case to == 0:
+			q += "&season_" + s.IDs.Encode(from) + "=0"
+		}
+	}
+	return q
+}
+
+// mergeHere is the address of the page that merges from into keep as the
+// form f has it, but for the seasons picked, which are of those there were:
+// only Review matches' picks are of all that AniList has.
+func (s *server) mergeHere(keep, from int64, f url.Values) string {
+	here := s.mergeURL(keep, from)
+	if fromMatch(f) {
+		here = s.matchMergeURL(keep, from)
+	}
+	if review := s.formID(f, "review"); review != 0 {
+		here += "&review=" + s.IDs.Encode(review) + s.seasonsQuery(s.seasonPicks(f))
+	}
+	return here
+}
+
 func (s *server) entryMergeForm(w http.ResponseWriter, r *http.Request) {
 	keep, ok := s.pathID(r, "id")
 	from := s.formID(r.URL.Query(), "from")
 	if !ok || from == 0 {
 		s.notFound(w, r)
+		return
+	}
+	if _, err := s.mergeReview(r.Context(), userID(r), r.URL.Query()); err != nil {
+		s.fail(w, r, err)
 		return
 	}
 	m, err := s.mergePreview(r.Context(), userID(r), keep, from, s.seasonPicks(r.URL.Query()), fromMatch(r.URL.Query()))
@@ -118,15 +162,26 @@ func (s *server) entryMergeForm(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "entry_merge", mergeNav(d.Matched), "merge.entries_title", d)
+	s.render(w, r, http.StatusOK, "entry_merge", d.nav(), "merge.entries_title", d)
 }
 
-// fromMatch says whether a merge came from Fix match.
+// fromMatch says whether a merge came from a match picked, in Fix match or
+// Review matches.
 func fromMatch(f url.Values) bool { return f.Get("match") != "" }
 
-// mergeNav is the tab a merge's page is under: Library health's.
-func mergeNav(matched bool) string {
-	if matched {
+// mergeReview is the match under review that the merge came from, one of the
+// user's; an empty one for none.
+func (s *server) mergeReview(ctx context.Context, userID int64, f url.Values) (store.Match, error) {
+	if !f.Has("review") {
+		return store.Match{}, nil
+	}
+	return s.store.Match(ctx, userID, s.formID(f, "review"))
+}
+
+// nav is the tab a merge's page is under: Library health's and the review
+// queue's.
+func (d entryMergeData) nav() string {
+	if d.Matched && d.Review == 0 {
 		return ""
 	}
 	return "more"
@@ -189,11 +244,17 @@ func (s *server) keptSeasons(f url.Values) (ids []int64) {
 // entryMergeData is the page for m, with what the form sent, if it's one
 // being shown again.
 func (s *server) entryMergeData(r *http.Request, m store.EntriesMerge, sent url.Values) (entryMergeData, error) {
-	d := entryMergeData{Notes: m.Notes, DropsCover: m.DropsCover, Plan: m.Plan(), Lines: mergeLines(reqCtx(r.Context()).printer, m), Back: mergeHome}
-	if d.Matched = fromMatch(sent); d.Matched {
-		d.Back = s.entryURL(m.From.ID) + "/match"
-	}
+	d := entryMergeData{Notes: m.Notes, DropsCover: m.DropsCover, Plan: m.Plan(), Lines: mergeLines(reqCtx(r.Context()).printer, m),
+		Matched: fromMatch(sent), Review: s.formID(sent, "review"), Here: s.mergeHere(m.Keep.ID, m.From.ID, sent)}
 	p := reqCtx(r.Context()).printer
+	switch {
+	case d.Review != 0:
+		d.Back, d.BackTo = s.reviewURL(d.Review), m.From.Work.Title
+	case d.Matched:
+		d.Back, d.BackTo = s.entryURL(m.From.ID)+"/match", p.T("rematch.title")
+	default:
+		d.Back, d.BackTo = mergeHome, p.T("health.title")
+	}
 	var err error
 	if d.Keep, err = s.mergeSide(r, m.Keep, m.KeepPasses, m.KeepPlays); err != nil {
 		return d, err
@@ -496,9 +557,20 @@ func (s *server) entryMerge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	picks, matched := s.seasonPicks(f), fromMatch(f)
-	home, here := mergeHome, s.mergeURL(keep, from)
+	home := mergeHome
 	if matched {
-		home, here = s.entryURL(keep), s.matchMergeURL(keep, from)
+		home = s.entryURL(keep)
+	}
+	review, err := s.mergeReview(ctx, u, f)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if review.ID != 0 {
+		if home, err = s.nextReviewURL(ctx, u, review.ID); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 	}
 	m, err := s.mergePreview(ctx, u, keep, from, picks, matched)
 	if err != nil {
@@ -510,7 +582,7 @@ func (s *server) entryMerge(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
-		seeOther(w, r, here) // which waits for the seasons
+		seeOther(w, r, s.mergeHere(keep, from, f)) // which waits for the seasons
 		return
 	}
 	in := store.MergeChoices{Plan: f.Get("plan"), Once: map[int64]int{}, With: map[int64]int64{}, Seasons: picks, KeepSeasons: s.keptSeasons(f),
@@ -543,7 +615,7 @@ func (s *server) entryMerge(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, derr)
 			return
 		}
-		s.formError(w, r, err, "entry_merge", &page{Nav: mergeNav(matched), Title: "merge.entries_title", Data: d})
+		s.formError(w, r, err, "entry_merge", &page{Nav: d.nav(), Title: "merge.entries_title", Data: d})
 		return
 	}
 	if res.DroppedCover != "" && s.Covers != nil {
