@@ -1,6 +1,9 @@
 package store
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 // The user's entry that an import of a show of the chain goes into: one on
 // any of its seasons, but not the import's own.
@@ -52,12 +55,16 @@ func TestHoldMatch(t *testing.T) {
 	} {
 		_, err := s.DB.ExecContext(t.Context(), `UPDATE matches SET status = ?, error = iif(?1 = 'failed', 'igdb: HTTP 503', NULL), proposal = ? WHERE id = ?`, c.status, c.proposal, id)
 		check(t, err)
-		check(t, s.HoldMatch(t.Context(), robin, id, 2))
+		if err := s.HoldMatch(t.Context(), robin, id, 2); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: held by another user: %v", c.status, err)
+		}
 		m := must[Match](t)(s.Match(t.Context(), alex, id))
 		if m.Status != c.status || m.Proposal == nil || m.Open() != c.open {
 			t.Errorf("%s, %s: held by another user: %+v", c.status, c.proposal, m)
 		}
-		check(t, s.HoldMatch(t.Context(), alex, id, 2))
+		if err := s.HoldMatch(t.Context(), alex, id, 2); c.open != (err == nil) || err != nil && !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: held: %v", c.status, err)
+		}
 		m = must[Match](t)(s.Match(t.Context(), alex, id))
 		if m.Status != c.want || m.Error != "" || (m.Proposal != nil) != c.kept {
 			t.Errorf("%s, %s: held as %s, %+v", c.status, c.proposal, m.Status, m.Proposal)

@@ -1,6 +1,7 @@
 package match
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/mechie/butaca/internal/fuzzy"
+	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/internal/store/storetest"
@@ -196,6 +198,40 @@ func TestWalkWhileAsked(t *testing.T) {
 		t.Errorf("the one replaced: %+v, %v", res, err)
 	}
 	left("show:whole", whole, true)
+}
+
+// meanwhile is a source that something happens during a fetch from.
+type meanwhile struct {
+	provider.Source
+	do func()
+}
+
+func (m meanwhile) Fetch(ctx context.Context, typ, id string) (*provider.Work, error) {
+	m.do()
+	return m.Source.Fetch(ctx, typ, id)
+}
+
+// An import kept as entered while its pick is being fetched takes it no more.
+func TestPickOfDecided(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newAnimeSetup(t)
+	s.tmdb.works = append(s.tmdb.works, work("tmdb", "7", "movie", "Low Tide", "2020", ""))
+	if _, err := s.store.AddFromCatalog(ctx, s.user, store.CatalogWork{Type: "movie", Title: "Low Tide", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 7}}, false); err != nil {
+		t.Fatal(err)
+	}
+	mt := s.imported(t, "movie:tide", storetest.ImportedWork{NewEntry: store.NewEntry{Type: "movie", Title: "Tide"}, Hints: store.ImportHints{Key: "movie:tide"}})
+	s.m.Sources = []provider.Source{meanwhile{s.tmdb, func() {
+		if err := s.store.KeepCustom(ctx, s.user, mt.ID); err != nil {
+			t.Error(err)
+		}
+	}}}
+	if res, err := s.m.Accept(ctx, s.user, mt.ID, "tmdb", "7", "user", 1); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("picked: %+v, %v", res, err)
+	}
+	if got := s.byTitle(t)["movie:tide"]; got.Status != store.MatchKeptCustom || got.EntryID != mt.EntryID {
+		t.Errorf("match %+v", got)
+	}
 }
 
 // What the matching job is sure of merges by itself, but for an import kept
