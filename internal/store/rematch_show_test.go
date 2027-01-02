@@ -189,6 +189,32 @@ func TestMatchShow(t *testing.T) {
 	}
 }
 
+// A merge page left open says which shows it joins: with either fixed onto
+// another since, what it sends is refused.
+func TestMergeMatchedMoved(t *testing.T) {
+	t.Parallel()
+	for name, keep := range map[string]bool{"the kept one": true, "the other": false} {
+		s, ctx := newStore(t), t.Context()
+		u := user(t, s, "alex@example.com")
+		had := must[Added](t)(s.AddFromCatalog(ctx, u, twin("show", 1, 1), false)).EntryID
+		hand := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "High Tide"}))
+		pass := must[int64](t)(s.AddPass(ctx, u, hand, PassInput{Status: "done", Finished: "2021"}))
+		in := MergeChoices{Plan: must[EntriesMerge](t)(s.MergeMatchedPreview(ctx, u, had, hand, nil)).Plan(), Matched: true}
+		moved := hand
+		if keep {
+			moved = had
+		}
+		must[Rematched](t)(s.RematchEntry(ctx, u, moved, twin("show", 2, 1)))
+		var v *ValidationError
+		if _, err := s.MergeEntries(ctx, u, had, hand, in); !errors.As(err, &v) || v.Msg != "error.merge_changed" {
+			t.Errorf("%s moved: %v", name, err)
+		}
+		if got := must[Pass](t)(s.Pass(ctx, u, pass)).EntryID; got != hand {
+			t.Errorf("%s moved: the watch is on entry %d", name, got)
+		}
+	}
+}
+
 // Picked by a later season's ID, AniList's show is the one that has it.
 func TestRematchSeasonsByLaterSeason(t *testing.T) {
 	t.Parallel()

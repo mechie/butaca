@@ -323,7 +323,9 @@ func (m EntriesMerge) Plan() string {
 			Venue: p.Venue, City: p.City, Performers: p.Performers,
 		})
 	}
-	b, _ := json.Marshal([]any{passes, m.KeepPlays, m.Keep.Score, m.From.Score, m.Keep.Notes != "", m.FromPlays, m.Recommenders, m.Tags, m.Collections, m.Owned, m.Backlog, m.Ranked, m.Counted,
+	// An entry fixed onto another work since, or in place, is the same one.
+	works := []any{m.Keep.Work.ID, m.From.Work.ID, m.From.Work.IsCustom}
+	b, _ := json.Marshal([]any{works, passes, m.KeepPlays, m.Keep.Score, m.From.Score, m.Keep.Notes != "", m.FromPlays, m.Recommenders, m.Tags, m.Collections, m.Owned, m.Backlog, m.Ranked, m.Counted,
 		m.Cover, m.DropsCover, m.Details, m.NewSeasons, m.Notes})
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }

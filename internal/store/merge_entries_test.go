@@ -645,7 +645,8 @@ func TestMergeEntriesPlan(t *testing.T) {
 	plans := map[string]string{}
 	for name, m := range map[string]EntriesMerge{
 		"nothing": {}, "a score": {Keep: Entry{Score: 7}}, "the other's": {From: Entry{Score: 7}}, "plays": {KeepPlays: 2}, "the other's plays": {FromPlays: 2},
-		"notes to go after": {Keep: Entry{Notes: "Ours"}},
+		"notes to go after": {Keep: Entry{Notes: "Ours"}}, "another work": {Keep: Entry{Work: Work{ID: 3}}}, "the other's work": {From: Entry{Work: Work{ID: 3}}},
+		"one by hand": {From: Entry{Work: Work{IsCustom: true}}},
 	} {
 		if same, ok := plans[m.Plan()]; ok {
 			t.Errorf("%s shows as %s", name, same)
