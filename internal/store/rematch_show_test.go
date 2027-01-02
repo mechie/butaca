@@ -155,8 +155,12 @@ func TestMatchShow(t *testing.T) {
 	if m := matchShow(t, s, u, hand, twin("show", 2, 1)); m.Asks() {
 		t.Errorf("by hand, in the catalog: %+v", m)
 	}
-	if m := matchShow(t, s, u, hand, twin("show", 1, 1)); m.Into != a.EntryID {
+	if m := matchShow(t, s, u, hand, twin("show", 1, 3)); m.Into != a.EntryID || m.Created || m.NeedsCover {
 		t.Errorf("by hand, in the library: %+v", m)
+	}
+	// With the seasons it has had since, for the merge to go by.
+	if got := seasonsOf(t, s, u, a.EntryID); len(got) != 3 {
+		t.Errorf("by hand, in the library: seasons %v", got)
 	}
 	if _, err := s.RematchSeasonsPreview(ctx, u, hand, "tmdb", "2", nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("by hand, its seasons: %v", err)

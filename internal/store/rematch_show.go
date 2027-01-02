@@ -52,16 +52,16 @@ func (s *Store) MatchShow(ctx context.Context, userID, entryID int64, w CatalogW
 			}
 			if res.Into, err = liveEntry(ctx, tx, userID, res.WorkID); errors.Is(err, ErrNotFound) {
 				return nil
+			} else if err != nil {
+				return err
 			}
-			return err
+			return ensureSeasons(ctx, tx, res.WorkID, w.Seasons)
 		}
 		if res.WorkID, res.Created, err = catalogWork(ctx, tx, w); err != nil || res.WorkID == e.Work.ID {
 			return err
 		}
-		for _, se := range w.Seasons {
-			if _, err := ensureSeason(ctx, tx, res.WorkID, se); err != nil {
-				return err
-			}
+		if err := ensureSeasons(ctx, tx, res.WorkID, w.Seasons); err != nil {
+			return err
 		}
 		if err := needsCover(ctx, tx, res.WorkID, &res.NeedsCover); err != nil {
 			return err
@@ -71,6 +71,16 @@ func (s *Store) MatchShow(ctx context.Context, userID, entryID int64, w CatalogW
 		return err
 	})
 	return res, err
+}
+
+// ensureSeasons gives a show in the catalog the provider's seasons it lacks.
+func ensureSeasons(ctx context.Context, tx *sql.Tx, work int64, seasons []CatalogSeason) error {
+	for _, se := range seasons {
+		if _, err := ensureSeason(ctx, tx, work, se); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // RematchSeasonsPreview is what RematchSeasons would do, with seasons

@@ -68,10 +68,8 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 			res.Same = true
 			return needsCover(ctx, tx, res.WorkID, &res.NeedsCover)
 		}
-		for _, se := range w.Seasons {
-			if _, err := ensureSeason(ctx, tx, res.WorkID, se); err != nil {
-				return err
-			}
+		if err := ensureSeasons(ctx, tx, res.WorkID, w.Seasons); err != nil {
+			return err
 		}
 		var aniList bool
 		if err := tx.QueryRowContext(ctx, `SELECT external_ids ->> '$.anilist' IS NOT NULL FROM works WHERE id = ?`, old).Scan(&aniList); err != nil {
