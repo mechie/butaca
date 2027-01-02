@@ -174,6 +174,44 @@ func TestRematchSeasonsByNumber(t *testing.T) {
 	contains(t, "history", r.get(entry+"/history"), "Season: Season 1<", "Season: Season 2<")
 }
 
+// AniList's shows each count their seasons from their own start, so between
+// two of them it's asked too, with the one of the same number picked, or of
+// the same name; also where the one picked is in the library.
+func TestRematchSeasonsBetweenAniLists(t *testing.T) {
+	t.Parallel()
+	for name, had := range map[string]bool{"new": false, "in the library": true} {
+		r, _, _ := newMatchRig(t)
+		var kept int64
+		if had {
+			kept = r.from("anilist", 7, "show", "Lamps", store.CatalogSeason{Number: 1, Title: "Lamps"}, store.CatalogSeason{Number: 2, Title: "Lamps: Part 2"},
+				store.CatalogSeason{Number: 3, Title: "Lamps: The Long Night"})
+		}
+		show := r.from("anilist", 9, "show", "Lanterns", store.CatalogSeason{Number: 1, Title: "Lanterns", ReleaseDate: "2024-01-08"}, store.CatalogSeason{Number: 2, Title: "Lanterns: The Long Night"})
+		old := r.seasons(show)
+		r.pass(show, store.PassInput{SeasonID: old[0].ID, Status: "done", Finished: "2024"})
+		r.pass(show, store.PassInput{SeasonID: old[1].ID, Status: "done", Finished: "2025"})
+		entry := "/entries/" + r.id(show)
+		to, form2, goes := r.post(entry+"/match", form("source", "anilist", "work", "7")), entry+"/match/seasons", show
+		if had {
+			form2, goes = "/entries/"+r.id(kept)+"/merge", kept
+		}
+		if !strings.HasPrefix(to, form2+"?") {
+			t.Fatalf("%s: picking went to %s", name, to)
+		}
+		page := r.get(to)
+		r.checkCatalan(to)
+		contains(t, name, page, "Which season is which?", ` selected>S1`, ` selected>S3 · The Long Night`)
+		f := pageForm(page)
+		f.Set("season_"+r.id(old[0].ID), f.Get("season_"+r.id(old[1].ID)))
+		if got := r.post(form2, f); got != "/entries/"+r.id(goes) {
+			t.Errorf("%s: sent: %s", name, got)
+		}
+		if got := r.on(goes); len(got) != 2 || got[0] != 3 || got[1] != 3 {
+			t.Errorf("%s: watches on %v", name, got)
+		}
+	}
+}
+
 // What's missing when a show is picked may have been found by the time the
 // step is drawn (AniList gives a show's first season, then the rest): it
 // still asks, as nothing has moved, with the season of that number picked.

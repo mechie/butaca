@@ -376,7 +376,7 @@ func (m EntriesMerge) blocked() (msg, by string) {
 // entered by hand brings the ones the other lacks along unasked, but for
 // AniList's.
 func (m EntriesMerge) seasons(picks map[int64]int64) (out []MergeSeason, ask bool) {
-	across := m.AcrossAniList()
+	anime := fromAniList(m.Keep.Work) || fromAniList(m.From.Work)
 	has := func(id int64) bool {
 		return slices.ContainsFunc(m.Keep.Seasons, func(w Work) bool { return w.ID == id })
 	}
@@ -390,7 +390,7 @@ func (m EntriesMerge) seasons(picks map[int64]int64) (out []MergeSeason, ask boo
 		if len(x.Passes) == 0 {
 			continue
 		}
-		ask = ask || across || x.To == 0 && !m.From.Work.IsCustom
+		ask = ask || anime || x.To == 0 && !m.From.Work.IsCustom
 		if to, ok := picks[w.ID]; ok && (to == 0 || has(to)) {
 			x.To = to
 		}
@@ -414,7 +414,9 @@ func (m EntriesMerge) Numbered(w Work) (id int64) {
 }
 
 // AcrossAniList says that one of the two is AniList's, which has seasons,
-// and numbers, of its own.
+// and numbers, of its own. Two of AniList's are asked about too (seasons),
+// as each chain counts from its own start, but there a number is the
+// likeliest, and goes for what isn't asked about.
 func (m EntriesMerge) AcrossAniList() bool {
 	return fromAniList(m.Keep.Work) != fromAniList(m.From.Work)
 }

@@ -604,8 +604,8 @@ another work.
 - **Only the user's entry moves.** Provider works are shared, so the old
   one stays as it is, and nothing is merged into it: it was a different
   record.
-- **Seasons by number**, unless one of the two is AniList's or the new
-  show lacks a season logged: then a page asks which is which before
+- **Seasons by number**, unless either is AniList's or the new show lacks
+  a season logged: then a page asks which is which before
   anything moves, as merging two does ("Library health merges a title in
   the library twice"), with Undo after. The show picked goes in the
   catalog first, for its seasons, and stays there if the user cancels. A
@@ -1347,15 +1347,16 @@ match onto the other's work would, with no search.
 - **Kept**: a provider's over one entered by hand, always. Of two alike,
   AniList's, the one with all the other's seasons, the one with more
   logged, or the older; the page can swap them.
-- **Seasons** go by number, unless AniList has one of the two, as it
-  numbers them its own way, or a provider's season logged has none to go
-  to. Then the page asks where each season with something logged goes,
+- **Seasons** go by number, unless either is AniList's, which numbers them
+  its own way, in each chain from its start, or a provider's season logged
+  has none to go to. Then the page asks where each season with something logged goes,
   with the likeliest picked (`match.MapMerged`: the one of the same name,
-  else, with AniList's, the one that started nearest or it aired during,
-  else of the same number). A new season is as one entered by hand, by its
-  number if that's free, else, or with AniList's, after the others. A
-  season with only watches in the Trash isn't asked about: with AniList's,
-  they're of the whole show if restored.
+  else, with one of the two AniList's, the one that started nearest or it
+  aired during, else of the same number). A new season is as one entered
+  by hand, by its number if that's free, else, or with one of the two
+  AniList's, after the others. A season with only watches in the Trash
+  isn't asked about: with one of the two AniList's, they're of the whole
+  show if restored.
 - **A pass on both counts once** unless unticked: same season, both
   finished, both given up or both still open, and dates that don't
   contradict each other (two open ones may have started on other days of
